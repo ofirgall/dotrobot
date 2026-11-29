@@ -252,3 +252,18 @@ or `ext`, says that `source` names what to install (gh-ext reads `{source}`, e.g
 name). Tables of ids that are neither declared nor bundled are still skipped (they surface as unknown providers).
 
 Test: `dots-cli/tests/migration_bugs.rs::declarative_provider_tables_reject_unknown_keys`.
+
+### 51. `AppleSymbolicHotKeys.<n>` dict values report a change although they match (real migration)
+
+**Fixed, cause inferred.** The comparison kept the number kind at every depth, so a dict that a plist stores with `<real>`
+where the declaration has an integer (`parameters = [65535, ...]`, written back by System Settings as `65535.0`) was a
+change on every plan, while `defaults read` shows both alike. `dots_settings::same` still keeps the kind for a top-level
+scalar (`-int` and `-float` are different declarations; the existing test stays), but inside a dict or array numbers now
+compare by value (`same_nested`), including the dotted-key subset check. Booleans, strings, array order and missing or
+extra keys are still compared exactly. The spec (system-settings) only says "only values that differ become steps" and that
+a value's type comes from the TOML, so this is a reading of "differ" for nested values, not a spec text.
+
+Test: `dots-settings/tests/settings.rs::a_nested_hotkey_dict_from_a_real_plist_matches_its_declaration` (real
+`defaults export` XML for entry 164, the all-integer form, the `<real>` form, and a real difference). The all-integer form
+already matched before the fix, so the `<real>` case is the one that was failing; I could not reproduce the reporter's
+exact plist.

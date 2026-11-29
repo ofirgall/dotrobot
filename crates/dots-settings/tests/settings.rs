@@ -335,6 +335,30 @@ fn dotted_key_edits_one_entry_of_a_dict() {
     assert!(again.is_empty());
 }
 
+const HOTKEY_FULL: &str = "[[defaults]]\ndomain = \"com.apple.symbolichotkeys\"\nkey = \"AppleSymbolicHotKeys.164\"\nvalue = { enabled = false, value = { parameters = [65535, 65535, 0], type = \"standard\" } }\n";
+
+/// Bug 51: a dict entry as `defaults export` prints it (nested `enabled`, `value` with
+/// `parameters` and `type`) matches its declaration, and a real difference is still a change.
+#[test]
+fn a_nested_hotkey_dict_from_a_real_plist_matches_its_declaration() {
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>AppleSymbolicHotKeys</key><dict>\n<key>164</key><dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>65535</integer><integer>65535</integer><integer>0</integer></array><key>type</key><string>standard</string></dict></dict>\n<key>17</key><dict><key>enabled</key><false/></dict>\n</dict></dict></plist>";
+    let f = Fake::default();
+    f.set_defaults("com.apple.symbolichotkeys", plist::parse(xml).unwrap());
+    let d = decl(HOTKEY_FULL, "macos");
+    let (steps, _) = plan(&sys(&f), &d, &[]).unwrap();
+    assert!(steps.is_empty(), "{steps:?}");
+    // a plist that stores the numbers as reals still matches integers inside a dict value
+    let real = xml.replace("<integer>65535</integer>", "<real>65535</real>");
+    f.set_defaults("com.apple.symbolichotkeys", plist::parse(&real).unwrap());
+    let (steps, _) = plan(&sys(&f), &d, &[]).unwrap();
+    assert!(steps.is_empty(), "{steps:?}");
+    // a real difference is still a change
+    let other = xml.replace("<integer>0</integer>", "<integer>1</integer>");
+    f.set_defaults("com.apple.symbolichotkeys", plist::parse(&other).unwrap());
+    let (steps, _) = plan(&sys(&f), &d, &[]).unwrap();
+    assert_eq!(steps.len(), 1);
+}
+
 #[test]
 fn literal_dotted_top_level_key_is_not_split() {
     let f = Fake::default();

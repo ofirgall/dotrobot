@@ -86,20 +86,37 @@ impl Step {
     }
 }
 
-/// `a == b` for plist-like values: numbers keep their kind (integer or float), floats compare
-/// with a tolerance.
+/// `a == b` for plist-like values. A top-level number keeps its kind (an integer on the machine
+/// is not a float: `defaults write -int` and `-float` are different declarations). Inside a
+/// dict or array the kind is not compared, only the value: system dicts (the symbolic hotkeys)
+/// store the same number as `<integer>` or `<real>` depending on who wrote it last, and
+/// `defaults read` shows both alike. Floats compare with a tolerance.
 pub fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => match (x.is_f64(), y.is_f64()) {
-            (true, true) => (x.as_f64().unwrap_or(0.0) - y.as_f64().unwrap_or(1.0)).abs() < 1e-9,
+            (true, true) => close(x, y),
             (false, false) => x == y,
             _ => false,
         },
+        _ => same_nested(a, b),
+    }
+}
+
+fn close(x: &serde_json::Number, y: &serde_json::Number) -> bool {
+    (x.as_f64().unwrap_or(0.0) - y.as_f64().unwrap_or(1.0)).abs() < 1e-9
+}
+
+/// [`same`] below the top level: numbers of either kind compare by value.
+fn same_nested(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => close(x, y),
         (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same(p, q))
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_nested(p, q))
         }
         (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same_nested(v, w)))
         }
         _ => a == b,
     }
@@ -111,7 +128,7 @@ fn subset(want: &Value, have: &Value) -> bool {
         (Value::Object(w), Value::Object(h)) => w
             .iter()
             .all(|(k, v)| h.get(k).is_some_and(|x| subset(v, x))),
-        _ => same(want, have),
+        _ => same_nested(want, have),
     }
 }
 
