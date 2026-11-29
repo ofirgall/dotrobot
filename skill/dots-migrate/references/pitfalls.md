@@ -16,6 +16,7 @@ Read before phase 3. Each one is a mistake a real migration of a large dotfiles 
 - Absolute paths with a user name (`/Users/<name>/...`, `/home/<name>/...`, `C:\Users\<name>\...`) and `~/dotfiles/...` references inside config files break on other machines and on other checkouts. Replace them with `~/...` deployed paths (the path of the file **after** dots deploys it: `~/.config/aerospace/scripts/x.sh`), or with a `dots:if` block for per-OS values. Never with a path into `packages/...`: a worktree switch moves that.
 - Search the old repo for them: `grep -rIn "$HOME_NAME\|/dotfiles/"` on the old tree, with the user name substituted. List every hit in `MIGRATION.md` section 3, even the ones you leave (a config in another repo, a submodule you are not changing).
 - Marker files (`~/.remote_indicator`, `~/.no_sudo_indicator`, `~/.is_work`) are machine facts in disguise. Replace them with tags (`remote`, `work`) and facts (`sudo = false`) in the machine profile. Scripts in the old repo may still test the marker files at runtime: leave those scripts alone and log an open item, do not silently break them.
+- `[facts]` overrides in a profile: in this build only `gui` is known to take effect. `os`, `distro` and `arch` overrides do not, so another OS's profile can be linted but not planned on this machine. Say so in `MIGRATION.md` rather than trusting a simulated plan.
 - Hostname-keyed logic becomes a machine profile (`machines/<hostname>.toml`; dots matches by hostname on `init --from`).
 - Hardcoded architectures (`x86_64`, `amd64`) in installers: the migration is the moment to fix them. Use an `archive` asset table keyed `<os>-<arch>`, or `$DOTS_ARCH` in a script.
 
@@ -28,6 +29,7 @@ Read before phase 3. Each one is a mistake a real migration of a large dotfiles 
 - Anything that needs ssh keys, a login or a private repo (private `uv`/`cargo` git sources, `gh` extensions that need auth) gets `when = 'not(tag = "sandbox")'`, so Docker and CI skip it.
 - **brew on Linux** exists, but `[priority]` for `debian` normally lists `apt` first: list `brew` only when the user really uses it there.
 - **Package name differs per provider** (`fd` is `fd-find` on apt and cargo; `bat` ships `batcat` on Debian). Set `name`, `bin` and `shim` in the provider table. Check with `dots plan` on a Linux profile.
+- **Python on externally managed systems (PEP 668).** Ubuntu 24.04, Debian 12 and Homebrew pythons refuse `pip install` into the system python. Lint does not warn about this; it fails at apply time. `uv pip install --system` fails the same way, so `[providers.uv] kind = "lib", python = "system"` is refused up front there. Options: a CLI tool is `uv tool` (the default `kind`, an isolated venv, works everywhere); a library a script imports is `kind = "venv"` with `requirements = "requirements.txt"`, which creates `~/.local/share/dots/venvs/<name>`. Limit of the venv: the system `python3` does not see it, so scripts must run with that venv's python (`~/.local/share/dots/venvs/<name>/bin/python`). Installing into the system python anyway needs the explicit opt-in `break_system_packages = true` (sudo when the target is not writable): say so in `MIGRATION.md`, do not default to it.
 - Version lag: apt on an LTS can be years behind for fast CLIs. List `cargo` or `archive` for those instead of `apt`.
 
 ## 4. Linked directories that apps write into
@@ -45,13 +47,17 @@ Evidence to look for in the old repo: `.gitignore` entries inside the app's dire
 - JSON/TOML settings that an app saves back (`karabiner.json`, an editor's `settings.json`, an agent's `settings.json`) stay `link`, so the app's edits land in the repo as before. Making them a `render` would turn every app write into `modified`.
 - If you do render something an app edits, `dots adopt <dst>` writes the app's change back to a layer.
 - `~/.zshrc`, `~/.zshenv`, `~/.bashrc`, `~/.ssh/config`: do **not** link them if other tools append to them (version managers, work tooling). Use `inject`. dots leaves the lines outside its marked block alone.
+- **Old links are written through.** If the target of a new `[[files]]` entry (above all an `inject` target like `~/.zshrc`, or any file under a directory that is a symlink, as stow's folding creates) is still a symlink into the old repo, dots follows it and modifies the old repo's file. A stow cutover did exactly this. Removing the old links before the first real apply is mandatory, not optional; phase 7 step 2 and the commands in `migration-md.md` cover it. dots' own `backup/<run-id>/` does not help: it saves what it replaces, but here it replaces nothing, it edits through.
 - A symlink to a file inside a submodule: a link whose destination is written through will edit the submodule. Check where the link target lives before choosing `link`.
 
 ## 6. Submodules and clones
 
-- Submodules stay submodules for the first migration: move each one inside the package directory that links it (`git mv`), and update `.gitmodules` URLs from `git@github.com:` to `https://github.com/` when the repo is public (Docker and fresh machines have no ssh keys). A private submodule needs the ssh key: gate with `not(tag = "sandbox")`.
+- Submodules stay submodules for the first migration: move each one inside the package directory that links it (`git mv`; this works on a submodule that is not checked out and rewrites `.gitmodules` for you), and update `.gitmodules` URLs from `git@github.com:` to `https://github.com/` when the repo is public (Docker and fresh machines have no ssh keys). A private submodule needs the ssh key: gate with `not(tag = "sandbox")`.
 - `git submodule update --init --recursive` steps are dropped: clone recursively (`git clone --recursive`, `git submodule update --init`), and say so in the README.
 - `[[files]] mode = "git"` is in the design but rejected by this build (`not-implemented`); the `git` provider clones into dots' data dir and has no destination. Use a script package (`git clone`, `check = "test -d <dst>/.git"`, `versionless = true`) and log an open item to switch later.
+
+- After `git mv` of stow package directories, delete the empty directories that remain (`find "$NEW" -type d -empty -not -path '*/.git/*'`, then `rmdir`); git does not track them but they confuse a reader.
+- **Deployed links look indirect.** `dots` links point into `~/.local/state/dots/active/packages/<pkg>/...`, and `active` is a symlink to the repo checkout in use (or `gen/...` for rendered files). `readlink ~/.zshrc` therefore does not name the repo. That is by design (a worktree switch is one rename) and worth telling the user before the cutover.
 
 ## 7. Windows
 
@@ -73,14 +79,33 @@ Evidence to look for in the old repo: `.gitignore` entries inside the app's dire
 ## 9. Things that look like config but are not
 
 - Caches, `node_modules`, compiled output, `.DS_Store`, history files, `*.log` tracked by accident: drop them, log it, and add them to `.gitignore`.
-- Generated files committed next to their generator (a `config.generated.*`): replace the pair with a `render`.
+- **Generated configs** (an app config a script assembles, such as common plus per-OS files merged into one). Pick by what the generator does:
+  - a plain merge of structured files (toml, json, yaml, ini): a `render` with `layers` (`common`, then per-OS layers with `when`); delete the generator and the committed output;
+  - a few per-OS lines in a text file: `dots:if` blocks, or a layered `text` render;
+  - substitutions of facts or settings: `@dots(fact.os)@` expressions in a layer, or `template = "jinja"` for full templating (opt-in, because `{{ }}` collides with many config formats);
+  - logic that really needs code (reads other files, calls tools): keep the generator as a script in the package and run it from a hook (`post_files`, or `post_install`) so it reruns when its trigger changes. dots then does not own the output, so add a manual action or `check` that tells when it is stale, and log an open item.
+  Never commit both the generator and its output.
 - Old repo hooks (`pre-commit` that auto-adds submodules, `Makefile update`): drop, or rewrite for the new layout. Log it.
 - Documentation of manual steps (README sections, `MANUAL.md`): each step becomes `manual/<id>.md` under the package that owns it, not a loose file.
 
-## 10. Process traps
+## 10. Lint-green is not proof
 
-- **Do not run `dots apply` to "just see".** Use `plan`.
-- **Do not edit the old checkout.** Only the worktree.
+`dots lint` checks structure; it does not check meaning. Before calling a package done:
+
+- **Every `src` and `layer` exists** in the package directory, and the `dst` is what the old setup linked. Until lint checks it, `ls` each one (a script over `packages/*/package.toml` is fine). A missing `src` shows up only at plan or apply time.
+- **Provider keys are the documented ones.** Unknown keys inside `[providers.brew]`, `apt`, `cargo`, `uv`, `npm`, `archive`, `script`, `font`, `winget`, `scoop`, `mas` and the other built-ins are errors. A custom or bundled id (`[providers.gh-ext]`) is an open table: a misspelt key there passes lint. Compare against `templates.md`.
+- **A package with no `[providers]` table is installed by every provider in the priority list, under its own name.** The first one in priority wins. So a package that exists only for a manual action, files or env is installed anyway unless it is a meta package. A manual-only package called `homebrew` would run `brew install homebrew`.
+  - Meta package, the right way: no `[providers]`, no `bin`/`bins`, no `version`/`prefer`/`[service]`, and some other content: `[[files]]`, `[env]`, hooks, `requires`, or a `manual/*.md` file. dots installs nothing for it.
+  - Explicitly: `providers_only = true` with no `[providers]` table forbids any provider.
+  - Verify both ways: `d lint` passes, and `d plan` shows no `+ <name>  <provider>` line for it (only the manual action in "Heads up", or nothing). `templates.md` has an example.
+- **`d plan <pkg>` only shows packages the profile reaches.** If the output is empty or says nothing to do, check that the package is in a bundle the scratch profile includes.
+
+## 11. Process traps
+
+- **Do not run `dots apply` to "just see".** Use `plan`. `plan` and `status` read the real brew, npm, `defaults` and `PATH` even with `--home`; that is safe, but it is the real machine's state.
+- **Do not rehearse an apply with installs.** In the scratch home use `d apply --files-only`, and know that `pre_files`/`post_files` hooks still run.
+- **Do not edit the old checkout.** Only the worktree. The one exception is the `before-dots` tag and the worktree registration, which the user was told about.
+- **Do not skip questions silently.** Without a user, log `assumed: ...` in `MIGRATION.md` section 1.
 - **Do not mix chunks in one commit.** One area per commit makes review and revert possible.
 - **Do not leave a `TODO` only in a file.** Every `TODO(dots-migration)` also has a line in `MIGRATION.md` section 4, with the reason.
 - **Do not claim a machine is verified when you only linted it.** Say exactly what was checked: linted, planned on a scratch home, planned on the real machine read-only, applied in a throwaway container.

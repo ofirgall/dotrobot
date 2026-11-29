@@ -14,6 +14,7 @@ Always prefer a **real provider** over a script. Providers give you `plan`, `sta
 | A link of a whole app directory | A link of the directory **if** the app only reads it. If the app writes runtime files (sockets, logs, sessions, plugin state, caches) into it, link the config files one by one | The old repo's `git status --ignored` shows the runtime junk. See `pitfalls.md`. |
 | A file an app saves back to (`settings.json`, `karabiner.json`) | `mode = "link"` (default) | App edits land in the repo, as they did before. |
 | Per-OS or per-machine variants of a config, `cp config.macos config`, `config.platform` symlinks | `mode = "render"` with `layers = ["config/common", { src = "config/macos", when = 'os = "macos"' }]`, or `layers = { dir = "config", auto = true }` | Never edit the rendered output: change a layer. If an app edits a rendered file, `dots adopt` pulls the edit back. |
+| A config a script generates (merge of common and per-OS files) | a `render` with layers for structured formats; `dots:if` / `@dots(fact.os)@` for text; a script kept as a hook only when real code is needed | See `pitfalls.md` section 9. |
 | A config with an include directive of its own (`config-file = ?config.platform`) | Keep the include; link two entries with opposite `when` | Simpler than a render, no new feature needed. |
 | A few lines that differ in an otherwise shared text file | `# dots:if os = "macos"` ... `# dots:end` blocks inside the file (the file's own comment leader) | Lint catches unbalanced blocks. |
 | `echo 'source ...' >> ~/.zshrc`, "prepend a line to an untracked rc file" | `mode = "inject"` with `src` (the block) and `dst = "~/.zshrc"` | dots owns one marked block and never touches the rest. The user's untracked rc file keeps its other lines. |
@@ -41,7 +42,7 @@ Always prefer a **real provider** over a script. Providers give you `plan`, `sta
 | `cargo install x`, `--locked`, `--features a` | `[providers.cargo]` with `locked`, `features = ["a"]` | `locked` defaults to true; `locked = false` for crates whose lockfile no longer builds. |
 | `cargo install --git URL` / `--path dir` | `[providers.cargo]` with `git`/`rev` or `path` (relative to the package dir) | |
 | `pip install x`, `pipx install x` | package with `[providers.uv]` (a `uv tool`, isolated venv) | `pip install --break-system-packages` is never the answer. |
-| `pip install` of a library a script needs | `[providers.uv]` with `kind = "lib"`, `python = "system"`; on a PEP 668 system use `kind = "venv"` with `requirements = "requirements.txt"` | Lint and the failure message tell you which. |
+| `pip install` of a library a script needs | `[providers.uv]` with `kind = "venv"` and `requirements = "requirements.txt"` (a venv under `~/.local/share/dots/venvs/<name>`; the system `python3` will not see it) | `kind = "lib"`, `python = "system"` fails on externally managed Pythons (PEP 668: `uv pip install --system` is refused); see `pitfalls.md` section 3. Lint does not warn. |
 | `pip install git+ssh://...`, `uv tool install --from` | `[providers.uv]` with `git = "..."` or `path = "..."` | Private repos: add `when = 'not(tag = "sandbox")'`. |
 | `npm install -g x`, `bun add -g` | `[providers.npm]` | The global prefix is managed by dots. Needs `node` as a dependency (`requires`). |
 | `go install`, `gem install`, other managers dots has no provider for | A custom declarative provider in `dots.toml` `[providers.<id>]` (a table with `installed`, `install`, ...) or a `script` as a last resort | Look at the bundled definitions first. |
@@ -52,8 +53,8 @@ Always prefer a **real provider** over a script. Providers give you `plan`, `sta
 | `code --install-extension a.b` loop | one `[providers.vscode-ext]` package per extension (name = `publisher.name`); `bin = "cursor"` or `"codium"` for forks | One batched read for all of them. |
 | `.vsix` from a release | an `archive` package with a `.vsix` asset (it hands off to `vscode-ext`) | |
 | Chrome/Firefox extension installed by hand or by a script | `[providers.browser-ext]` with `chrome`, `firefox`, ... ids; `method = "external"` or `"policy"` | Installs on the browser's next launch; usually raises a manual "enable in browser" action that closes itself. Settings inside the extension stay a manual action. |
-| Fonts: nerd-fonts tarballs, `font-*` casks, a Windows font registry loop | a `font` package: `[providers.font]` with `source = "github:owner/repo"`, `asset`, `files = ["*.ttf"]`; and `[providers.brew]` with `cask = true` for macOS | One `fc-cache` per run on Linux. Per-OS font dirs are handled. |
-| `gh extension install owner/repo` | `[providers.gh-ext]`; add `"gh-ext"` to `[providers] use` in `dots.toml` | Bundled definition. |
+| Fonts: nerd-fonts tarballs, `font-*` casks, a Windows font registry loop | a `font` package: `[providers.font]` with `source = "github:owner/repo"`, `asset`, `files = ["*.ttf"]` (no `version` key there); optionally also `[providers.brew]` with `cask = true` for macOS | Put `font` in `[priority]`. On macOS, `brew` before `font` installs the cask (brew owns upgrades, but a cask can collide with fonts already in `~/Library/Fonts`); `font` before `brew` installs the same files on every OS, which is simpler to reason about. One `fc-cache` per run on Linux. |
+| `gh extension install owner/repo` | package `gh-dash` with `[providers.gh-ext]` and `name = "owner/repo"` (the native name is `owner/repo`, which is what `gh extension list` reports); add `"gh-ext"` to `[providers] use` in `dots.toml` | Bundled definition. Without `name`, the installed check looks for the package name and never sees the extension. |
 | `herdr plugin install`, `pi install`, `hyprpm add`, `Install-Module` | `[providers.herdr-plugin]`, `pi-package`, `hyprpm`, `psmodule`, each listed in `[providers] use` | Bundled definitions. Any build step they run is code on the machine. |
 | Agent skills copied or linked into `~/.claude/skills`, `~/.codex/skills` | `[providers.agent-skill]` with `src = "skill/"` and optional `agents = ["claude", "codex"]` | Skill files are integrity-enforced: a manual edit shows as `tampered`. |
 | `chsh -s zsh`, `usermod -aG dialout`, "grant permission in System Settings" | a manual action `manual/<id>.md` with a `check` where one is possible (`getent passwd`/`dscl`, `id -nG \| grep -qw dialout`) and `requires: [logout]` | dots never changes accounts itself. Do not use `newgrp`: it hangs non-interactive runs. |
@@ -64,7 +65,7 @@ Always prefer a **real provider** over a script. Providers give you `plan`, `sta
 
 | Old | dots | Notes |
 |-----|------|-------|
-| `defaults write NSGlobalDomain KeyRepeat -int 2` | `[[defaults]]` with `domain`, `key`, `value` (TOML types), optional `restart = ["Dock"]`, `root = true` for sudo | A dotted `key` edits one entry of a dict. Values are checked for drift. |
+| `defaults write NSGlobalDomain KeyRepeat -int 2` | `[[defaults]]` with `domain`, `key`, `value` (TOML types), optional `restart = ["Dock"]`, `root = true` for sudo | The type comes from the TOML value (see below). A dotted `key` edits one entry of a dict. Values are checked for drift. |
 | `killall Dock` after `defaults write` | `restart = ["Dock"]` on the entry | One restart per run. |
 | `reg add`, `Set-ItemProperty` | `[[registry]]` with `key`, `name`, `type`, `value` | Windows. |
 | `xdg-mime default`, `xdg-settings set` | `[[xdg]]` with `mime`, `app`, or `setting`, `value` | Linux. |
@@ -72,11 +73,40 @@ Always prefer a **real provider** over a script. Providers give you `plan`, `sta
 | `open -a App` after install, `touch -h file` to reload an app, "run X after install" | `[hooks]` with `post_install` or `post_files` (idempotent, runs only when its trigger changed) | Preferred over a script package whose only job is to run a command. |
 | `pmset`, `mdutil`, other root-only one-offs with no declarative form | a `script` with `needs_root = true` and a real check | |
 
+**`defaults` value forms.** The TOML type is the written type, so match what the old `defaults write` flag said:
+
+| `defaults write` | TOML `value` |
+|---|---|
+| `-bool true` / `YES` | `true` (a TOML bool; `1` would write an int) |
+| `-int 2` | `2` (an int; `true` would write a bool) |
+| `-float 0.5` | `0.5` (a float; write `1.0`, not `1`, for a float 1) |
+| `-string x` | `"x"` |
+| `-array a b` | `["a", "b"]` |
+| `-dict k v ...` | `{ k = "v", n = 1 }` (an inline table) |
+| `write dom Outer -dict-add Inner -dict ...` | `key = "Outer.Inner"` (dotted key edits one entry), `value = { enabled = false }` |
+
+```toml
+[[defaults]]
+domain = "com.apple.finder"
+key = "FXPreferredViewStyle"
+value = "Nlsv"
+[[defaults]]
+domain = "com.apple.dock"
+key = "persistent-apps"
+value = []                              # an empty array
+[[defaults]]
+domain = "com.apple.symbolichotkeys"
+key = "AppleSymbolicHotKeys.64"         # one entry of a dict
+value = { enabled = false }
+```
+Check each against `defaults read-type <domain> <key>` on a machine that has it (read-only). A bool stored as `1` by an old script is an int: keep `1`.
+
 ## 4. The shell entry points
 
 | Old | dots |
 |-----|------|
-| `install`, `install.sh`, `bootstrap` (the thing the user runs on a new machine) | `dots init --from <repo-url>` (clone, choose profile) then `dots apply`. Document it in the repo README. The old script is deleted only at the end (phase 7, step 8). |
+| `install`, `install.sh`, `bootstrap` (the thing the user runs on a new machine) | `dots init --from <repo-url>` (clones the repo, picks the profile, writes `machine.toml`; it does not apply) then `dots apply`. Document it in the repo README. Delete the old script (and the Brewfile) only at the end, once every line is mapped (phase 7, step 8). `dots init` with no `--from` only scaffolds an empty repo, which is not needed when migrating. |
+| `Brewfile` | One row per line: `brew "x"` to a brew package; `cask "x"` to `cask = true`; `tap "a/b"` to `tap = "a/b"` on the package that needs it; `mas "App", id: 123` to `[providers.mas] id = "123"`; `vscode "a.b"` to a `vscode-ext` package; `brew bundle` (the command that applies it) to nothing, because `dots apply` replaces it. Tick every line off in `MIGRATION.md` section 2.2, then delete the Brewfile on the branch. |
 | `Makefile` targets that run install scripts | Thin `plan`/`apply` targets, or delete. |
 | A README "manual steps" section, `MANUAL.md` | one `manual/*.md` per step under the package that owns it, with `id`, `title`, `when`, `after`, optional `check`, `requires`, `revision` |
 | Marker files (`~/.remote_indicator`, `~/.no_sudo_indicator`) | tags (`remote`) and facts (`[facts] sudo = false` in the profile) |

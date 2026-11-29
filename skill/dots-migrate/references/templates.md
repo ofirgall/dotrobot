@@ -2,7 +2,7 @@
 
 Copy, then adapt. Every key shown here exists in the current `dots`; parsing is strict, so a typo is an error and `dots lint` names it. If you need a key that is not here, check `dots lint` after adding it, and do not keep a key lint rejects.
 
-Run dots with the scratch flags from phase 0 (`--home "$SCRATCH/home" --machine-config "$SCRATCH/machine.toml"`).
+Run dots through the `d` function from phase 0 (`d() { dots --home "$SCRATCH/home" --machine-config "$SCRATCH/machine.toml" "$@"; }`).
 
 ## Scratch `machine.toml` (not committed; lives in `$SCRATCH`)
 
@@ -14,10 +14,8 @@ bundles = ["base", "cli"]             # or leave to the profile
 tags = ["work"]
 exclude = []
 
-[facts]                               # only to simulate another machine in a plan
-# os = "linux"
-# gui = true
-# sudo = false
+[facts]                               # overrides; in this build only `gui` is known to take effect
+# gui = true                          # os, distro and arch overrides do not: lint another OS, do not plan it
 ```
 
 ## `dots.toml`
@@ -27,10 +25,10 @@ schema = 1
 name = "me/dotfiles"
 
 [priority]                            # first provider that supports the package AND is available wins
-any     = ["cargo", "uv", "npm", "archive", "script"]
-macos   = ["brew", "cargo", "uv", "npm", "archive", "script"]
-debian  = ["apt", "cargo", "uv", "npm", "archive", "script"]
-windows = ["winget", "scoop", "cargo", "uv", "npm", "archive", "script"]
+any     = ["cargo", "uv", "npm", "archive", "font", "script"]
+macos   = ["brew", "cargo", "uv", "npm", "archive", "font", "script"]   # brew before font: font packages install as casks
+debian  = ["apt", "cargo", "uv", "npm", "archive", "font", "script"]
+windows = ["winget", "scoop", "cargo", "uv", "npm", "archive", "font", "script"]
 
 [tags]                                # declare tags so typos are caught
 remote  = "headless or ssh-only machine: no GUI packages"
@@ -181,12 +179,11 @@ asset = { linux-x86_64 = "bluetuith_.*_Linux_x86_64.tar.gz", macos-aarch64 = "bl
 bins = ["bluetuith"]
 ```
 
-A font (brew cask on macOS, release archive elsewhere):
+A font (release archive through the `font` provider; add a brew cask for macOS if you want brew to own it). Which one wins on macOS is decided by `[priority]`: `brew` before `font` installs the cask; `font` before `brew` copies the files into `~/Library/Fonts`, the same as on Linux and Windows. A font has no moving version, so there is no `version` key in `[providers.font]`:
 
 ```toml
 schema = 1
 name = "font-jetbrains-mono-nerd"
-version = "3.4.0"
 [providers.font]
 source = "github:ryanoasis/nerd-fonts"
 asset = "JetBrainsMono.tar.xz"
@@ -194,6 +191,15 @@ files = ["*.ttf"]
 [providers.brew]
 name = "font-jetbrains-mono-nerd-font"
 cask = true
+```
+
+A GitHub CLI extension. The owner/repo is the provider's `name` (what `gh extension list` reports); `"gh-ext"` must be in `[providers] use` in `dots.toml`, and `gh` itself must be a package:
+
+```toml
+schema = 1
+name = "gh-dash"
+[providers.gh-ext]
+name = "dlvhdr/gh-dash"
 ```
 
 An editor extension. The provider needs the editor itself as a package named `vscode` (for a fork, `cursor` or `codium`) in the same repo; without it the plan warns `no-provider-satisfies`:
@@ -296,6 +302,35 @@ versionless = true
 ```
 
 Script rules: scripts run with bash and `set -euo pipefail` prepended (not for a file argument: put it in the file), cwd is the package dir, stdin is `/dev/null` (nothing may prompt), and `DOTS_OS`, `DOTS_ARCH`, `DOTS_DISTRO`, `DOTS_PKG_DIR`, `DOTS_ROOT`, `DOTS_TAGS` are set. Root steps use `needs_root = true`, not an inline `sudo`. After `install` exits 0, `check` must pass or the run records a failure.
+
+A package that must **not** be installed by any provider (a tool the user installs by hand, a manual-only step, a config-only package). Without a `[providers]` table a package is offered to every provider in `[priority]` under its own name, so a bare `name = "homebrew"` becomes `brew install homebrew`. Two safe forms; verify with `d lint` and `d plan <pkg>` (no `+ <pkg>  <provider>` line):
+
+```toml
+# packages/homebrew/package.toml: a meta package (no providers, no bin, other content: the manual/ dir below)
+schema = 1
+name = "homebrew"
+description = "Homebrew is installed by hand"
+```
+
+```toml
+# or, with nothing else in it, forbid every provider explicitly
+schema = 1
+name = "homebrew"
+providers_only = true
+```
+
+```markdown
+<!-- packages/homebrew/manual/install.md -->
+---
+id: install-homebrew
+title: Install Homebrew
+after: install
+check: "command -v brew"              # closes the todo once brew exists
+---
+Run the installer from https://brew.sh, then open a new shell.
+```
+
+Do not add `bin` to such a package unless you also give it a real provider: `bin` makes it installable again. If a tool should be installed by a script, use the `script` provider with `install` and a real `check` (below), not this form.
 
 ## Manual action (`packages/<pkg>/manual/<id>.md`)
 

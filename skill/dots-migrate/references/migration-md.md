@@ -16,9 +16,9 @@ Status legend: `DONE` converted and planned; `OPEN` needs a decision or work; `D
 
 ## 1. Decisions
 
-Numbered, one line each, with the reason. Include the answers the user gave in phase 1.
+Numbered, one line each, with the reason. Include the answers the user gave in phase 1. When nobody could be asked (a sandbox, an unattended run), take the recommended answer and write it as `assumed: <question> -> <answer>, because <reason>`. This is a rule, not a courtesy: an assumption must be visible so the user can overrule it.
 
-1. Scope: <machines and OSes in scope>. Out of scope: <...>.
+1. Scope: <machines and OSes in scope>. Out of scope: <...>. (or `assumed: scope -> all machines, Windows later`)
 2. Submodules: <kept inside their package dirs / replaced>.
 3. Undeclared software found on this machine: <adopted into bundle X / left out>.
 4. Machine identity: marker file `<...>` became tag `<...>`; `<...>` became fact `<...>`.
@@ -79,8 +79,8 @@ Secrets and sensitive files found (names only, never contents):
 |------|-------|----------------|
 | Old repo state | tag `before-dots`, branch `<old branch>` | `git switch <old branch>` |
 | Untracked files used by the old setup | `<path>-backup/` | copy back |
-| Old links in `$HOME` | `<path>-backup/home-links-before.txt` | `ln -sfn <target> <path>` for each line, or run the old `install` from the old checkout |
-| Plain files dots will take over | `<path>-backup/home/` | copy back |
+| Old links in `$HOME`, each with its target (`<link> -> <target>` per line) | `<path>-backup/home-links-before.txt` | `while IFS= read -r l; do ln -sfn "${l#* -> }" "${l%% -> *}"; done < <path>-backup/home-links-before.txt`, or run the old `install` from the old checkout |
+| Real files dots will replace (copies, `cp -p`) | `<path>-backup/home/<path under $HOME>` | copy back |
 | Files dots replaces at apply time | `backup/<run-id>/` in dots' state directory | `dots restore <run-id>` |
 
 ## 6. Verification log
@@ -98,22 +98,58 @@ Read-only plan on the real machine, summarized: <installs, file changes, conflic
 
 ## 7. Cutover checklist (per machine, run by the user, one machine at a time)
 
-Do **not** start until the user says so. Repeat this block for each machine. A step that needs a
-different shell (Windows) says so.
+Do **not** start until the user says so. Repeat one block per machine, using the variant for its OS. Steps 0 to 8 are the same everywhere; the commands differ.
 
-### Machine: <name> (<OS>, profile `<profile>`)
+Common to every OS:
 
-- [ ] **0. Prerequisites.** `dots` installed (`dots --version`). Old repo is clean (`git -C <old> status`). The branch is merged or the worktree path is known: `<path>`.
-- [ ] **1. Back up.** `<path>-backup/home-links-before.txt` exists and is current. Note the old commit: `git -C <old> rev-parse HEAD`.
-- [ ] **2. Prepare the old links.** Remove or leave them (dots backs up what is in its way). For a quiet apply: `<exact rm commands for this machine's old links>`.
-- [ ] **3. Runtime-state moves** (only if section 1 lists a split directory): stop `<app>`, then `<exact mv/rm commands>`, then start it.
-- [ ] **4. Point the machine at the new repo.** `~/.config/dots/machine.toml` with `root = "<path>"` and `profile = "<profile>"`.
-- [ ] **5. `dots plan`.** Read it. Expected: <n installs, n file changes>. Anything else: stop and ask.
-- [ ] **6. `dots apply`** (add `--with-sudo` if the plan lists sudo steps). Note the run id: `<run-id>`.
-- [ ] **7. Verify.** `dots status` is green; `dots todo` lists only the expected manual actions; `dots doctor` is clean; <apps to open>. Commit the first `dots.lock`.
-- [ ] **8. Roll back, if needed.** `dots restore <run-id>`; remove the links dots created; re-link the old setup from `home-links-before.txt` (or run the old `install` from the old checkout). Installed tools stay installed; that is harmless.
+- **Step 2 is mandatory.** Before the first real apply, every target dots will manage that is currently a symlink into the old repo (or sits under a symlinked directory, as stow's folding makes) is listed, recorded, and removed. Otherwise dots writes through the link and modifies the old repo's file; this is worst for `inject` targets such as `~/.zshrc`. The list is built from the new plan's `Files` section (the destinations) plus the old link record.
+- Deployed links will point into `~/.local/state/dots/active/...` (a symlink to the repo in use), not at the repo path. That is expected.
 
-After every machine has been clean for <a week>: delete the old install scripts and configs on the branch, keep the `before-dots` tag, delete this section.
+### Machine: <name> (macOS, profile `<profile>`)
+
+- [ ] **0. Prerequisites.** `dots --version`; `git -C <old> status` clean; branch merged or worktree path known: `<path>`.
+- [ ] **1. Back up.** Record the old commit (`git -C <old> rev-parse HEAD`). Re-run the link record so it is current:
+  `find "$HOME" -maxdepth 5 -type l -lname "*<old-name>*" -exec sh -c 'printf "%s -> %s\n" "$1" "$(readlink "$1")"' _ {} \; > <path>-backup/home-links-before.txt`
+  and `cp -p` each real file that will be replaced into `<path>-backup/home/`.
+- [ ] **2. List, record and remove old links** (before any apply). For every destination in the plan's Files section, and each of its parent directories up to `$HOME`:
+  `for p in <dst>...; do while [ "$p" != "$HOME" ] && [ "$p" != / ]; do [ -L "$p" ] && printf '%s -> %s\n' "$p" "$(readlink "$p")"; p=$(dirname "$p"); done; done | sort -u | tee <path>-backup/links-to-remove.txt`
+  Read the list with the user. Remove each: `rm "<link>"` (a link, never `rm -r` a directory behind it). `<exact rm commands for this machine>`.
+- [ ] **3. Runtime-state moves** (only if section 1 lists a split directory): quit `<app>`, `<exact mv/rm commands>`, start it.
+- [ ] **4. Point at the new repo.** `~/.config/dots/machine.toml`: `root = "<path>"`, `profile = "<profile>"`.
+- [ ] **5. `dots plan`.** Expected: <n installs, n file changes>. No file should say it replaces a symlink into the old repo. Anything else: stop and ask.
+- [ ] **6. `dots apply`** (`--with-sudo` if the plan lists sudo steps; casks with `.pkg` installers ask for the password). Run id: `<run-id>`.
+- [ ] **7. Verify.** `dots status` green; `dots todo` only the expected manual actions (grant Accessibility, Input Monitoring and similar in System Settings); `dots doctor`; open <apps>. Commit the first `dots.lock`.
+- [ ] **8. Roll back, if needed.** `dots restore <run-id>`; remove the links dots created; re-link from `home-links-before.txt` (recipe in section 5). Installed tools stay.
+
+### Machine: <name> (Linux, profile `<profile>`)
+
+- [ ] **0. Prerequisites.** `dots --version`; old repo clean; `sudo -n true` (or know the password) if the plan has apt steps; `dots facts` shows the right `gui` and `sudo`.
+- [ ] **1. Back up.** Same record command as macOS (GNU `find`/`readlink` work as written).
+- [ ] **2. List, record and remove old links.** Same loop as macOS. Stow folds directories: also check `~/.config/<app>` itself, not only the files in it. `rm` each link.
+- [ ] **3. Runtime-state moves** (split directories): stop the app or user service (`systemctl --user stop <unit>`), move, start.
+- [ ] **4. Point at the new repo.** `~/.config/dots/machine.toml`.
+- [ ] **5. `dots plan`.** apt steps are sudo steps: a plain apply skips and lists them.
+- [ ] **6. `dots apply`, then `dots apply --with-sudo`** for the listed apt and root steps. Never `sudo dots apply`: dots refuses. Run id: `<run-id>`.
+- [ ] **7. Verify.** `dots status`, `dots todo` (group and login changes are manual actions needing `logout`), `dots doctor`; open a new login shell so the `env.sh` block is sourced. Commit `dots.lock`.
+- [ ] **8. Roll back, if needed.** `dots restore <run-id>`; remove dots' links; re-link from the record.
+
+### Machine: <name> (Windows, profile `<profile>`)
+
+Use one kind of shell for the whole cutover: a **normal, non-elevated** PowerShell, the one that created the old links. An elevated shell cannot follow links a normal session made (`elevated-untrusted-links`). Untested on this machine until the user runs `dots plan` there: say so first.
+
+- [ ] **0. Prerequisites.** `dots --version`; Developer Mode on (or an elevated first run for links); `winget --version`; old repo clean. Run `dots plan` before anything else and read it.
+- [ ] **1. Back up.** Record old links with targets:
+  `Get-ChildItem $HOME -Recurse -Depth 4 -Force -ErrorAction SilentlyContinue | Where-Object LinkType | ForEach-Object { "{0} -> {1}" -f $_.FullName, ($_.Target -join ";") } | Set-Content <path>-backup\home-links-before.txt`
+  and `Copy-Item` each real file that will be replaced into `<path>-backup\home\`.
+- [ ] **2. List, record and remove old links** (and junctions) into the old repo that are plan destinations or their parents: `Get-Item <dst> | Select LinkType, Target`. Remove each link itself (`(Get-Item <link>).Delete()`), never the directory it points at.
+- [ ] **3. Runtime-state moves**: close the app, `Move-Item`, reopen.
+- [ ] **4. Point at the new repo.** `%USERPROFILE%\.config\dots\machine.toml` or the path `dots doctor` prints.
+- [ ] **5. `dots plan`** in the same normal shell. Registry entries (`[[registry]]`) and winget ids are listed here.
+- [ ] **6. `dots apply`.** Run id: `<run-id>`.
+- [ ] **7. Verify.** `dots status`, `dots todo`, `dots doctor` (reports link capability and elevation). Commit `dots.lock`.
+- [ ] **8. Roll back, if needed.** `dots restore <run-id>`; remove dots' links; re-create the old ones from the record (`New-Item -ItemType SymbolicLink -Path <link> -Target <target>`).
+
+After every machine has been clean for <a week>: delete the old install scripts and configs, the Brewfile and `install.sh`, on the branch; keep the `before-dots` tag; delete this section.
 
 ## 8. Follow-ups outside the repo
 
