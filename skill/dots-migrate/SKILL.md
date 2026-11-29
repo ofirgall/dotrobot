@@ -114,7 +114,7 @@ Fine to drop on purpose: `git submodule update --init` steps, `ln -s` loops, hel
 ## Phase 5: machines, bundles, profile
 
 1. **Bundles** group packages by purpose (`base`, `cli`, `dev`, `gui-apps`, `mac-desktop`, `linux-desktop`, `fonts`, `work`): `packages`, `include`, per-member `when`, `recommended = true` for defaults.
-2. **Profiles**: one `machines/<name>.toml` per real machine with `bundles`, `tags`, and `[facts]` where detection is wrong. In this build only `gui` is known to be honoured; `os`, `distro` and `arch` overrides do not take effect. Marker files become tags and `sudo = false` where that works.
+2. **Profiles**: one `machines/<name>.toml` per real machine with `bundles`, `tags`, and `[facts]` where detection is wrong. Only `sudo`, `gui` and `wsl` can be overridden; `os`, `distro` and `arch` are always detected (lint warns `facts-override-ignored`), so another OS's profile can be linted but not planned here. Marker files become tags and `sudo = false` where that works.
 3. Set `profile = "<name>"` in `$SCRATCH/machine.toml` and `d plan`. **A profile for another OS can only be linted on this machine, not planned.** Say in `MIGRATION.md` which profiles were only linted.
 
 ## Phase 6: verify (read-only except the scratch home)
@@ -122,9 +122,7 @@ Fine to drop on purpose: `git submodule update --init` steps, `ln -s` loops, hel
 Lint-green is not proof. Do all of these:
 
 1. `d lint`: zero errors, every warning fixed or logged.
-2. **Checks lint does not do** (details in `pitfalls.md` section 10):
-   - every `src` and `layers` path exists in its package directory;
-   - provider keys are the documented ones (lint catches typos on built-in providers, not on `[providers.<custom-id>]`, which is an open table);
+2. **Checks lint does not do** (details in `pitfalls.md` section 10). Lint does catch a missing `src` (`file-source-missing`, with a hint when a submodule is not checked out) and unknown provider keys, built-in or declarative; it does not catch these:
    - **a package with no `[providers]` table is installed by the first provider in priority, under its own name.** A package meant to be only a manual action, files or env must be a meta package, or it becomes `brew install <name>` (a manual-only package called `homebrew` runs `brew install homebrew`). Read every `+ <pkg>  <provider>` line of the plan for that.
 3. `d plan`, read end to end, and compare the package list with the inventory (phase 1, steps 3, 4): nothing the old repo declared is silently missing.
 4. **Plan against the real machine, read-only**: `dots --machine-config "$SCRATCH/machine.toml" plan` (no `--home`). It writes nothing but dots' own cache. The conflicts it lists are what the cutover will back up; save the summary in section 6. List the old-link problem here too (phase 7, step 2).

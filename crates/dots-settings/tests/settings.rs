@@ -337,7 +337,7 @@ fn dotted_key_edits_one_entry_of_a_dict() {
 
 const HOTKEY_FULL: &str = "[[defaults]]\ndomain = \"com.apple.symbolichotkeys\"\nkey = \"AppleSymbolicHotKeys.164\"\nvalue = { enabled = false, value = { parameters = [65535, 65535, 0], type = \"standard\" } }\n";
 
-/// Bug 51: a dict entry as `defaults export` prints it (nested `enabled`, `value` with
+/// Bug 58: a dict entry as `defaults export` prints it (nested `enabled`, `value` with
 /// `parameters` and `type`) matches its declaration, and a real difference is still a change.
 #[test]
 fn a_nested_hotkey_dict_from_a_real_plist_matches_its_declaration() {

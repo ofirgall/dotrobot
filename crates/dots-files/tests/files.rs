@@ -947,7 +947,7 @@ fn copy_and_render_over_a_foreign_symlink_do_not_write_through() {
         assert_eq!(apply(&steps[0], &ctx).status, OutcomeStatus::Applied);
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "old\n", "{name}");
     }
-/// Bug 48: a `src` that is not in the package directory is an error naming it (not a link to
+/// Bug 55: a `src` that is not in the package directory is an error naming it (not a link to
 /// nothing); an empty directory (an uninitialised submodule) says so.
 #[test]
 fn a_missing_source_is_an_error_and_a_missing_submodule_says_so() {

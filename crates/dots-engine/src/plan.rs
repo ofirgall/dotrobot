@@ -1178,7 +1178,7 @@ mod latest_tests {
         s
     }
 
-    /// Bug 50: a git source has no "latest" (a crates.io namesake or a stale cache entry must
+    /// Bug 57: a git source has no "latest" (a crates.io namesake or a stale cache entry must
     /// not make it outdated); a registry crate and a local path crate keep theirs.
     #[test]
     fn only_git_sources_have_no_latest() {

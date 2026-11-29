@@ -14,7 +14,7 @@ bundles = ["base", "cli"]             # or leave to the profile
 tags = ["work"]
 exclude = []
 
-[facts]                               # overrides; in this build only `gui` is known to take effect
+[facts]                               # overrides: only sudo, gui and wsl; os/distro/arch are always detected
 # gui = true                          # os, distro and arch overrides do not: lint another OS, do not plan it
 ```
 

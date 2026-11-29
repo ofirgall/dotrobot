@@ -209,7 +209,7 @@ fn a_venv_directory_counts_as_installed() {
     assert!(!m.contains_key("half"), "no pyvenv.cfg, not a venv");
 }
 
-/// Bug 52: with `--home <scratch>` the provider home is still the real one (tools live
+/// Bug 59: with `--home <scratch>` the provider home is still the real one (tools live
 /// there), but the venvs dots owns follow the effective data directory.
 #[test]
 fn venvs_live_under_the_effective_data_dir_not_the_provider_home() {

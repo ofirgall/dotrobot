@@ -212,22 +212,7 @@ as env.sh's `export` does in a shell; the apply phase already did the same for s
 
 Tests: `dots-cli/tests/provider_env.rs` (`a_vars_only_package_reaches_the_installed_query`,
 `the_package_value_wins_over_the_real_environment_like_env_sh_does`, `installs_see_the_variable_too`).
-### 50. cargo packages from `--git` or `--path` show `0.9.5 -> latest` as an upgrade on every plan (real migration)
-
-**Fixed.** A git source has no registry to ask for a "latest", yet the name-keyed latest cache and the offer sources
-answered for it (a crates.io namesake, or an entry from before the package moved to git). `dots_engine::latest_unknowable`
-(git source without `path`) now makes `status`, `outdated` and both offer sources (`CachedOffers`, `LiveOffers`) ignore any
-latest for such a spec. A git source goes stale only through `stale_reason` (the pinned `rev` or url moved, provider-contract
-"Cargo and uv path and git sources"); a `path` source keeps its working-tree version (crate version plus repo rev), which
-the spec says makes it outdated when the directory changes.
-
-Tests: `dots-engine/src/plan.rs::latest_tests::only_git_sources_have_no_latest`,
-`dots-cli/src/providers.rs::git_offer_tests::a_git_spec_is_offered_nothing_from_the_cache`.
-
-Not reproduced end to end: the report gave no repo, so the exact trigger (cache namesake vs. a `stale_reason` mismatch,
-which prints a note) was inferred from the code, not observed.
-
-### 48. `dots lint` and `dots plan` accept a `[[files]]` entry whose `src` is not in the package (real migration)
+### 55. `dots lint` and `dots plan` accept a `[[files]]` entry whose `src` is not in the package (real migration)
 
 **Fixed.** New error `file-source-missing`. `dots lint` (`dots_files::lint_sources`) reports every plain `src` and
 `layers` path that does not exist (`dir` entries and `auto` layers list no source; a `render` entry with a plain `src`
@@ -241,7 +226,7 @@ Tests: `dots-files/tests/files.rs::a_missing_source_is_an_error_and_a_missing_su
 `dots-cli/tests/migration_bugs.rs::lint_and_plan_reject_a_missing_source`. The `warny` lint fixture got the source file it
 named.
 
-### 49. A declarative or bundled provider table accepts unknown keys silently (real migration)
+### 56. A declarative or bundled provider table accepts unknown keys silently (real migration)
 
 **Fixed.** `[providers.gh-ext] repo = "dlvhdr/gh-dash"` was accepted and ignored (the install then ran with `{source}`
 falling back to the package name). `dots_cli::providers::declared_table_errors`, run when the repo loads, now reports
@@ -253,7 +238,7 @@ name). Tables of ids that are neither declared nor bundled are still skipped (th
 
 Test: `dots-cli/tests/migration_bugs.rs::declarative_provider_tables_reject_unknown_keys`.
 
-### 50. cargo packages from `--git` or `--path` show `0.9.5 -> latest` as an upgrade on every plan (real migration)
+### 57. cargo packages from `--git` or `--path` show `0.9.5 -> latest` as an upgrade on every plan (real migration)
 
 **Fixed.** A git source has no registry to ask for a "latest", yet the name-keyed latest cache and the offer sources
 answered for it (a crates.io namesake, or an entry from before the package moved to git). `dots_engine::latest_unknowable`
@@ -268,7 +253,7 @@ Tests: `dots-engine/src/plan.rs::latest_tests::only_git_sources_have_no_latest`,
 Not reproduced end to end: the report gave no repo, so the exact trigger (cache namesake vs. a `stale_reason` mismatch,
 which prints a note) was inferred from the code, not observed.
 
-### 51. `AppleSymbolicHotKeys.<n>` dict values report a change although they match (real migration)
+### 58. `AppleSymbolicHotKeys.<n>` dict values report a change although they match (real migration)
 
 **Fixed, cause inferred.** The comparison kept the number kind at every depth, so a dict that a plist stores with `<real>`
 where the declaration has an integer (`parameters = [65535, ...]`, written back by System Settings as `65535.0`) was a
@@ -283,7 +268,7 @@ Test: `dots-settings/tests/settings.rs::a_nested_hotkey_dict_from_a_real_plist_m
 already matched before the fix, so the `<real>` case is the one that was failing; I could not reproduce the reporter's
 exact plist.
 
-### 52. With `--home <scratch>` uv venvs are still put under the real `~/.local/share/dots/venvs` (real migration)
+### 59. With `--home <scratch>` uv venvs are still put under the real `~/.local/share/dots/venvs` (real migration)
 
 **Fixed.** `--home` deliberately leaves the provider `Ctx::home` at the real HOME (tools such as brew, cargo and uv live
 there), and the uv provider derived its venv root from that home. `Ctx` now has `data_dir` (set from `Dirs::data`, so from
@@ -300,7 +285,7 @@ desktop reads fonts, like files written to `--home`. Say if `--home` should sand
 Tests: `dots-providers/tests/uv.rs::venvs_live_under_the_effective_data_dir_not_the_provider_home`,
 `dots-cli/src/providers.rs::home_tests::sandboxed_home_does_not_change_the_providers_home` (now also checks data and state).
 
-### 53. `[facts]` overrides in machine.toml: only `gui` takes effect, `os`, `distro` and `arch` are ignored (real migration)
+### 60. `[facts]` overrides in machine.toml: only `gui` takes effect, `os`, `distro` and `arch` are ignored (real migration)
 
 **Not a bug in the override; fixed the silence.** The platform-conditions spec says `[facts]` SHALL be able to override `sudo`,
 `gui` and `wsl`, and nothing else; `os`, `distro` and `arch` stay detected (overriding them would make `apply` run another
@@ -311,7 +296,7 @@ profiles are for. `dots facts` prints the detected values and sources, unchanged
 
 Test: `dots-cli/tests/migration_bugs.rs::ignored_fact_overrides_warn`.
 
-### 54. `dots plan <pkg>` for a package the profile does not reach prints "Nothing to do" (real migration)
+### 61. `dots plan <pkg>` for a package the profile does not reach prints "Nothing to do" (real migration)
 
 **Fixed for `plan`.** The cli-surface and reconcile-engine specs say nothing about it. When a named package exists in the repo
 but is not active here, `plan` now replaces the "machine already matches the repo" headline with `` `<pkg>` is not in this
@@ -323,7 +308,7 @@ with its generic "nothing to do" wording.
 
 Test: `dots-cli/tests/migration_bugs.rs::plan_for_a_package_outside_the_profile_says_so`.
 
-### 55. `dots show zsh` fails ("not an address") while `dots why pkg:zsh` fails with unknown-package (real migration)
+### 62. `dots show zsh` fails ("not an address") while `dots why pkg:zsh` fails with unknown-package (real migration)
 
 **Fixed.** The cli-surface spec lists `show` and `override` as taking an `<address>` and `why` as taking a package; it does
 not say a bare name is allowed, so this follows the safest reading of "accept both where unambiguous".
@@ -334,7 +319,7 @@ fail as before. Not changed: `plan` and `apply` already took `pkg:<name>`, `bund
 
 Test: `dots-cli/tests/migration_bugs.rs::show_and_why_accept_bare_and_prefixed_package_names`.
 
-### 56. Status hints such as `dots apply <pkg>` do not carry `--home` / `--machine-config` (real migration)
+### 63. Status hints such as `dots apply <pkg>` do not carry `--home` / `--machine-config` (real migration)
 
 **Not changed (open).** The spec does not say hints repeat the global flags, and doing it is not cheap: every hint is a
 literal `dots ...` string in `status.rs`, `doctor.rs`, `outdated.rs`, `todo.rs` and the plan views, and the README and status

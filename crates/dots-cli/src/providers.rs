@@ -1254,7 +1254,7 @@ mod git_offer_tests {
     use super::*;
     use dots_resolve::OfferSource;
 
-    /// Bug 50: a cached latest for the name never becomes an offer for a git-sourced spec.
+    /// Bug 57: a cached latest for the name never becomes an offer for a git-sourced spec.
     #[test]
     fn a_git_spec_is_offered_nothing_from_the_cache() {
         let tmp = tempfile::tempdir().unwrap();

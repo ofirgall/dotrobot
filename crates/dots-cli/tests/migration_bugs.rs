@@ -85,7 +85,7 @@ fn run(b: &Sb, args: &[&str]) -> Out {
 
 const LINK: &str = "[[files]]\nsrc = \"files/aliases\"\ndst = \"{home}/.aliases\"\n";
 
-/// Bug 48: lint and plan both refuse a `[[files]]` entry whose `src` is not in the package.
+/// Bug 55: lint and plan both refuse a `[[files]]` entry whose `src` is not in the package.
 #[test]
 fn lint_and_plan_reject_a_missing_source() {
     let b = sandbox(&[("shellcfg", LINK)], "");
@@ -113,7 +113,7 @@ fn lint_and_plan_reject_a_missing_source() {
     assert!(o.stdout.contains(".aliases"), "{}{}", o.stdout, o.stderr);
 }
 
-/// Bug 49: declarative provider tables reject unknown keys like built-in ones do, listing the
+/// Bug 56: declarative provider tables reject unknown keys like built-in ones do, listing the
 /// valid keys (`repo` is a common slip for `source`), in packages and in `dots.toml`.
 #[test]
 fn declarative_provider_tables_reject_unknown_keys() {
@@ -154,7 +154,7 @@ fn declarative_provider_tables_reject_unknown_keys() {
     assert!(o.stderr.contains("dots.toml:7"), "{}", o.stderr);
 }
 
-/// Bug 55: `show` and `why` take both spellings of a package, `zsh` and `pkg:zsh`; a bare name
+/// Bug 62: `show` and `why` take both spellings of a package, `zsh` and `pkg:zsh`; a bare name
 /// that is both a package and a bundle is ambiguous and says how to choose.
 #[test]
 fn show_and_why_accept_bare_and_prefixed_package_names() {
@@ -189,7 +189,7 @@ fn show_and_why_accept_bare_and_prefixed_package_names() {
     );
 }
 
-/// Bug 54: `plan <pkg>` for a package the profile does not reach says so and how to include
+/// Bug 61: `plan <pkg>` for a package the profile does not reach says so and how to include
 /// it, instead of "Nothing to do".
 #[test]
 fn plan_for_a_package_outside_the_profile_says_so() {
@@ -213,7 +213,7 @@ fn plan_for_a_package_outside_the_profile_says_so() {
     assert!(o.stdout.contains("Nothing to do"), "{}", o.stdout);
 }
 
-/// Bug 53: the spec lets `[facts]` override `sudo`, `gui` and `wsl` only; `os`, `distro` and
+/// Bug 60: the spec lets `[facts]` override `sudo`, `gui` and `wsl` only; `os`, `distro` and
 /// `arch` are not accepted silently any more.
 #[test]
 fn ignored_fact_overrides_warn() {

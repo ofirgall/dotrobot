@@ -16,7 +16,7 @@ Read before phase 3. Each one is a mistake a real migration of a large dotfiles 
 - Absolute paths with a user name (`/Users/<name>/...`, `/home/<name>/...`, `C:\Users\<name>\...`) and `~/dotfiles/...` references inside config files break on other machines and on other checkouts. Replace them with `~/...` deployed paths (the path of the file **after** dots deploys it: `~/.config/aerospace/scripts/x.sh`), or with a `dots:if` block for per-OS values. Never with a path into `packages/...`: a worktree switch moves that.
 - Search the old repo for them: `grep -rIn "$HOME_NAME\|/dotfiles/"` on the old tree, with the user name substituted. List every hit in `MIGRATION.md` section 3, even the ones you leave (a config in another repo, a submodule you are not changing).
 - Marker files (`~/.remote_indicator`, `~/.no_sudo_indicator`, `~/.is_work`) are machine facts in disguise. Replace them with tags (`remote`, `work`) and facts (`sudo = false`) in the machine profile. Scripts in the old repo may still test the marker files at runtime: leave those scripts alone and log an open item, do not silently break them.
-- `[facts]` overrides in a profile: in this build only `gui` is known to take effect. `os`, `distro` and `arch` overrides do not, so another OS's profile can be linted but not planned on this machine. Say so in `MIGRATION.md` rather than trusting a simulated plan.
+- `[facts]` overrides in a profile: only `sudo`, `gui` and `wsl` can be overridden. `os`, `distro` and `arch` are always detected (lint warns `facts-override-ignored`), so another OS's profile can be linted but not planned on this machine. Say so in `MIGRATION.md` rather than trusting a simulated plan.
 - Hostname-keyed logic becomes a machine profile (`machines/<hostname>.toml`; dots matches by hostname on `init --from`).
 - Hardcoded architectures (`x86_64`, `amd64`) in installers: the migration is the moment to fix them. Use an `archive` asset table keyed `<os>-<arch>`, or `$DOTS_ARCH` in a script.
 
@@ -92,13 +92,12 @@ Evidence to look for in the old repo: `.gitignore` entries inside the app's dire
 
 `dots lint` checks structure; it does not check meaning. Before calling a package done:
 
-- **Every `src` and `layer` exists** in the package directory, and the `dst` is what the old setup linked. Until lint checks it, `ls` each one (a script over `packages/*/package.toml` is fine). A missing `src` shows up only at plan or apply time.
-- **Provider keys are the documented ones.** Unknown keys inside `[providers.brew]`, `apt`, `cargo`, `uv`, `npm`, `archive`, `script`, `font`, `winget`, `scoop`, `mas` and the other built-ins are errors. A custom or bundled id (`[providers.gh-ext]`) is an open table: a misspelt key there passes lint. Compare against `templates.md`.
+- **The `dst` is what the old setup linked.** Lint checks that every `src` exists (`file-source-missing`; it hints when a submodule is not checked out) and rejects unknown provider keys (`schema-unknown-key`, built-in and declarative alike), but it cannot know whether the destination is the right one. Compare each `dst` with the old link list.
 - **A package with no `[providers]` table is installed by every provider in the priority list, under its own name.** The first one in priority wins. So a package that exists only for a manual action, files or env is installed anyway unless it is a meta package. A manual-only package called `homebrew` would run `brew install homebrew`.
   - Meta package, the right way: no `[providers]`, no `bin`/`bins`, no `version`/`prefer`/`[service]`, and some other content: `[[files]]`, `[env]`, hooks, `requires`, or a `manual/*.md` file. dots installs nothing for it.
   - Explicitly: `providers_only = true` with no `[providers]` table forbids any provider.
   - Verify both ways: `d lint` passes, and `d plan` shows no `+ <name>  <provider>` line for it (only the manual action in "Heads up", or nothing). `templates.md` has an example.
-- **`d plan <pkg>` only shows packages the profile reaches.** If the output is empty or says nothing to do, check that the package is in a bundle the scratch profile includes.
+- **`d plan <pkg>` only shows packages the profile reaches.** Plan warns `target-not-active` for a named package the profile does not reach: add it to a bundle the scratch profile includes.
 
 ## 11. Process traps
 
