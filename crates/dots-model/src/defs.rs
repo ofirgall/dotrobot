@@ -107,6 +107,15 @@ const BROWSER_EXT: Ty = provider!(
     ("method", Ty::Enum(&["external", "policy"])),
     ("managed", Ty::Open)
 );
+const FONT: Ty = provider!(
+    ("src", Ty::Path),
+    ("files", STRS),
+    ("exclude", STRS),
+    ("url", Ty::Str),
+    ("source", Ty::Str),
+    ("asset", Ty::Str),
+    ("sha256", Ty::Str)
+);
 const AGENT_SKILL: Ty = provider!(
     ("src", Ty::Path),
     ("agents", STRS),
@@ -129,6 +138,7 @@ pub fn provider_ty(id: &str) -> Option<&'static Ty> {
         "vscode-ext" => &VSCODE_EXT,
         "browser-ext" => &BROWSER_EXT,
         "agent-skill" => &AGENT_SKILL,
+        "font" => &FONT,
         _ => return None,
     })
 }
@@ -151,6 +161,7 @@ pub const BUILTIN_PROVIDERS: &[&str] = &[
     "vscode-ext",
     "browser-ext",
     "agent-skill",
+    "font",
 ];
 
 const ORIGIN: Ty = Ty::Table(&[

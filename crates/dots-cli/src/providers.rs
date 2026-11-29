@@ -85,6 +85,7 @@ fn exec_ctx_from(
         home,
         cache_dir: dirs.cache.clone(),
         log_dir: dirs.logs(run_id),
+        state_dir: dirs.state.clone(),
         ..Ctx::default()
     }
 }
@@ -199,6 +200,9 @@ pub fn shared_registry(ctx: &Ctx) -> Registry {
     }
     if enabled(ctx, "vscode-ext") {
         r.register(Box::new(VscodeExtProvider::for_ctx(ctx)));
+    }
+    if enabled(ctx, "font") {
+        r.register(Box::new(dots_providers::font::FontProvider::for_ctx(ctx)));
     }
     r
 }

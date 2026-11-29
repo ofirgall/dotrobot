@@ -425,6 +425,15 @@ provider_struct!(BrowserExt {
     method: Option<String>,
     managed: BTreeMap<String, Value>,
 });
+provider_struct!(Font {
+    src: Option<String>,
+    files: Vec<String>,
+    exclude: Vec<String>,
+    url: Option<String>,
+    source: Option<String>,
+    asset: Option<String>,
+    sha256: Option<String>,
+});
 provider_struct!(AgentSkill {
     src: Option<String>,
     agents: Vec<String>,
@@ -450,6 +459,7 @@ pub enum ProviderConfig {
     VscodeExt(VscodeExt),
     BrowserExt(BrowserExt),
     AgentSkill(AgentSkill),
+    Font(Font),
     /// A user-defined provider id: the table is kept as written.
     Custom {
         id: String,
@@ -473,6 +483,7 @@ impl ProviderConfig {
             Self::VscodeExt(_) => "vscode-ext",
             Self::BrowserExt(_) => "browser-ext",
             Self::AgentSkill(_) => "agent-skill",
+            Self::Font(_) => "font",
         }
     }
 
@@ -517,6 +528,7 @@ impl ProviderConfig {
             }
             Self::BrowserExt(p) => c!(p),
             Self::AgentSkill(p) => c!(p),
+            Self::Font(p) => c!(p),
             Self::Custom { table, .. } => {
                 let s = |k: &str| table.get(k).and_then(Value::as_str).map(str::to_string);
                 ProviderCommon {
@@ -581,6 +593,7 @@ impl ProviderConfig {
             "vscode-ext" => Self::VscodeExt(serde_json::from_value(v)?),
             "browser-ext" => Self::BrowserExt(serde_json::from_value(v)?),
             "agent-skill" => Self::AgentSkill(serde_json::from_value(v)?),
+            "font" => Self::Font(serde_json::from_value(v)?),
             _ => Self::Custom {
                 id: id.to_string(),
                 table: v,

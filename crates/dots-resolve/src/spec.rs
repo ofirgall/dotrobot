@@ -122,6 +122,26 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
                 s = s.opt("vsix", v);
             }
         }
+        Some(ProviderConfig::Font(c)) => {
+            let sep = dots_providers::font::LIST_SEP.to_string();
+            for (k, v) in [
+                ("src", &c.src),
+                ("url", &c.url),
+                ("source", &c.source),
+                ("asset", &c.asset),
+                ("sha256", &c.sha256),
+            ] {
+                if let Some(v) = v {
+                    s = s.opt(k, v);
+                }
+            }
+            if !c.files.is_empty() {
+                s = s.opt("files", &c.files.join(&sep));
+            }
+            if !c.exclude.is_empty() {
+                s = s.opt("exclude", &c.exclude.join(&sep));
+            }
+        }
         Some(ProviderConfig::Git(c)) => {
             if let Some(u) = &c.url {
                 s = s.opt("url", u);
@@ -150,7 +170,8 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
     if let Some(d) = pkg_dir
         && (s.opts.contains_key("path")
             || s.opts.contains_key("requirements")
-            || s.opts.contains_key("vsix"))
+            || s.opts.contains_key("vsix")
+            || s.opts.contains_key("src"))
     {
         s = s.opt("pkg_dir", &d.to_string_lossy());
     }
