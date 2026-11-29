@@ -635,6 +635,23 @@ pub(crate) fn apply_inner_with(
         Some(env),
     );
     drop(progress);
+    // What the run installed or moved must show in the next `status`, whatever the cache TTL.
+    if !a.dry_run {
+        let ran: BTreeSet<String> = report
+            .steps
+            .iter()
+            .filter(|s| {
+                matches!(
+                    s.status,
+                    dots_engine::StepStatus::Ok | dots_engine::StepStatus::Failed
+                )
+            })
+            .map(|s| s.provider.clone())
+            .collect();
+        if !ran.is_empty() {
+            crate::inspect::refresh_installed_cache(&ctx.dirs, &p.registry, &pctx, &ran);
+        }
+    }
     warnings.extend(providers::take_query_warnings());
     let mut hashes = crate::lock_cmd::first_use_hashes(&p.scripts, &p.rc.repo, &p.lock, &report);
     // A `--files-only` run leaves the lock alone: it did not apply the packages.

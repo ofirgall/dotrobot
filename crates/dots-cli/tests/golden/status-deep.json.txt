@@ -1,6 +1,10 @@
 exit: 2
 {
   "data": {
+    "checked_at": {
+      "installed": "<ts>",
+      "latest": "<ts>"
+    },
     "description": null,
     "detail": "",
     "env": {

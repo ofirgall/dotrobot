@@ -116,6 +116,9 @@ impl Dirs {
     pub fn latest_cache(&self) -> PathBuf {
         self.cache.join("latest")
     }
+    pub fn installed_cache(&self) -> PathBuf {
+        self.cache.join("installed")
+    }
 }
 
 /// `p` as text with `/` separators on every OS, for anything shown to the user or written
