@@ -3,6 +3,109 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "data": {
+      "properties": {
+        "changed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "checks": {
+          "items": {
+            "properties": {
+              "actual": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expected": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "source",
+                  "file",
+                  "download"
+                ]
+              },
+              "source": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "mismatch",
+                  "changed",
+                  "missing",
+                  "unverified"
+                ]
+              },
+              "subject": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "item",
+              "subject",
+              "status",
+              "expected",
+              "actual",
+              "source",
+              "detail"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "item": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mismatched": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missing": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unverified": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "verified": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item",
+        "total",
+        "verified",
+        "mismatched",
+        "changed",
+        "missing",
+        "unverified",
+        "checks"
+      ],
       "type": "object"
     },
     "errors": {

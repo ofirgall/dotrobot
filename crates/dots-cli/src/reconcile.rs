@@ -447,6 +447,16 @@ pub(crate) fn apply_inner(
         Ok(p) => p,
         Err((e, w)) => return none(failure(command, ExitCode::Error, e, w)),
     };
+    // A package whose committed content no longer hashes as the lock recorded is not applied.
+    let tampered = crate::integrity::source_errors(&p.rc.m.root, &p.rc.repo, &p.lock);
+    if !tampered.is_empty() {
+        return none(failure(
+            command,
+            ExitCode::Error,
+            tampered,
+            p.rc.m.warnings.clone(),
+        ));
+    }
     dots_ui::phase::note("Working out what to change");
     let (errors, mut warnings) = split(&p.rc, &p.resolution);
     if !errors.is_empty() {
@@ -555,7 +565,10 @@ pub(crate) fn apply_inner(
     );
     drop(progress);
     warnings.extend(providers::take_query_warnings());
-    let hashes = crate::lock_cmd::first_use_hashes(&p.scripts, &p.rc.repo, &p.lock, &report);
+    let mut hashes = crate::lock_cmd::first_use_hashes(&p.scripts, &p.rc.repo, &p.lock, &report);
+    if !a.dry_run && report.status == Status::Done {
+        hashes.extend(crate::integrity::source_rows(&p.rc.m.root, &p.rc.repo));
+    }
     let written = match crate::lock_cmd::write_updates(
         &p.rc.m.root,
         &report.lock_updates,

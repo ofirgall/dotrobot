@@ -230,9 +230,7 @@ pub fn file_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
             (None, State::Missing) => "not created yet".into(),
             (None, State::Conflict) => "exists and is not managed by dots".into(),
             (None, State::Modified) => "changed since dots wrote it".into(),
-            (None, State::Tampered) => {
-                "changed on disk; this package enforces integrity".into()
-            }
+            (None, State::Tampered) => "changed on disk; this package enforces integrity".into(),
             (None, State::Stale) => "a source changed".into(),
             (None, State::Dangling) => "the link target is gone".into(),
             (None, State::ForeignEntries) => "entries created by the app live in your repo".into(),

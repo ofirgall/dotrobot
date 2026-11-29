@@ -80,6 +80,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "migrate",
     "adopt",
     "todo",
+    "verify",
 ];
 
 /// Valid invocations of the commands that are still stubs.

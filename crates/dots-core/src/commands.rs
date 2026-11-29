@@ -104,6 +104,7 @@ pub fn schema_for(command: &str) -> Value {
         "upgrade" => upgrade_data_schema(),
         "pin" | "unpin" => pin_data_schema(),
         "lock" => lock_data_schema(),
+        "verify" => verify_data_schema(),
         "migrate" => migrate_data_schema(),
         "adopt" => adopt_data_schema(),
         _ => json!({ "type": "object" }),
@@ -422,6 +423,44 @@ fn migrate_data_schema() -> Value {
             "file": { "type": "string" },
             "changed": { "type": "boolean" },
             "lock": { "type": "boolean" }
+        }
+    })
+}
+
+/// `dots verify` data: every hash that was recomputed, and what it was compared with.
+fn verify_data_schema() -> Value {
+    let nullable_str = json!({ "type": ["string", "null"] });
+    let count = json!({ "type": "integer", "minimum": 0 });
+    json!({
+        "type": "object",
+        "required": ["item", "total", "verified", "mismatched", "changed", "missing",
+                     "unverified", "checks"],
+        "properties": {
+            "item": nullable_str,
+            "total": count,
+            "verified": count,
+            "mismatched": count,
+            "changed": count,
+            "missing": count,
+            "unverified": count,
+            "checks": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["kind", "item", "subject", "status", "expected", "actual",
+                                 "source", "detail"],
+                    "properties": {
+                        "kind": { "enum": ["source", "file", "download"] },
+                        "item": { "type": "string" },
+                        "subject": { "type": "string" },
+                        "status": { "enum": ["ok", "mismatch", "changed", "missing", "unverified"] },
+                        "expected": nullable_str,
+                        "actual": nullable_str,
+                        "source": { "type": "string" },
+                        "detail": nullable_str
+                    }
+                }
+            }
         }
     })
 }
