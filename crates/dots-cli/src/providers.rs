@@ -435,16 +435,7 @@ pub fn registry_with_handles(
             dots_providers::font::FontProvider::new().with_archive(Box::new(dl)),
         ));
     }
-    for (id, table) in &repo.manifest.providers {
-        if !enabled(ctx, id) {
-            continue;
-        }
-        if let Ok(def) = CustomDef::from_json(id, table) {
-            reg.register(Box::new(
-                CustomProvider::new(def, facts).with_probe(ctx.clone()),
-            ));
-        }
-    }
+    register_custom(&mut reg, ctx, facts, repo);
     // One instance per editor fork (`bin = "cursor"`), cloned per package: clones share one read.
     let mut forks = std::collections::BTreeMap::<String, VscodeExtProvider>::new();
     for (name, pkg) in &repo.packages {
@@ -555,6 +546,147 @@ pub fn registry_with_handles(
         }
     }
     (reg, handles)
+}
+
+/// One declarative provider instance shared by every package of its scope. Each package
+/// registers its own copy (the registry scopes by package); only the leader answers
+/// `installed()`, so the one batched read (`herdr plugin list --json`) runs once, not once per
+/// package.
+struct CustomShare {
+    inner: std::sync::Arc<CustomProvider>,
+    leader: bool,
+}
+
+impl dots_providers::Provider for CustomShare {
+    fn id(&self) -> &'static str {
+        self.inner.id()
+    }
+    fn caps(&self) -> dots_providers::Caps {
+        self.inner.caps()
+    }
+    fn lock_key(&self) -> Option<String> {
+        self.inner.lock_key()
+    }
+    fn availability(&self, facts: &Facts) -> dots_providers::Availability {
+        self.inner.availability(facts)
+    }
+    fn availability_in(&self, ctx: &Ctx, facts: &Facts) -> dots_providers::Availability {
+        self.inner.availability_in(ctx, facts)
+    }
+    fn installed(
+        &self,
+        ctx: &Ctx,
+    ) -> dots_providers::Result<std::collections::BTreeMap<String, dots_providers::Installed>> {
+        if self.leader {
+            self.inner.installed(ctx)
+        } else {
+            Ok(Default::default())
+        }
+    }
+    fn latest(
+        &self,
+        ctx: &Ctx,
+        specs: &[dots_providers::Spec],
+    ) -> dots_providers::Result<std::collections::BTreeMap<String, dots_providers::Latest>> {
+        self.inner.latest(ctx, specs)
+    }
+    fn plan(
+        &self,
+        ops: &[dots_providers::Op],
+    ) -> dots_providers::Result<Vec<dots_providers::Action>> {
+        self.inner.plan(ops)
+    }
+    fn exec(
+        &self,
+        ctx: &Ctx,
+        action: &dots_providers::Action,
+    ) -> dots_providers::Result<dots_providers::Outcome> {
+        self.inner.exec(ctx, action)
+    }
+    fn bins(
+        &self,
+        ctx: &Ctx,
+        installed: &std::collections::BTreeMap<String, dots_providers::Installed>,
+    ) -> dots_providers::Result<Vec<dots_providers::BinEntry>> {
+        self.inner.bins(ctx, installed)
+    }
+}
+
+/// The packages that see a provider a package declares: the package and everything that
+/// requires it, directly or not.
+fn dependents_of(repo: &Repo, declaring: &str) -> Vec<String> {
+    repo.packages
+        .keys()
+        .filter(|name| {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut todo = vec![name.as_str()];
+            while let Some(n) = todo.pop() {
+                if n == declaring {
+                    return true;
+                }
+                if !seen.insert(n) {
+                    continue;
+                }
+                if let Some(p) = repo.packages.get(n) {
+                    todo.extend(p.requires.iter().map(|r| r.name()));
+                }
+            }
+            false
+        })
+        .cloned()
+        .collect()
+}
+
+/// User-defined providers: the repo's `[providers.<id>]` tables, the bundled definitions its
+/// `[providers] use` lists (with the repo's table on top), and definitions a package declares
+/// in its own `package.toml` (visible to the package and its dependents only).
+fn register_custom(reg: &mut Registry, ctx: &Ctx, facts: &Facts, repo: &Repo) {
+    use dots_providers::bundled;
+    let used = bundled::use_list(&repo.manifest.providers);
+    let mut ids: std::collections::BTreeSet<&str> = repo
+        .manifest
+        .providers
+        .keys()
+        .map(String::as_str)
+        .filter(|k| *k != "use")
+        .collect();
+    ids.extend(
+        used.iter()
+            .map(String::as_str)
+            .filter(|u| bundled::is_bundled(u)),
+    );
+    for id in ids {
+        if !enabled(ctx, id) {
+            continue;
+        }
+        let table = bundled::effective(id, repo.manifest.providers.get(id), &used);
+        if let Some(def) = table.and_then(|t| CustomDef::from_json(id, &t).ok()) {
+            reg.register(Box::new(
+                CustomProvider::new(def, facts).with_probe(ctx.clone()),
+            ));
+        }
+    }
+    for (name, pkg) in &repo.packages {
+        for (id, table) in &pkg.provider_defs {
+            if !enabled(ctx, id) {
+                continue;
+            }
+            let Ok(def) = CustomDef::from_json(id, &bundled::definition_keys(table)) else {
+                continue;
+            };
+            let inner =
+                std::sync::Arc::new(CustomProvider::new(def, facts).with_probe(ctx.clone()));
+            for (i, dep) in dependents_of(repo, name).into_iter().enumerate() {
+                reg.register_for(
+                    &dep,
+                    Box::new(CustomShare {
+                        inner: inner.clone(),
+                        leader: i == 0,
+                    }),
+                );
+            }
+        }
+    }
 }
 
 /// The lock's `[[content]]` item for the asset an archive package downloaded (`rev` is the

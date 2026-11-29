@@ -163,6 +163,11 @@ pub struct Package {
     pub requires_sudo: bool,
     #[serde(skip)]
     pub providers: BTreeMap<String, ProviderConfig>,
+    /// Provider definitions this package declares in `[providers.<id>]` (a table with
+    /// `install` and `installed`): visible to the package and its dependents, and not a way
+    /// to install the package itself, so they are not in `providers`.
+    #[serde(skip)]
+    pub provider_defs: BTreeMap<String, Value>,
     #[serde(rename = "providers")]
     raw_providers: BTreeMap<String, Value>,
     pub files: Vec<FileEntry>,
@@ -199,6 +204,14 @@ impl Package {
     pub(crate) fn finish(&mut self) -> Result<(), String> {
         for (id, v) in std::mem::take(&mut self.raw_providers) {
             let cfg = ProviderConfig::from_value(&id, v).map_err(|e| format!("{id}: {e}"))?;
+            if let ProviderConfig::Custom { table, .. } = &cfg
+                && table
+                    .as_object()
+                    .is_some_and(|o| o.contains_key("install") && o.contains_key("installed"))
+            {
+                self.provider_defs.insert(id, table.clone());
+                continue;
+            }
             self.providers.insert(id, cfg);
         }
         Ok(())
@@ -552,7 +565,7 @@ impl ProviderConfig {
             Self::Custom { table, .. } => {
                 let s = |k: &str| table.get(k).and_then(Value::as_str).map(str::to_string);
                 ProviderCommon {
-                    name: s("name"),
+                    name: s("name").or_else(|| s("id")),
                     bin: s("bin"),
                     bins: table
                         .get("bins")

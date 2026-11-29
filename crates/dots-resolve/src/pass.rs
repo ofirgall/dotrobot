@@ -514,7 +514,9 @@ impl<'a> Pass<'a> {
 
     fn availability(&self, id: &str, pkg: &str) -> Result<dots_providers::Availability, String> {
         match self.inp.providers.get_for(id, pkg) {
-            None => Err("not implemented in this build".into()),
+            None => Err(dots_providers::bundled::not_enabled_hint(id)
+                .map(|h| format!("unknown provider: {h}"))
+                .unwrap_or_else(|| "not implemented in this build".into())),
             Some(p) => match p.availability(self.inp.facts) {
                 dots_providers::Availability::Unsupported => {
                     Err("not available on this machine".into())
