@@ -238,7 +238,7 @@ fn positional_kind(path: &str, idx: usize, prior: &[String]) -> Kind {
         ("add", 0) => Kind::Words(&["bundle", "pkg"]),
         ("show" | "eject" | "uneject" | "override edit" | "override diff", 0) => Kind::Addresses,
         ("config get" | "config unset" | "config explain" | "config set", 0) => Kind::Settings,
-        ("todo show" | "todo done" | "todo skip", 0) => Kind::Todos,
+        ("todo show" | "todo done" | "todo skip" | "todo reopen", 0) => Kind::Todos,
         ("use", 0) => Kind::Worktrees,
         ("diff", 0) => Kind::Range,
         ("adopt", 0) | ("import dotbot" | "import scan", _) => Kind::Files,

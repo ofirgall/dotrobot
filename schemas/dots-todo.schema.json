@@ -3,6 +3,126 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "data": {
+      "properties": {
+        "actions": {
+          "items": {
+            "properties": {
+              "after": {
+                "type": "string"
+              },
+              "at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "body": {
+                "description": "The markdown without its front matter.",
+                "type": "string"
+              },
+              "check": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "interactive": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "package": {
+                "type": "string"
+              },
+              "requires": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "revision": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "enum": [
+                  "pending",
+                  "done",
+                  "skipped",
+                  "auto"
+                ]
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "package",
+              "title",
+              "status",
+              "revision",
+              "after",
+              "check",
+              "requires",
+              "interactive",
+              "at",
+              "note",
+              "body"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "checked": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "closed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "not_yet": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pending": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reopened": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "settings": {
+          "items": {
+            "properties": {
+              "package": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "package",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
       "type": "object"
     },
     "errors": {
