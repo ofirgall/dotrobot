@@ -319,6 +319,60 @@ pub static REGISTRY: &[ErrorDef] = &[
         ["file"]
     ),
     def!(
+        "active-root-missing",
+        "the active root `{name}` ({path}) no longer exists, so every link dots made through it dangles",
+        "dots use main",
+        []
+    ),
+    def!(
+        "unknown-root",
+        "no root called `{name}` (known: {known})",
+        "`dots roots` lists the roots; pass a path to switch to another checkout.",
+        []
+    ),
+    def!(
+        "no-previous-root",
+        "there is no previous root to switch back to",
+        "`dots roots` lists the known roots; `dots use <name>` switches to one.",
+        []
+    ),
+    def!(
+        "root-missing",
+        "the root `{name}` ({path}) does not exist any more",
+        "Switch to another root with `dots use`, or recreate the worktree with `git worktree add`.",
+        []
+    ),
+    def!(
+        "bad-root-name",
+        "`{name}` is not a usable trial name",
+        "Use letters, digits, `.`, `_` and `-`.",
+        []
+    ),
+    def!(
+        "worktree-exists",
+        "{path} already exists",
+        "Pick another name, or `dots use {name}` if that directory is already a trial.",
+        []
+    ),
+    def!(
+        "not-a-git-repo",
+        "{root} is not a git repository, so there is nothing to make a worktree of",
+        "Run `git init` in it (and commit) first.",
+        []
+    ),
+    def!(
+        "worktree-failed",
+        "git could not do that: {detail}",
+        "Fix the git problem and run the command again.",
+        []
+    ),
+    def!(
+        "bad-root-range",
+        "`{value}` does not name two roots",
+        "Write it as `<a>..<b>`, for example `dots diff main..try-zellij`.",
+        []
+    ),
+    def!(
         "commit-failed",
         "could not commit: {detail}",
         "The files were changed but not committed. Commit them yourself, or fix the git problem and re-run with `--commit`.",

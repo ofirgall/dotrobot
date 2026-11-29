@@ -3,6 +3,150 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "data": {
+      "properties": {
+        "changed": {
+          "type": "boolean"
+        },
+        "files": {
+          "items": {
+            "properties": {
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dst": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "package": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "package",
+              "dst",
+              "kind",
+              "ok",
+              "detail"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "from": {
+          "properties": {
+            "branch": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "path",
+            "branch"
+          ],
+          "type": "object"
+        },
+        "packages": {
+          "items": {
+            "properties": {
+              "choice": {
+                "enum": [
+                  "remove",
+                  "keep",
+                  "adopt"
+                ]
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "result": {
+                "enum": [
+                  "removed",
+                  "kept",
+                  "adopted"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "provider",
+              "version",
+              "choice",
+              "result",
+              "detail"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "to": {
+          "properties": {
+            "branch": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "path",
+            "branch"
+          ],
+          "type": "object"
+        }
+      },
       "type": "object"
     },
     "errors": {

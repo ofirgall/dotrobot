@@ -107,6 +107,9 @@ pub fn schema_for(command: &str) -> Value {
         "verify" => verify_data_schema(),
         "migrate" => migrate_data_schema(),
         "adopt" => adopt_data_schema(),
+        "use" | "try" => use_data_schema(command == "try"),
+        "roots" => roots_data_schema(),
+        "diff" => diff_data_schema(),
         _ => json!({ "type": "object" }),
     };
     json!({
@@ -392,6 +395,156 @@ fn pin_data_schema() -> Value {
                 }
             },
             "commit": { "type": ["string", "null"] }
+        }
+    })
+}
+
+fn root_ref_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["id", "name", "path", "branch"],
+        "properties": {
+            "id": { "type": ["string", "null"] },
+            "name": { "type": "string" },
+            "path": { "type": "string" },
+            "branch": { "type": ["string", "null"] }
+        }
+    })
+}
+
+/// `dots use` and `dots try` data: the root left and entered, the file operations that
+/// reconciled them, and what happened to the packages the old root installed. `try` adds
+/// `trial`.
+fn use_data_schema(trial: bool) -> Value {
+    let mut v = json!({
+        "type": "object",
+        // A failed switch has an empty `data`.
+        "properties": {
+            "changed": { "type": "boolean" },
+            "from": root_ref_schema(),
+            "to": root_ref_schema(),
+            "files": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["package", "dst", "kind", "ok", "detail"],
+                    "properties": {
+                        "package": { "type": "string" },
+                        "dst": { "type": "string" },
+                        "kind": { "type": "string" },
+                        "ok": { "type": "boolean" },
+                        "detail": { "type": ["string", "null"] }
+                    }
+                }
+            },
+            "packages": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["name", "provider", "version", "choice", "result", "detail"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "provider": { "type": "string" },
+                        "version": { "type": ["string", "null"] },
+                        "choice": { "enum": ["remove", "keep", "adopt"] },
+                        "result": { "enum": ["removed", "kept", "adopted"] },
+                        "detail": { "type": ["string", "null"] }
+                    }
+                }
+            }
+        }
+    });
+    if trial {
+        v["properties"]["trial"] = json!({
+            "type": "object",
+            "required": ["name", "branch", "path", "from", "created"],
+            "properties": {
+                "name": { "type": "string" },
+                "branch": { "type": ["string", "null"] },
+                "path": { "type": "string" },
+                "from": { "type": ["string", "null"] },
+                "created": { "type": "boolean" }
+            }
+        });
+    }
+    v
+}
+
+/// `dots roots` data: the known roots and which one is active.
+fn roots_data_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["active", "roots"],
+        "properties": {
+            "active": { "type": ["string", "null"] },
+            "roots": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["id", "name", "path", "branch", "last_used", "active", "missing"],
+                    "properties": {
+                        "id": { "type": ["string", "null"] },
+                        "name": { "type": "string" },
+                        "path": { "type": "string" },
+                        "branch": { "type": ["string", "null"] },
+                        "last_used": { "type": ["string", "null"] },
+                        "active": { "type": "boolean" },
+                        "missing": { "type": "boolean" }
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// `dots diff` data: what differs between two roots' desired state.
+fn diff_data_schema() -> Value {
+    let change = json!({ "enum": ["added", "removed", "changed"] });
+    json!({
+        "type": "object",
+        // A failed diff has an empty `data`.
+        "properties": {
+            "a": root_ref_schema(),
+            "b": root_ref_schema(),
+            "changed": { "type": "boolean" },
+            "packages": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["name", "change"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "change": change,
+                        "fields": { "type": "array", "items": { "type": "string" } }
+                    }
+                }
+            },
+            "files": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["package", "path", "change"],
+                    "properties": {
+                        "package": { "type": ["string", "null"] },
+                        "path": { "type": "string" },
+                        "change": change
+                    }
+                }
+            },
+            "settings": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["package", "key", "change"],
+                    "properties": {
+                        "package": { "type": "string" },
+                        "key": { "type": "string" },
+                        "change": change,
+                        "from": { "type": ["string", "null"] },
+                        "to": { "type": ["string", "null"] }
+                    }
+                }
+            }
         }
     })
 }

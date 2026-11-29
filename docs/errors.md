@@ -285,6 +285,51 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Hint: Check that the repo directory is writable.
 - Provenance: `file`
 
+## `active-root-missing`
+
+- Message: the active root `{name}` ({path}) no longer exists, so every link dots made through it dangles
+- Hint: dots use main
+
+## `unknown-root`
+
+- Message: no root called `{name}` (known: {known})
+- Hint: `dots roots` lists the roots; pass a path to switch to another checkout.
+
+## `no-previous-root`
+
+- Message: there is no previous root to switch back to
+- Hint: `dots roots` lists the known roots; `dots use <name>` switches to one.
+
+## `root-missing`
+
+- Message: the root `{name}` ({path}) does not exist any more
+- Hint: Switch to another root with `dots use`, or recreate the worktree with `git worktree add`.
+
+## `bad-root-name`
+
+- Message: `{name}` is not a usable trial name
+- Hint: Use letters, digits, `.`, `_` and `-`.
+
+## `worktree-exists`
+
+- Message: {path} already exists
+- Hint: Pick another name, or `dots use {name}` if that directory is already a trial.
+
+## `not-a-git-repo`
+
+- Message: {root} is not a git repository, so there is nothing to make a worktree of
+- Hint: Run `git init` in it (and commit) first.
+
+## `worktree-failed`
+
+- Message: git could not do that: {detail}
+- Hint: Fix the git problem and run the command again.
+
+## `bad-root-range`
+
+- Message: `{value}` does not name two roots
+- Hint: Write it as `<a>..<b>`, for example `dots diff main..try-zellij`.
+
 ## `commit-failed`
 
 - Message: could not commit: {detail}
