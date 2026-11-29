@@ -18,7 +18,7 @@
 - **Input**: vim keys (`hjkl`), arrows and mouse (click, double-click, wheel, right-click action menu). The mouse can be turned off. Keys can be rebound in a `[keys]` table.
 - **Caching**: expensive data (installed versions, latest versions, upstream revisions) comes from TTL caches and is refreshed on command (`r` / `Ctrl-r` in the TUI, `--refresh` in the CLI). Every JSON report says when its data was checked.
 - **CLI additions the TUI needs** (useful on their own as well):
-  - `dots todo reopen <id>`, and an option for `dots todo --json` to include each action's body;
+  - `dots todo reopen <id>`, and each action's body in `dots todo --json`;
   - "needed by" (reverse dependencies) and per-condition verdicts in the JSON of `show` and `status <pkg>`;
   - a bundle view in `show` (its packages, and whether each applies here and why);
   - "skipped on this machine, and why" in `facts`;

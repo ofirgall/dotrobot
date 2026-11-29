@@ -25,23 +25,25 @@ See proposal.md for the motivation.
 
 ## Decisions
 
-### D1. The TUI reads only `Report.data`, in-process
+### D1. The TUI reads only `Report.data`, through an injected backend
 
 ```
-  CLI args --> handler fn --> Report { data: JSON, blocks } --> text tiers / --json
-                  ^
-  dots ui  -------+  the same fn, called in-process; the TUI reads only report.data
+  CLI args --> app::run --> handlers::dispatch --> Report { data, blocks } --> text tiers / --json
+                                   ^
+  dots ui --> dots_tui::run(&backend)          backend.run(argv) -> Report    (in-process)
+                  |                            backend.run_in_terminal(argv) -> exit code
+                  +-- reads only report.data   (a child `dots` process, see D5)
 ```
 
-- The handlers are split into a query function (`fn status_report(ctx, opts) -> Report`), which the CLI handlers and the TUI both call. The TUI parses `data` into small view structs local to `dots-tui`.
-- **Why:** this enforces the parity rule mechanically. A panel that needs a field forces that field into the JSON contract (and its schema), so agents get it too.
+- `dots-tui` depends only on `dots-core` (for `Report`) and the terminal crates. It defines a `Backend` trait: `run(argv) -> Report` and `run_in_terminal(argv) -> i32`. `dots-cli` implements it by parsing the argv with the same clap command and calling `handlers::dispatch` with JSON output options, so nothing is printed while the TUI owns the screen. `dots-cli`'s `ui` handler calls `dots_tui::run(&backend, opts)`.
+- **Why:** a `dots-tui` that depends on `dots-cli` would be a crate cycle (the `dots` binary lives in `dots-cli`). Injecting the backend breaks the cycle. It also enforces the parity rule mechanically: the TUI only ever sees `Report`s, so a panel that needs a field forces that field into the JSON contract (and its schema), and agents get it too.
 - **Alternatives:**
-  - Shelling out to `dots --json`. It's the purest form of the contract, but costs process startup and repo load per call, and makes cancelling hard.
+  - Shelling out to `dots --json` for every query. It's the purest form of the contract, but costs process startup and a 1–4s repo load per call. It's used only for commands that need the terminal (D5).
   - Passing typed engine structs directly. It's faster to write, but lets the TUI show things the JSON doesn't have, which breaks parity without anyone noticing.
 
 ### D2. Actions are CLI commands
 
-- Each TUI action is built as an argv (`["todo", "done", "karabiner/permissions"]`) and run through the same dispatcher (`handlers::run`) in-process. The status bar shows `ran: dots todo done karabiner/permissions` along with the result's headline.
+- Each TUI action is built as an argv (`["todo", "done", "karabiner/permissions"]`) and run through the backend (D1). The status bar shows `ran: dots todo done karabiner/permissions` along with the result's headline.
 - The `:` command line parses exactly the same way as the CLI (clap), so anything typed there can be pasted into a shell.
 - **Why:** there is a single code path, so parity holds by construction, and the TUI teaches the CLI.
 
@@ -82,7 +84,7 @@ See proposal.md for the motivation.
 
 ### D5. Apply, upgrade and interactive commands leave the alternate screen
 
-- `a`/`u` first show the plan inside the TUI (using `plan --json`). On confirm, the TUI suspends (leaves the alternate screen, turns raw mode and mouse capture off), runs the normal streamed `apply` with its existing progress, sudo and interactive-step handling, waits for a key, and resumes with refreshed data.
+- `a`/`u` first show the plan inside the TUI (using `plan --json`). On confirm, the TUI suspends (leaves the alternate screen, turns raw mode and mouse capture off), runs the normal streamed `apply` as a child `dots` process (`std::env::current_exe()`) with its existing progress, sudo and interactive-step handling, waits for a key, and resumes with refreshed data.
 - The same suspend is used for `$EDITOR`, the pager and interactive todo actions.
 - **Why:** the existing progress UI, the sudo flow and hand-off to interactive steps already work and are tested. Rebuilding them in ratatui would duplicate the hardest part of the UX.
 

@@ -1,0 +1,60 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Needed by
+The package deep view (`dots status <pkg>`) SHALL list what needs the package, in two groups: packages that require it, each with its version constraint, and bundles that list it. Both groups SHALL be in the JSON (`needed_by.packages`, `needed_by.bundles`).
+
+#### Scenario: Required and listed
+- **WHEN** `kv` requires `rust >=1.80`, and bundle `dev` lists `rust`
+- **THEN** `dots status rust --json` has `kv` with `>=1.80` in `needed_by.packages` and `dev` in `needed_by.bundles`
+
+### Requirement: Depends on
+The package deep view SHALL list the package's own requirements, each with its constraint and its current state, in the JSON as `depends_on`.
+
+#### Scenario: Requirement state
+- **WHEN** `kv` requires `rust >=1.80` and rust 1.83 is installed
+- **THEN** `dots status kv --json` has `rust`, `>=1.80` and state `ok` in `depends_on`
+
+### Requirement: Condition verdicts in plain language
+Wherever a `when` condition decides whether something applies (packages, bundle members, bundles), reports SHALL include the expression, its verdict on this machine, and a plain-language sentence. The deep view SHALL print that sentence.
+
+#### Scenario: Tag condition
+- **WHEN** a bundle member has `when = 'tag = "remote"'` on a machine tagged `work` and `gui`
+- **THEN** the report has the expression, verdict `false`, and text "only on machines tagged remote (this machine: work, gui)"
+
+### Requirement: Bundle inventory
+`dots status --all --json` SHALL include a `bundles` list. Each bundle has its name, description, whether it applies here (with the reason), what includes it, what it includes, and its packages, each with its condition verdict and its state.
+
+#### Scenario: Conditional member
+- **WHEN** bundle `cli` lists `wiremix` with `when = 'tag = "remote"'` on a machine without that tag
+- **THEN** `wiremix` appears under `cli` with `applies: false` and the plain-language reason
+
+### Requirement: Skipped on this machine
+`dots facts --json` SHALL include `skipped`: the bundles and packages the repo defines that do not apply on this machine, each with its kind, name and plain-language reason.
+
+#### Scenario: Linux-only package on macOS
+- **WHEN** package `apt` only applies on Linux and the machine runs macOS
+- **THEN** `skipped` contains `apt` with kind `package` and reason "only on Linux"
+
+### Requirement: Installed-version cache
+Installed versions read from providers SHALL be cached per provider with a TTL (default 15 minutes). `status` SHALL use the cached answers while they are fresh. Every `apply` and `upgrade` SHALL replace the cache for the providers it ran.
+
+#### Scenario: Warm cache
+- **WHEN** `dots status` ran 5 minutes ago and runs again
+- **THEN** no provider is asked for installed versions
+
+#### Scenario: Apply refreshes
+- **WHEN** `dots apply` installs a brew package
+- **THEN** the next `dots status` shows it installed, even within the TTL
+
+### Requirement: Data age and refresh
+Reports that use cached data (`status`, `outdated`) SHALL include `checked_at` (RFC 3339) for installed and latest versions. `--refresh` on `status` and `outdated` SHALL ignore every TTL. The TTLs SHALL be configurable in `ui.toml` `[cache]` (`installed`, `latest`), as durations like `15m` or `6h`.
+
+#### Scenario: Forced refresh
+- **WHEN** `dots status --refresh` runs within the TTL
+- **THEN** providers are asked again and `checked_at` is the current time
+
+#### Scenario: Custom TTL
+- **WHEN** `ui.toml` has `[cache] latest = "1h"`
+- **THEN** latest versions older than an hour are fetched again
