@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::app::Context;
 use crate::cli::OverrideAction;
 use crate::context::{RepoCtx, load_repo, override_locations};
-use crate::show::{not_found, parse, scope_name};
+use crate::show::{not_found, scope_name};
 
 fn failure(errors: Vec<Diagnostic>, warnings: Vec<Diagnostic>) -> Report {
     let mut r = Report::failure("override", ExitCode::Error, errors);
@@ -113,7 +113,7 @@ fn scope_title(s: Scope) -> &'static str {
 // ---------------------------------------------------------------------- diff
 
 fn diff(rc: &RepoCtx, address: &str) -> Report {
-    let addr = match parse("override", address) {
+    let addr = match crate::show::parse_in("override", address, &rc.repo) {
         Ok(a) => a,
         Err(r) => return *r,
     };
@@ -203,7 +203,7 @@ fn scaffold(addr: &Address) -> String {
 }
 
 fn edit(ctx: &Context, rc: &RepoCtx, address: &str, machine: bool) -> Report {
-    let addr = match parse("override", address) {
+    let addr = match crate::show::parse_in("override", address, &rc.repo) {
         Ok(a) => a,
         Err(r) => return *r,
     };

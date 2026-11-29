@@ -154,6 +154,41 @@ fn declarative_provider_tables_reject_unknown_keys() {
     assert!(o.stderr.contains("dots.toml:7"), "{}", o.stderr);
 }
 
+/// Bug 55: `show` and `why` take both spellings of a package, `zsh` and `pkg:zsh`; a bare name
+/// that is both a package and a bundle is ambiguous and says how to choose.
+#[test]
+fn show_and_why_accept_bare_and_prefixed_package_names() {
+    let b = sandbox(&[("zsh", "")], "");
+    for args in [
+        ["show", "zsh"],
+        ["show", "pkg:zsh"],
+        ["why", "zsh"],
+        ["why", "pkg:zsh"],
+    ] {
+        let o = run(&b, &args);
+        assert_eq!(o.code, 0, "{args:?}: {}{}", o.stdout, o.stderr);
+        assert!(o.stdout.contains("zsh"), "{args:?}: {}", o.stdout);
+    }
+    let o = run(&b, &["show", "nope"]);
+    assert_ne!(o.code, 0);
+    assert!(o.stderr.contains("address-invalid"), "{}", o.stderr);
+    // `all` is only a bundle: `show all` is the bundle.
+    let o = run(&b, &["show", "all"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    // A name that is both.
+    write(
+        &b.root.join("packages/all/package.toml"),
+        "schema = 1\nname = \"all\"\n",
+    );
+    let o = run(&b, &["show", "all"]);
+    assert_ne!(o.code, 0);
+    assert!(
+        o.stderr.contains("pkg:all") && o.stderr.contains("bundle:all"),
+        "{}",
+        o.stderr
+    );
+}
+
 /// Bug 54: `plan <pkg>` for a package the profile does not reach says so and how to include
 /// it, instead of "Nothing to do".
 #[test]

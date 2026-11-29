@@ -307,3 +307,14 @@ has other work for the same targets is shown as before, with the warning added. 
 with its generic "nothing to do" wording.
 
 Test: `dots-cli/tests/migration_bugs.rs::plan_for_a_package_outside_the_profile_says_so`.
+
+### 55. `dots show zsh` fails ("not an address") while `dots why pkg:zsh` fails with unknown-package (real migration)
+
+**Fixed.** The cli-surface spec lists `show` and `override` as taking an `<address>` and `why` as taking a package; it does
+not say a bare name is allowed, so this follows the safest reading of "accept both where unambiguous".
+`show::parse_in` (used by `show` and both `override` forms) resolves a bare head to `pkg:<name>` when it names a package and
+to `bundle:<name>` when it only names a bundle, including with a part (`zsh/file:...`). A name that is both a package and a
+bundle is an `address-invalid` error naming the two spellings. `dots why` strips a leading `pkg:`. Unknown bare names still
+fail as before. Not changed: `plan` and `apply` already took `pkg:<name>`, `bundle:<name>` and bare names.
+
+Test: `dots-cli/tests/migration_bugs.rs::show_and_why_accept_bare_and_prefixed_package_names`.

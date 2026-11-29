@@ -45,6 +45,8 @@ fn failure(errors: Vec<Diagnostic>, warnings: Vec<Diagnostic>) -> Report {
 
 /// Explain `pkg` against an already loaded context and provider registry.
 pub fn explain(rc: &RepoCtx, registry: &Registry, installed: &InstalledMap, pkg: &str) -> Report {
+    // `pkg:<name>` is the same package as `<name>`.
+    let pkg = pkg.strip_prefix("pkg:").unwrap_or(pkg);
     let resolution = dots_resolve::resolve_full(
         &Inputs {
             repo: &rc.repo,
