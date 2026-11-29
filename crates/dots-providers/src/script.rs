@@ -19,7 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dots_facts::Facts;
-use sha2::{Digest, Sha256};
+pub use crate::verify::normalize_hash;
+use crate::verify::{DownloadCheck, hex_sha256, verify_download};
 
 use crate::{
     Action, Availability, BinEntry, Caps, Cmd, Ctx, DEFAULT_TIMEOUT, Installed, Latest, Op, OpKind,
@@ -248,12 +249,6 @@ pub fn platform_shell() -> (PathBuf, &'static [&'static str]) {
     );
 }
 
-/// Lower-case 64-digit hex of a `sha256:`-optional hash.
-pub fn normalize_hash(h: &str) -> Option<String> {
-    let h = h.trim().strip_prefix("sha256:").unwrap_or(h.trim());
-    (h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| h.to_ascii_lowercase())
-}
-
 /// Quote `p` for the script's shell when it needs it.
 fn shell_quote(p: &str, pwsh: bool) -> String {
     if p.chars()
@@ -336,13 +331,6 @@ fn env_name(s: &str) -> String {
 
 fn flag(b: bool) -> String {
     if b { "1" } else { "0" }.to_string()
-}
-
-fn hex_sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 /// Create a new file; fails if the path exists (so a planted symlink is never followed).
@@ -456,23 +444,16 @@ impl ScriptProvider {
             )));
         }
         let bytes = ctx.fetcher.fetch(&spec.url)?;
-        let got = hex_sha256(&bytes);
-        let pins = [
-            spec.sha256.as_deref().and_then(normalize_hash),
-            self.lock_pin.clone(),
-        ];
-        for expected in pins.into_iter().flatten() {
-            if expected != got {
-                return Err(ProviderError::Coded {
-                    code: "integrity-mismatch",
-                    message: format!(
-                        "checksum mismatch for `{}`: expected {expected}, got {got}",
-                        spec.url
-                    ),
-                    log: None,
-                });
-            }
-        }
+        let got = verify_download(
+            &bytes,
+            &DownloadCheck {
+                subject: &spec.url,
+                pinned: spec.sha256.as_deref(),
+                locked: self.lock_pin.as_deref(),
+                ..Default::default()
+            },
+        )?
+        .sha256;
         let file = spec
             .url
             .split(['?', '#'])

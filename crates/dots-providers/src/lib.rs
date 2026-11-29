@@ -23,6 +23,7 @@ pub(crate) mod pathsrc;
 mod runner;
 pub mod script;
 pub mod uv;
+pub mod verify;
 pub mod vscode_ext;
 pub mod winget;
 pub use fetch::{CurlFetcher, Fetcher};
