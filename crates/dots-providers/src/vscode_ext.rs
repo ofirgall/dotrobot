@@ -22,9 +22,8 @@
 //!
 //! The `archive` provider downloads and verifies an asset, then picks the install step by asset
 //! type. For a `.vsix` it calls [`VscodeExtProvider::install_vsix`] with the downloaded file and
-//! the editor's CLI (default `code`). That entry point is the whole seam: it needs only a local
-//! file. (`archive` was built in parallel and was not merged when this landed, so nothing calls
-//! it yet beyond the tests.)
+//! the editor's CLI (`bin` of the archive table, default `code`). That entry point is the whole
+//! seam: it needs only a local file.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

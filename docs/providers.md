@@ -258,5 +258,10 @@ id = "497799835"
 (`npm install -g a@1 b`) and reads `bins` from each package's `package.json`. `archive` does its
 download and extraction in process, so its `exec` runs no command except `dpkg -i` for a `.deb`
 (a root action); the conformance fixture marks this with `in_process_exec()`. A republished
-asset (same tag, different hash than `dots.lock` recorded) fails with `integrity-mismatch`.
+asset (same tag, different hash than `dots.lock` recorded) fails with `integrity-mismatch`;
+the checks are the shared `verify::verify_download`. Besides `tar.gz`, `tar` and `zip`,
+`tar.xz` is decompressed in process (nerd-fonts), and a `.vsix` asset is handed to the
+`vscode-ext` provider after verification (`bin = "cursor"` selects a fork's CLI). `font`
+packages with `url`, or `source` + `asset`, use the same download, verification and lock rows
+(`archive:<pkg>`).
 `mas` installs and upgrades by App Store id; it cannot install a given version or uninstall.

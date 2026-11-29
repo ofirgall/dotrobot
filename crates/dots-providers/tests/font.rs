@@ -330,3 +330,169 @@ conformance_test!(font_conforms, {
     }
     (p, fx)
 });
+
+// ------------------------------------------------------------------ archive sources (real downloader)
+
+mod downloads {
+    use super::*;
+    use dots_providers::archive::LockPin;
+    use dots_providers::font::ArchiveFontDownloads;
+    use dots_providers::{Fetcher, ProviderError};
+    use sha2::{Digest, Sha256};
+
+    #[derive(Debug, Default)]
+    struct FakeNet(Mutex<std::collections::BTreeMap<String, Vec<u8>>>);
+
+    impl Fetcher for FakeNet {
+        fn fetch(&self, url: &str) -> Result<Vec<u8>> {
+            self.0
+                .lock()
+                .unwrap()
+                .get(url)
+                .cloned()
+                .ok_or_else(|| ProviderError::Other(format!("404 {url}")))
+        }
+    }
+
+    fn tar_xz(files: &[(&str, &str)]) -> Vec<u8> {
+        let mut tar = tar::Builder::new(Vec::new());
+        for (path, body) in files {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(body.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            tar.append_data(&mut h, path, body.as_bytes()).unwrap();
+        }
+        let raw = tar.into_inner().unwrap();
+        let mut out = Vec::new();
+        lzma_rs::xz_compress(&mut std::io::Cursor::new(raw), &mut out).unwrap();
+        out
+    }
+
+    fn sha(b: &[u8]) -> String {
+        Sha256::digest(b)
+            .iter()
+            .map(|x| format!("{x:02x}"))
+            .collect()
+    }
+
+    const RELEASE: &str = r#"{"tag_name":"v3.4.0","assets":[
+        {"name":"0xProto.tar.xz","browser_download_url":"https://gh.test/0xProto.tar.xz"},
+        {"name":"Hack.tar.xz","browser_download_url":"https://gh.test/Hack.tar.xz"}]}"#;
+
+    fn setup(sb: &Sandbox, asset: &[u8]) -> Ctx {
+        let net = FakeNet::default();
+        {
+            let mut m = net.0.lock().unwrap();
+            m.insert(
+                "https://api.github.com/repos/ryanoasis/nerd-fonts/releases/latest".into(),
+                RELEASE.as_bytes().to_vec(),
+            );
+            m.insert("https://gh.test/0xProto.tar.xz".into(), asset.to_vec());
+        }
+        let mut ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+        ctx.fetcher = Arc::new(net);
+        ctx
+    }
+
+    fn nerd_spec() -> Spec {
+        Spec::new("0xproto-nerd-font")
+            .opt("source", "github:ryanoasis/nerd-fonts")
+            .opt("asset", "^0xProto\\.tar\\.xz$")
+    }
+
+    fn nerd_archive() -> Vec<u8> {
+        tar_xz(&[
+            ("0xProtoNerdFont-Regular.ttf", "regular"),
+            ("0xProtoNerdFont-Bold.ttf", "bold"),
+            ("LICENSE", "mit"),
+            ("README.md", "readme"),
+        ])
+    }
+
+    /// A nerd-fonts release: a `.tar.xz` asset of a GitHub release, fonts picked by glob.
+    #[test]
+    fn a_nerd_font_release_asset_is_installed() {
+        let sb = Sandbox::new();
+        let archive = nerd_archive();
+        let ctx = setup(&sb, &archive);
+        let dl = ArchiveFontDownloads::new().with_os("macos");
+        let p = FontProvider::new()
+            .with_os("macos")
+            .with_archive(Box::new(dl.clone()));
+        let r = run_ops(&p, &ctx, &[install(nerd_spec(), None)]);
+        assert!(r[0].as_ref().unwrap().success, "{r:?}");
+        let fonts = sb.home().join("Library/Fonts");
+        assert_eq!(
+            std::fs::read_to_string(fonts.join("0xProtoNerdFont-Regular.ttf")).unwrap(),
+            "regular"
+        );
+        assert!(fonts.join("0xProtoNerdFont-Bold.ttf").is_file());
+        assert!(!fonts.join("LICENSE").exists());
+        // What the lock should record, like an archive row.
+        let f = &dl.fetched()["0xproto-nerd-font"];
+        assert_eq!(f.tag, "v3.4.0");
+        assert_eq!(f.url, "https://gh.test/0xProto.tar.xz");
+        assert_eq!(f.sha256, sha(&archive));
+        // The scratch download directory is gone.
+        assert!(!ctx.cache_dir.join("fonts/0xproto-nerd-font.tmp").exists());
+    }
+
+    /// The same tag with different bytes than the lock recorded is refused, and nothing is placed.
+    #[test]
+    fn a_republished_font_archive_is_refused() {
+        let sb = Sandbox::new();
+        let ctx = setup(&sb, &nerd_archive());
+        let dl = ArchiveFontDownloads::new().with_os("macos").with_lock_pin(
+            "0xproto-nerd-font",
+            LockPin {
+                version: "v3.4.0".into(),
+                sha256: "0".repeat(64),
+            },
+        );
+        let p = FontProvider::new()
+            .with_os("macos")
+            .with_archive(Box::new(dl.clone()));
+        let r = run_ops(&p, &ctx, &[install(nerd_spec(), None)]);
+        let e = r[0].as_ref().unwrap_err();
+        assert!(matches!(
+            e,
+            ProviderError::Coded {
+                code: "integrity-mismatch",
+                ..
+            }
+        ));
+        assert!(!sb.home().join("Library/Fonts").exists());
+        assert!(dl.fetched().is_empty());
+    }
+
+    /// An author `sha256` is checked too.
+    #[test]
+    fn a_pinned_font_hash_must_match() {
+        let sb = Sandbox::new();
+        let archive = nerd_archive();
+        let ctx = setup(&sb, &archive);
+        let p = FontProvider::new()
+            .with_os("macos")
+            .with_archive(Box::new(ArchiveFontDownloads::new().with_os("macos")));
+        let bad = nerd_spec().opt("sha256", &"1".repeat(64));
+        assert!(run_ops(&p, &ctx, &[install(bad, None)])[0].is_err());
+        let good = nerd_spec().opt("sha256", &format!("sha256:{}", sha(&archive)));
+        assert!(run_ops(&p, &ctx, &[install(good, None)])[0].is_ok());
+    }
+
+    /// `FontProvider::for_ctx` comes with the downloader.
+    #[test]
+    fn for_ctx_downloads_archives() {
+        let sb = Sandbox::new();
+        let ctx = setup(&sb, &nerd_archive());
+        let p = FontProvider::for_ctx(&ctx).with_os("macos");
+        let r = run_ops(&p, &ctx, &[install(nerd_spec(), None)]);
+        assert!(r[0].as_ref().unwrap().success, "{r:?}");
+        assert!(
+            sb.home()
+                .join("Library/Fonts/0xProtoNerdFont-Bold.ttf")
+                .is_file()
+        );
+    }
+}

@@ -3518,10 +3518,16 @@ mod sudo_policy {
         let asked = yes.0.lock().unwrap().clone();
         assert_eq!(asked.len(), 1, "{asked:?}");
         let t = &asked[0];
-        assert!(t.contains("rootpkg") && t.contains("defaults:root:1"), "{t}");
+        assert!(
+            t.contains("rootpkg") && t.contains("defaults:root:1"),
+            "{t}"
+        );
         assert!(!t.contains("defaults:user:1"), "{t}");
         assert!(!t.contains("grandchild") && !t.contains(" plain "), "{t}");
-        assert!(t.contains("Settings (1)") && t.contains("Packages (4)"), "{t}");
+        assert!(
+            t.contains("Settings (1)") && t.contains("Packages (4)"),
+            "{t}"
+        );
     }
 
     /// Bug 47: with only ordinary changes pending, `--sudo-only` asks nothing and runs nothing.

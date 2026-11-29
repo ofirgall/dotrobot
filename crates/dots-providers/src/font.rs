@@ -8,7 +8,10 @@
 //!   it, default `*.ttf`, `*.otf`; joined with [`LIST_SEP`]), `exclude` (globs to drop, same
 //!   format). A glob without a `/` matches the file name at any depth.
 //! * Archive sources (`url`, `source`, `asset`, `sha256`) go through [`ArchiveFonts`], the seam
-//!   the `archive` provider fills. Until it is wired in, they fail with a clear error.
+//!   the `archive` provider fills ([`ArchiveFontDownloads`], wired in by [`FontProvider::for_ctx`]):
+//!   `url`, or `source = "github:owner/repo"` + `asset` (a regex), with the archive provider's
+//!   template, checksum and `dots.lock` rules; `.tar.xz` assets (nerd-fonts) work. A
+//!   `FontProvider::new()` has no downloader and says so.
 //! * Ownership ledger: `<state>/fonts.json` records, per package, its version, the files
 //!   placed and the registry values written. `installed()` reads it and checks that the files
 //!   still exist: it runs no process. A font file deleted by hand makes the package missing.
@@ -20,11 +23,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use dots_facts::Facts;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::archive::{ArchiveConfig, ArchiveProvider, Fetched, LockPin};
 use crate::cargo::{command_env, first_file};
 use crate::{
     Action, Availability, BinEntry, Caps, Cmd, Ctx, Installed, Latest, Op, OpKind, Outcome,
@@ -46,17 +51,85 @@ pub trait ArchiveFonts: Send + Sync + std::fmt::Debug {
     fn fetch(&self, ctx: &Ctx, spec: &Spec, dest: &Path) -> Result<()>;
 }
 
-/// Stands in until the `archive` provider exists.
+/// Stands in when no downloader is plugged in (`FontProvider::new`).
 #[derive(Debug, Default)]
 pub struct NoArchive;
 
 impl ArchiveFonts for NoArchive {
     fn fetch(&self, _ctx: &Ctx, spec: &Spec, _dest: &Path) -> Result<()> {
         Err(ProviderError::Other(format!(
-            "font `{}`: archive sources need the `archive` provider, which is not available yet; \
+            "font `{}`: archive sources need a downloader, and this provider has none; \
              use `src` (local font files in the package) instead",
             spec.name
         )))
+    }
+}
+
+/// The real [`ArchiveFonts`]: the `archive` provider's download, verification and extraction.
+///
+/// Clones share what was downloaded, so the caller keeps a handle, runs the plan, then reads
+/// [`ArchiveFontDownloads::fetched`] to record the rows in `dots.lock` (item `archive:<pkg>`,
+/// `rev` = the release tag, like an `archive` package). `pins` are the rows already there: a
+/// changed hash under the same tag is `integrity-mismatch`.
+#[derive(Debug, Clone, Default)]
+pub struct ArchiveFontDownloads {
+    os: Option<String>,
+    pins: BTreeMap<String, LockPin>,
+    fetched: Arc<Mutex<BTreeMap<String, Fetched>>>,
+}
+
+impl ArchiveFontDownloads {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Act as `os` for `{os}` and per-platform `asset` tables (default: the host).
+    pub fn with_os(mut self, os: &str) -> Self {
+        self.os = Some(os.to_string());
+        self
+    }
+
+    /// The hash `dots.lock` recorded for `pkg`'s download.
+    pub fn with_lock_pin(mut self, pkg: &str, pin: LockPin) -> Self {
+        self.pins.insert(pkg.to_string(), pin);
+        self
+    }
+
+    /// The downloads that passed verification, by package.
+    pub fn fetched(&self) -> BTreeMap<String, Fetched> {
+        self.fetched.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+}
+
+impl ArchiveFonts for ArchiveFontDownloads {
+    fn fetch(&self, ctx: &Ctx, spec: &Spec, dest: &Path) -> Result<()> {
+        let cfg = ArchiveConfig::from_options(&|k| {
+            spec.get(k)
+                .map(str::to_string)
+                .or_else(|| (k == "source").then(|| spec.source.clone()).flatten())
+        });
+        let facts = Facts {
+            home: ctx.home.to_string_lossy().into_owned(),
+            os: self
+                .os
+                .clone()
+                .unwrap_or_else(|| std::env::consts::OS.to_string()),
+            arch: std::env::consts::ARCH.to_string(),
+            ..Facts::default()
+        };
+        let p = ArchiveProvider::new("archive", &spec.name, cfg, &facts)
+            .map_err(|e| ProviderError::Other(format!("font `{}`: {e}", spec.name)))?
+            .with_dirs(
+                &ctx.home.join(".local/share/dots"),
+                &ctx.cache_dir,
+                &ctx.home.join(".local/bin"),
+            )
+            .with_lock_pin(self.pins.get(&spec.name).cloned());
+        let f = p.fetch_into(ctx, dest)?;
+        if let Ok(mut g) = self.fetched.lock() {
+            g.insert(spec.name.clone(), f);
+        }
+        Ok(())
     }
 }
 
@@ -84,8 +157,9 @@ impl FontProvider {
         }
     }
 
+    /// A provider whose archive sources are downloaded by [`ArchiveFontDownloads`].
     pub fn for_ctx(_ctx: &Ctx) -> Self {
-        Self::new()
+        Self::new().with_archive(Box::new(ArchiveFontDownloads::new()))
     }
 
     /// Act as `os` (`macos`, `linux`, `windows`) instead of the host.
@@ -571,6 +645,8 @@ impl Provider for FontProvider {
         let mut ledger = read_ledger(ctx)?;
         let mut log = String::new();
         let mut failures: Vec<String> = Vec::new();
+        // A download that failed verification keeps its own code (a lone failure).
+        let mut integrity = false;
         let mut changed = false;
         for op in &action.ops {
             let name = &op.spec.name;
@@ -582,6 +658,13 @@ impl Provider for FontProvider {
             match res {
                 Ok(()) => changed = true,
                 Err(e) => {
+                    integrity |= matches!(
+                        e,
+                        ProviderError::Coded {
+                            code: "integrity-mismatch",
+                            ..
+                        }
+                    );
                     log.push_str(&format!("failed: {e}\n"));
                     failures.push(format!("{name}: {e}"));
                 }
@@ -600,7 +683,11 @@ impl Provider for FontProvider {
             })
         } else {
             Err(ProviderError::Coded {
-                code: "font-install-failed",
+                code: if integrity && failures.len() == 1 {
+                    "integrity-mismatch"
+                } else {
+                    "font-install-failed"
+                },
                 message: failures.join("; "),
                 log: log_path,
             })

@@ -206,6 +206,63 @@ pub fn run(ctx: &Context, item: Option<&str>) -> Report {
         }
     }
 
+    // Archive downloads: the file an install keeps (a `.deb`, a `.vsix`); an extracted archive
+    // is not kept, so there is nothing to rehash for it.
+    for row in &lock.content {
+        let Some(pkg) = row.item.strip_prefix("archive:") else {
+            continue;
+        };
+        if item.is_some_and(|i| i != pkg) {
+            continue;
+        }
+        let Some(url) = row.url.clone() else { continue };
+        let pin = repo
+            .as_ref()
+            .and_then(|r| r.packages.get(pkg))
+            .and_then(|p| match p.providers.get("archive") {
+                Some(ProviderConfig::Archive(a) | ProviderConfig::GithubRelease(a)) => {
+                    a.sha256.as_ref()
+                }
+                _ => None,
+            })
+            .and_then(|v| v.as_str().and_then(normalize_hash));
+        let actual = dots_providers::archive::cached_download_paths(&dirs.cache, pkg, &url)
+            .iter()
+            .find_map(|p| std::fs::read(p).ok())
+            .map(|b| hex_sha256(&b));
+        let expectations = [
+            (pin, "the package's sha256"),
+            (
+                row.sha256.as_deref().and_then(normalize_hash),
+                "dots.lock (recorded on first use)",
+            ),
+        ];
+        for (expected, source) in expectations {
+            let Some(expected) = expected else { continue };
+            let (status, detail) = match &actual {
+                None => (
+                    "unverified",
+                    Some(
+                        "no cached copy of the download on this machine (only a .deb or .vsix is kept)"
+                            .to_string(),
+                    ),
+                ),
+                Some(a) if *a == expected => ("ok", None),
+                Some(_) => ("mismatch", None),
+            };
+            checks.push(Check {
+                kind: "download",
+                item: pkg.to_string(),
+                subject: url.clone(),
+                status,
+                expected: Some(format!("sha256:{expected}")),
+                actual: actual.as_ref().map(|a| format!("sha256:{a}")),
+                source: source.into(),
+                detail,
+            });
+        }
+    }
+
     report(checks, item, warnings)
 }
 

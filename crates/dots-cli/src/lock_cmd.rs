@@ -192,6 +192,21 @@ pub fn first_use_hashes(
         row.sha256 = Some(f.sha256);
         rows.push(row);
     }
+    // A font archive is recorded the same way.
+    for (pkg, f) in scripts.2.fetched() {
+        let ok = report
+            .steps
+            .iter()
+            .any(|s| s.package == pkg && s.status == dots_engine::StepStatus::Ok);
+        if !ok {
+            continue;
+        }
+        let mut row = dots_lock::ContentRow::new(&crate::providers::archive_item(&pkg));
+        row.rev = Some(f.tag);
+        row.url = Some(f.url);
+        row.sha256 = Some(f.sha256);
+        rows.push(row);
+    }
     rows
 }
 

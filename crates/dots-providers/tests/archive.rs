@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use dots_facts::Facts;
-use dots_providers::archive::{
-    ArchiveConfig, ArchiveProvider, Asset, Checksum, Kind, LockPin, Remote,
-};
+use dots_providers::archive::{ArchiveConfig, ArchiveProvider, Asset, Checksum, LockPin, Remote};
 use dots_providers::{
     Availability, Ctx, Fetcher, Op, OpKind, Output, Provider, ProviderError, Result, Spec,
 };
@@ -67,6 +65,21 @@ fn tar_gz(files: &[(&str, &str)]) -> Vec<u8> {
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gz.write_all(&raw).unwrap();
     gz.finish().unwrap()
+}
+
+fn tar_xz(files: &[(&str, &str)]) -> Vec<u8> {
+    let mut tar = tar::Builder::new(Vec::new());
+    for (path, body) in files {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(body.len() as u64);
+        h.set_mode(0o755);
+        h.set_cksum();
+        tar.append_data(&mut h, path, body.as_bytes()).unwrap();
+    }
+    let raw = tar.into_inner().unwrap();
+    let mut out = Vec::new();
+    lzma_rs::xz_compress(&mut std::io::Cursor::new(raw), &mut out).unwrap();
+    out
 }
 
 fn zip_of(files: &[(&str, &str)]) -> Vec<u8> {
@@ -735,23 +748,115 @@ fn deb_is_a_root_dpkg_step() {
     assert_eq!(p.installed(&e.ctx).unwrap()["tool"].version, "1.0");
 }
 
+/// A `.vsix` asset is downloaded, verified, then installed by the vscode-ext provider with the
+/// editor CLI the package names (`bin`), not extracted.
 #[test]
-fn vsix_waits_for_vscode_ext() {
+fn vsix_is_handed_to_vscode_ext() {
+    let e = Env::new();
+    let cli = e.home.join(".local/bin").join(if cfg!(windows) {
+        "cursor.cmd"
+    } else {
+        "cursor"
+    });
+    std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+    std::fs::write(&cli, "").unwrap();
+    let vsix = b"PK-not-really-a-zip".to_vec();
+    e.net
+        .serve("https://dl.test/codelldb-1.0.vsix", vsix.clone());
+    let p = e
+        .provider(
+            "archive",
+            ArchiveConfig {
+                editor_bin: Some("cursor".into()),
+                ..url_cfg("https://dl.test/codelldb-1.0.vsix")
+            },
+        )
+        .with_dirs(
+            &e.home.join(".local/share/dots"),
+            &e.ctx.cache_dir,
+            &e.home.join(".local/bin"),
+        );
+    assert!(e.run(&p, OpKind::Install, None).unwrap());
+    let calls = e.rec.lines();
+    let call = calls.last().unwrap();
+    assert!(call.contains("cursor"), "{call}");
+    assert!(
+        call.contains("--install-extension") && call.contains("codelldb-1.0.vsix"),
+        "{call}"
+    );
+    assert!(call.ends_with("--force"), "{call}");
+    // The installed file is the verified download, and the install is recorded.
+    let kept = e.ctx.cache_dir.join("archive/tool/codelldb-1.0.vsix");
+    assert_eq!(std::fs::read(&kept).unwrap(), vsix);
+    assert_eq!(p.fetched().unwrap().sha256, sha(&vsix));
+    assert!(p.installed(&e.ctx).unwrap().contains_key("tool"));
+}
+
+/// A republished `.vsix` is refused before the editor sees it.
+#[test]
+fn a_changed_vsix_is_refused() {
     let e = Env::new();
     e.net.serve("https://dl.test/x.vsix", "zip");
-    let p = e.provider("archive", url_cfg("https://dl.test/x.vsix"));
-    let err = e.run(&p, OpKind::Install, None).unwrap_err().to_string();
-    assert!(err.contains("vscode-ext"), "{err}");
-    assert_eq!(Kind::Vsix, Kind::Vsix);
+    let p = e
+        .provider("archive", url_cfg("https://dl.test/x.vsix"))
+        .with_lock_pin(Some(LockPin {
+            version: "latest".into(),
+            sha256: "0".repeat(64),
+        }));
+    let err = e.run(&p, OpKind::Install, None).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            ProviderError::Coded {
+                code: "integrity-mismatch",
+                ..
+            }
+        ),
+        "{err}"
+    );
+    assert!(e.rec.lines().is_empty(), "nothing ran");
 }
 
 #[test]
 fn unsupported_archive_types_say_so() {
     let e = Env::new();
-    e.net.serve("https://dl.test/x.tar.xz", "xz");
-    let p = e.provider("archive", url_cfg("https://dl.test/x.tar.xz"));
+    e.net.serve("https://dl.test/x.tar.bz2", "bz");
+    let p = e.provider("archive", url_cfg("https://dl.test/x.tar.bz2"));
     let err = e.run(&p, OpKind::Install, None).unwrap_err().to_string();
     assert!(err.contains("not a supported archive type"), "{err}");
+}
+
+/// A `.tar.xz` release asset (nerd-fonts, many Linux tools) is decompressed in process.
+#[test]
+fn tar_xz_is_extracted() {
+    let e = Env::new();
+    e.net.serve(
+        "https://dl.test/tool-1.0.tar.xz",
+        tar_xz(&[("tool-1.0/bin/tool", "#!/bin/sh\n")]),
+    );
+    let p = e.provider(
+        "archive",
+        ArchiveConfig {
+            strip: 1,
+            bins: vec!["bin/tool".into()],
+            ..url_cfg("https://dl.test/tool-{version}.tar.xz")
+        },
+    );
+    assert!(e.run(&p, OpKind::Install, Some("1.0")).unwrap());
+    assert_eq!(
+        std::fs::read_to_string(e.bin("tool")).unwrap(),
+        "#!/bin/sh\n"
+    );
+}
+
+/// A corrupt `.xz` is an error, not a panic.
+#[test]
+fn a_broken_xz_is_an_error() {
+    let e = Env::new();
+    e.net.serve("https://dl.test/x.tar.xz", "not xz at all");
+    let p = e.provider("archive", url_cfg("https://dl.test/x.tar.xz"));
+    let err = e.run(&p, OpKind::Install, None).unwrap_err().to_string();
+    assert!(err.contains("xz"), "{err}");
 }
 
 #[allow(dead_code)]

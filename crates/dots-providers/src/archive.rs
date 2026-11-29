@@ -16,12 +16,15 @@
 //!   what was downloaded is then checked against the hash `dots.lock` recorded for the same
 //!   tag (a republished asset is `integrity-mismatch`) and handed to the caller
 //!   ([`ArchiveProvider::fetched`]) to record on first install (trust on first use). All of it
-//!   is [`verify_download`], a pure function, so the shared download-verification helper can
-//!   replace it.
-//! * **Asset type** (from the file name, or `kind`): `tar.gz`/`tgz`/`tar` and `zip` are
-//!   extracted (`extract = { strip, to }`, default `<data>/archive/<pkg>`) and `bins` (paths
+//!   is the shared [`crate::verify::verify_download`]: the author's `sha256` is its pinned
+//!   expectation, the publisher's checksum (a document, the asset digest, a checksum asset) its
+//!   publisher one, the lock row (same tag only) its locked one.
+//! * **Asset type** (from the file name, or `kind`): `tar.gz`/`tgz`/`tar.xz`/`txz`/`tar` and
+//!   `zip` are extracted (`extract = { strip, to }`, default `<data>/archive/<pkg>`) and `bins` (paths
 //!   inside the directory) are linked into `~/.local/bin`; a single binary is placed under
-//!   that name; a `.deb` is `dpkg -i` as a root action.
+//!   that name; a `.deb` is `dpkg -i` as a root action; a `.vsix` is installed by the
+//!   `vscode-ext` provider (`bin` names a fork's CLI). [`ArchiveProvider::fetch_into`]
+//!   downloads and extracts without installing, for the `font` provider.
 //! * **State.** A receipt per package under `<data>/archive/receipts`; `installed()` reads it
 //!   and runs nothing. The directory is owned: it is only replaced when a receipt says dots
 //!   made it (or it is empty).
@@ -34,10 +37,10 @@ use std::sync::{Arc, Mutex};
 
 use dots_facts::Facts;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::cargo::{first_file, native};
-use crate::script::normalize_hash;
+use crate::verify::{DownloadCheck, Publisher, normalize_hash};
+use crate::vscode_ext::{DEFAULT_BIN, VscodeExtProvider};
 use crate::{
     Action, Availability, BinEntry, Caps, Cmd, Ctx, Installed, Latest, Op, OpKind, Outcome,
     Provider, ProviderError, Result, Spec, Support,
@@ -69,6 +72,8 @@ pub enum Asset {
 pub enum Kind {
     Tar,
     TarGz,
+    /// `.tar.xz` / `.txz` (decompressed in process with the pure-Rust `lzma-rs`).
+    TarXz,
     Zip,
     Binary,
     Deb,
@@ -89,6 +94,8 @@ pub struct ArchiveConfig {
     /// Paths inside the extracted directory to link into the bin directory.
     pub bins: Vec<String>,
     pub kind: Option<Kind>,
+    /// The editor CLI that installs a `.vsix` asset (`code`, `cursor`, `codium`, ...).
+    pub editor_bin: Option<String>,
 }
 
 /// What the lock remembers of an earlier download: the version (tag) and the hash it had.
@@ -230,6 +237,14 @@ impl ArchiveProvider {
             .join(format!("{}.json", self.pkg.replace(['/', '\\'], "_")))
     }
 
+    fn vsix_path(&self, file: &str) -> PathBuf {
+        self.dirs
+            .cache
+            .join("archive")
+            .join(self.pkg.replace(['/', '\\'], "_"))
+            .join(file_name_of(file))
+    }
+
     fn deb_path(&self) -> PathBuf {
         self.dirs
             .cache
@@ -351,21 +366,28 @@ impl ArchiveProvider {
         let v = self.vars(&self.home, &version, &tag);
         let url = expand(url_tpl, &v, false)?;
         let file = url_file_name(&url);
-        let published = match &self.cfg.sha256 {
-            Some(Checksum::Literal(h)) => Some(
-                normalize_hash(h)
-                    .ok_or_else(|| ProviderError::Other(format!("archive: bad sha256 `{h}`")))?,
-            ),
-            Some(Checksum::Remote(r)) => self
-                .remote_value(ctx, r, Some(&file), &v)?
-                .and_then(|h| normalize_hash(&h)),
-            None => None,
-        };
+        let (pinned, published) =
+            match &self.cfg.sha256 {
+                Some(Checksum::Literal(h)) => (
+                    Some(normalize_hash(h).ok_or_else(|| {
+                        ProviderError::Other(format!("archive: bad sha256 `{h}`"))
+                    })?),
+                    None,
+                ),
+                Some(Checksum::Remote(r)) => (
+                    None,
+                    self.remote_value(ctx, r, Some(&file), &v)?
+                        .and_then(|h| normalize_hash(&h))
+                        .map(|h| (format!("the checksum at {}", r.url), h)),
+                ),
+                None => (None, None),
+            };
         Ok(Resolved {
             version,
             tag,
             url,
             file,
+            pinned,
             published,
         })
     }
@@ -450,20 +472,26 @@ impl ArchiveProvider {
             .to_string();
         // The publisher's checksum: an author pin, the asset's digest, or a checksums file.
         let v = self.vars(&self.home, norm_version(&tag), &tag);
+        let mut pinned = None;
         let mut published = match &self.cfg.sha256 {
-            Some(Checksum::Literal(h)) => normalize_hash(h),
+            Some(Checksum::Literal(h)) => {
+                pinned = normalize_hash(h);
+                None
+            }
             Some(Checksum::Remote(r)) => self
                 .remote_value(ctx, r, Some(&file), &v)?
-                .and_then(|h| normalize_hash(&h)),
+                .and_then(|h| normalize_hash(&h))
+                .map(|h| (format!("the checksum at {}", r.url), h)),
             None => None,
         };
-        if published.is_none() {
+        if pinned.is_none() && published.is_none() {
             published = asset
                 .get("digest")
                 .and_then(Value::as_str)
-                .and_then(normalize_hash);
+                .and_then(normalize_hash)
+                .map(|h| ("the GitHub asset digest".to_string(), h));
         }
-        if published.is_none() {
+        if pinned.is_none() && published.is_none() {
             let lower = file.to_ascii_lowercase();
             let sibling = assets.iter().find(|a| {
                 let n = name_of(a).to_ascii_lowercase();
@@ -485,7 +513,7 @@ impl ArchiveProvider {
                         parse_value(&String::from_utf8_lossy(&b), Some("sums"), Some(&file))
                             .and_then(|h| normalize_hash(&h))
                 {
-                    published = Some(h);
+                    published = Some((format!("the checksum file {u}"), h));
                     break;
                 }
             }
@@ -495,6 +523,7 @@ impl ArchiveProvider {
             tag,
             url,
             file,
+            pinned,
             published,
         })
     }
@@ -576,20 +605,14 @@ impl ArchiveProvider {
         let res = self.resolve(ctx, version)?;
         log.push_str(&format!("# download {}\n", res.url));
         let bytes = ctx.fetcher.fetch(&res.url)?;
-        let sha = verify_download(
-            &res.url,
-            &bytes,
-            res.published.as_deref(),
-            self.lock_pin.as_ref(),
-            &res.version,
-        )?;
+        let sha = self.verify(&res, &bytes)?;
         log.push_str(&format!("# sha256 {sha}\n"));
         let kind = match self.cfg.kind {
             Some(k) => k,
             None => kind_of_name(&res.file.to_ascii_lowercase()).ok_or_else(|| {
                 ProviderError::Other(format!(
-                    "archive: `{}` is not a supported archive type (tar.gz, tgz, tar, zip, a \
-                     single binary, .deb); set `kind` to treat it as one of them",
+                    "archive: `{}` is not a supported archive type (tar.gz, tgz, tar.xz, tar, zip, a \
+                     single binary, .deb, .vsix); set `kind` to treat it as one of them",
                     res.file
                 ))
             })?,
@@ -632,11 +655,30 @@ impl ArchiveProvider {
                 });
             }
             Kind::Vsix => {
-                return Err(ProviderError::Other(format!(
-                    "archive: `{}` is a .vsix; installing it is handed to the vscode-ext provider, \
-                     which is not available yet",
-                    self.pkg
-                )));
+                // Downloaded and verified above; the editor's CLI installs it (vscode-ext).
+                let path = self.vsix_path(&res.file);
+                fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))
+                    .and_then(|()| fs::write(&path, &bytes))
+                    .map_err(|e| {
+                        ProviderError::Other(format!("cannot write {}: {e}", path.display()))
+                    })?;
+                let bin = self.cfg.editor_bin.as_deref().unwrap_or(DEFAULT_BIN);
+                log.push_str(&format!(
+                    "# hand {} to vscode-ext ({bin})\n",
+                    path.display()
+                ));
+                let out = VscodeExtProvider::for_bin(ctx, bin).install_vsix(ctx, &path)?;
+                if out.success {
+                    self.write_receipt(&receipt)?;
+                    self.record(&res, &sha);
+                }
+                if let Some(l) = &out.log {
+                    log.push_str(&format!("# vscode-ext log {}\n", l.display()));
+                }
+                return Ok(Outcome {
+                    success: out.success,
+                    log: Some(self.log(ctx, action.kind, &log)?),
+                });
             }
             _ => {}
         }
@@ -663,8 +705,9 @@ impl ArchiveProvider {
                 };
                 write_file(&tmp.join(&name), &bytes, Some(0o755))
             }
-            Kind::TarGz => untar(&bytes, true, &tmp, self.cfg.strip),
-            Kind::Tar => untar(&bytes, false, &tmp, self.cfg.strip),
+            Kind::TarGz => untar(&bytes, Compression::Gz, &tmp, self.cfg.strip),
+            Kind::TarXz => untar(&bytes, Compression::Xz, &tmp, self.cfg.strip),
+            Kind::Tar => untar(&bytes, Compression::None, &tmp, self.cfg.strip),
             Kind::Zip => unzip(&bytes, &tmp, self.cfg.strip),
             Kind::Deb | Kind::Vsix => unreachable!(),
         };
@@ -1007,63 +1050,132 @@ impl ArchiveProvider {
     }
 }
 
-// ------------------------------------------------------------------ integrity
-
-/// Check a download: against the checksum the publisher gives, then against the hash the lock
-/// recorded for the same version (a republished asset). Returns the SHA-256 of `bytes`, which
-/// the caller records on first install (trust on first use). Kept a pure function of its inputs
-/// so the shared download-verification helper (task 6.9) can replace it.
-pub fn verify_download(
-    url: &str,
-    bytes: &[u8],
-    published: Option<&str>,
-    lock_pin: Option<&LockPin>,
-    version: &str,
-) -> Result<String> {
-    let got: String = Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    if let Some(expected) = published
-        && expected != got
-    {
-        return Err(mismatch(
-            url,
-            expected,
-            &got,
-            "the checksum the publisher gives",
-        ));
-    }
-    if let Some(p) = lock_pin
-        && norm_version(&p.version) == norm_version(version)
-        && p.sha256 != got
-    {
-        return Err(mismatch(
-            url,
-            &p.sha256,
-            &got,
-            &format!("the hash dots.lock recorded for {version}: the asset was republished"),
-        ));
-    }
-    Ok(got)
+/// Where an install keeps the downloaded file itself, when it keeps one (a `.deb` for `dpkg`,
+/// a `.vsix` for the editor): what `dots verify` rehashes. Extracted archives are not kept.
+pub fn cached_download_paths(cache_dir: &Path, pkg: &str, url: &str) -> Vec<PathBuf> {
+    let dir = cache_dir
+        .join("archive")
+        .join(pkg.replace(['/', '\\'], "_"));
+    vec![
+        dir.join(format!("{}.deb", pkg.replace(['/', '\\'], "_"))),
+        dir.join(file_name_of(&url_file_name(url))),
+    ]
 }
 
-fn mismatch(url: &str, expected: &str, got: &str, what: &str) -> ProviderError {
-    ProviderError::Coded {
-        code: "integrity-mismatch",
-        message: format!("checksum mismatch for `{url}`: expected {expected}, got {got} ({what})"),
-        log: None,
+// ------------------------------------------------------------------ extraction without install
+
+impl ArchiveConfig {
+    /// The config a package declares through plain string options: `url`, or `source`
+    /// (`github:owner/repo`, or `owner/repo`) with `asset` (a regex), and an optional `sha256`
+    /// (a hash). This is how `font` packages name an archive.
+    pub fn from_options(get: &dyn Fn(&str) -> Option<String>) -> ArchiveConfig {
+        let repo = get("source").map(|s| {
+            s.strip_prefix("github:")
+                .unwrap_or(&s)
+                .trim_start_matches("https://github.com/")
+                .trim_end_matches('/')
+                .to_string()
+        });
+        ArchiveConfig {
+            url: get("url"),
+            repo,
+            asset: get("asset").map(Asset::Pattern),
+            sha256: get("sha256").map(Checksum::Literal),
+            ..ArchiveConfig::default()
+        }
+    }
+}
+
+impl ArchiveProvider {
+    /// Download, verify (the same rules as an install) and extract the asset into `dest`,
+    /// without placing anything else: no receipt, no links. A single file lands under its own
+    /// name. For callers that use an archive as raw material (`font`). The result is what to
+    /// record in `dots.lock`.
+    pub fn fetch_into(&self, ctx: &Ctx, dest: &Path) -> Result<Fetched> {
+        let res = self.resolve(ctx, None)?;
+        let bytes = ctx.fetcher.fetch(&res.url)?;
+        let sha = self.verify(&res, &bytes)?;
+        let kind = match self.cfg.kind {
+            Some(k) => k,
+            None => kind_of_name(&res.file.to_ascii_lowercase()).ok_or_else(|| {
+                ProviderError::Other(format!(
+                    "archive: `{}` is not a supported archive type (tar.gz, tgz, tar.xz, tar, zip)",
+                    res.file
+                ))
+            })?,
+        };
+        match kind {
+            Kind::TarGz => untar(&bytes, Compression::Gz, dest, self.cfg.strip)?,
+            Kind::TarXz => untar(&bytes, Compression::Xz, dest, self.cfg.strip)?,
+            Kind::Tar => untar(&bytes, Compression::None, dest, self.cfg.strip)?,
+            Kind::Zip => unzip(&bytes, dest, self.cfg.strip)?,
+            Kind::Binary => write_file(&dest.join(file_name_of(&res.file)), &bytes, None)?,
+            Kind::Deb | Kind::Vsix => {
+                return Err(ProviderError::Other(format!(
+                    "archive: `{}` is a .deb or .vsix, not something to unpack",
+                    res.file
+                )));
+            }
+        }
+        self.record(&res, &sha);
+        Ok(Fetched {
+            version: res.version,
+            tag: res.tag,
+            url: res.url,
+            sha256: sha,
+        })
+    }
+}
+
+// ------------------------------------------------------------------ integrity
+
+impl ArchiveProvider {
+    /// Check a download with the shared helper ([`crate::verify::verify_download`]): the
+    /// author's `sha256`, then the publisher's checksum, then the hash `dots.lock` recorded for
+    /// the same version (a changed hash under the same tag is `integrity-mismatch`: the asset
+    /// was republished). Returns the SHA-256 of `bytes`.
+    pub(crate) fn verify(&self, res: &Resolved, bytes: &[u8]) -> Result<String> {
+        let text = res
+            .published
+            .as_ref()
+            .map(|(_, h)| format!("{h}  {}\n", res.file));
+        let publisher = match (&res.published, &text) {
+            (Some((source, _)), Some(text)) => Some(Publisher {
+                source,
+                text,
+                name: &res.file,
+            }),
+            _ => None,
+        };
+        let locked = self
+            .lock_pin
+            .as_ref()
+            .filter(|p| norm_version(&p.version) == norm_version(&res.version))
+            .map(|p| p.sha256.as_str());
+        let v = crate::verify::verify_download(
+            bytes,
+            &DownloadCheck {
+                subject: &res.url,
+                pinned: res.pinned.as_deref(),
+                publisher,
+                locked,
+            },
+        )?;
+        Ok(v.sha256)
     }
 }
 
 // ------------------------------------------------------------------ helpers
 
-struct Resolved {
+pub(crate) struct Resolved {
     version: String,
     tag: String,
     url: String,
     file: String,
-    published: Option<String>,
+    /// The author's `sha256` literal.
+    pinned: Option<String>,
+    /// A publisher's checksum for the asset: where it came from, and the hash.
+    published: Option<(String, String)>,
 }
 
 struct Receipt {
@@ -1158,6 +1270,8 @@ fn file_name_of(p: &str) -> String {
 fn kind_of_name(n: &str) -> Option<Kind> {
     if n.ends_with(".tar.gz") || n.ends_with(".tgz") {
         Some(Kind::TarGz)
+    } else if n.ends_with(".tar.xz") || n.ends_with(".txz") {
+        Some(Kind::TarXz)
     } else if n.ends_with(".tar") {
         Some(Kind::Tar)
     } else if n.ends_with(".zip") {
@@ -1166,11 +1280,9 @@ fn kind_of_name(n: &str) -> Option<Kind> {
         Some(Kind::Deb)
     } else if n.ends_with(".vsix") {
         Some(Kind::Vsix)
-    } else if [
-        ".tar.xz", ".txz", ".tar.bz2", ".tbz", ".tar.zst", ".7z", ".rar",
-    ]
-    .iter()
-    .any(|e| n.ends_with(e))
+    } else if [".tar.bz2", ".tbz", ".tar.zst", ".7z", ".rar"]
+        .iter()
+        .any(|e| n.ends_with(e))
     {
         // Not supported: reported when it is installed (see `install`).
         None
@@ -1280,11 +1392,26 @@ fn write_file(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<()> {
     Ok(())
 }
 
-fn untar(bytes: &[u8], gz: bool, dest: &Path, strip: usize) -> Result<()> {
-    let reader: Box<dyn Read + '_> = if gz {
-        Box::new(flate2::read::GzDecoder::new(bytes))
-    } else {
-        Box::new(bytes)
+#[derive(Clone, Copy)]
+enum Compression {
+    None,
+    Gz,
+    Xz,
+}
+
+fn untar(bytes: &[u8], comp: Compression, dest: &Path, strip: usize) -> Result<()> {
+    let xz;
+    let reader: Box<dyn Read + '_> = match comp {
+        Compression::Gz => Box::new(flate2::read::GzDecoder::new(bytes)),
+        Compression::Xz => {
+            let mut out = Vec::new();
+            lzma_rs::xz_decompress(&mut Cursor::new(bytes), &mut out).map_err(|e| {
+                ProviderError::Other(format!("cannot decompress the .xz archive: {e}"))
+            })?;
+            xz = out;
+            Box::new(xz.as_slice())
+        }
+        Compression::None => Box::new(bytes),
     };
     let mut ar = tar::Archive::new(reader);
     let bad = |e: std::io::Error| ProviderError::Other(format!("cannot read the archive: {e}"));
@@ -1486,7 +1613,9 @@ mod tests {
         assert_eq!(kind_of_name("a.zip"), Some(Kind::Zip));
         assert_eq!(kind_of_name("a.exe"), Some(Kind::Binary));
         assert_eq!(kind_of_name("a_amd64.deb"), Some(Kind::Deb));
-        assert_eq!(kind_of_name("a.tar.xz"), None);
+        assert_eq!(kind_of_name("a.tar.xz"), Some(Kind::TarXz));
+        assert_eq!(kind_of_name("0xProto.txz"), Some(Kind::TarXz));
+        assert_eq!(kind_of_name("a.tar.bz2"), None);
         assert_eq!(norm_version("v1.2"), "1.2");
         assert_eq!(norm_version("vim"), "vim");
     }
@@ -1502,26 +1631,73 @@ mod tests {
         assert_eq!(stripped(Path::new("a"), 1).unwrap(), None);
     }
 
-    #[test]
-    fn verify_checks_the_publisher_then_the_lock() {
-        let sha = verify_download("u", b"x", None, None, "1").unwrap();
-        assert_eq!(sha.len(), 64);
-        assert!(verify_download("u", b"x", Some(&sha), None, "1").is_ok());
-        let e = verify_download("u", b"x", Some(&"0".repeat(64)), None, "1").unwrap_err();
-        assert!(matches!(
+    fn provider(pin: Option<LockPin>) -> ArchiveProvider {
+        ArchiveProvider::new(
+            "archive",
+            "tool",
+            ArchiveConfig {
+                url: Some("https://x/tool".into()),
+                ..ArchiveConfig::default()
+            },
+            &Facts::default(),
+        )
+        .unwrap()
+        .with_lock_pin(pin)
+    }
+
+    fn resolved(version: &str, pinned: Option<String>, published: Option<String>) -> Resolved {
+        Resolved {
+            version: version.into(),
+            tag: format!("v{version}"),
+            url: "u".into(),
+            file: "tool.bin".into(),
+            pinned,
+            published: published.map(|h| ("the publisher".to_string(), h)),
+        }
+    }
+
+    fn coded(e: ProviderError) -> bool {
+        matches!(
             e,
             ProviderError::Coded {
                 code: "integrity-mismatch",
                 ..
             }
+        )
+    }
+
+    #[test]
+    fn verify_checks_the_publisher_then_the_lock() {
+        let p = provider(None);
+        let sha = p.verify(&resolved("1", None, None), b"x").unwrap();
+        assert_eq!(sha.len(), 64);
+        assert!(
+            p.verify(&resolved("1", None, Some(sha.clone())), b"x")
+                .is_ok()
+        );
+        assert!(
+            p.verify(&resolved("1", Some(sha.clone()), None), b"x")
+                .is_ok()
+        );
+        let zero = "0".repeat(64);
+        assert!(coded(
+            p.verify(&resolved("1", None, Some(zero.clone())), b"x")
+                .unwrap_err()
+        ));
+        assert!(coded(
+            p.verify(&resolved("1", Some(zero.clone()), None), b"x")
+                .unwrap_err()
         ));
         let pin = LockPin {
             version: "v1".into(),
-            sha256: "0".repeat(64),
+            sha256: zero,
         };
+        let p = provider(Some(pin));
         // Same version, different bytes: republished.
-        assert!(verify_download("u", b"x", None, Some(&pin), "1").is_err());
+        assert!(coded(
+            p.verify(&resolved("1", None, None), b"x").unwrap_err()
+        ));
         // A different version is a new release, not a republish.
-        assert!(verify_download("u", b"x", None, Some(&pin), "2").is_ok());
+        assert!(p.verify(&resolved("2", None, None), b"x").is_ok());
     }
 }

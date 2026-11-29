@@ -261,6 +261,9 @@ pub struct ScriptHandles(
     /// The `archive` instances, by package: they share their download record with the
     /// registered copy (`ArchiveProvider::fetched`).
     pub std::collections::BTreeMap<String, ArchiveProvider>,
+    /// What `font` packages downloaded (`ArchiveFontDownloads::fetched`), recorded like archive
+    /// rows.
+    pub dots_providers::font::ArchiveFontDownloads,
 );
 
 /// A script provider shared with [`ScriptHandles`]: the registry owns a box, the caller keeps
@@ -413,6 +416,22 @@ pub fn registry_with_handles(
         return (reg, handles);
     };
     let lock = dots_lock::Lock::load(&root.join(dots_lock::FILE)).unwrap_or_default();
+    if enabled(ctx, "font") {
+        // Font archives are checked against the hash the lock recorded for the same tag.
+        let mut dl = dots_providers::font::ArchiveFontDownloads::new();
+        for (name, pkg) in &repo.packages {
+            if pkg.providers.contains_key("font")
+                && let Some(c) = lock.content_for(&archive_item(name))
+                && let (Some(version), Some(sha256)) = (c.rev.clone(), c.sha256.clone())
+            {
+                dl = dl.with_lock_pin(name, dots_providers::archive::LockPin { version, sha256 });
+            }
+        }
+        handles.2 = dl.clone();
+        reg.register(Box::new(
+            dots_providers::font::FontProvider::new().with_archive(Box::new(dl)),
+        ));
+    }
     for (id, table) in &repo.manifest.providers {
         if !enabled(ctx, id) {
             continue;
@@ -590,6 +609,7 @@ fn archive_config(
         None => None,
         Some("tar") => Some(Kind::Tar),
         Some("tar.gz") => Some(Kind::TarGz),
+        Some("tar.xz") => Some(Kind::TarXz),
         Some("zip") => Some(Kind::Zip),
         Some("binary") => Some(Kind::Binary),
         Some("deb") => Some(Kind::Deb),
@@ -613,6 +633,7 @@ fn archive_config(
         to: ex.and_then(|e| e.get("to")?.as_str()).map(String::from),
         bins,
         kind,
+        editor_bin: a.bin.clone(),
     })
 }
 

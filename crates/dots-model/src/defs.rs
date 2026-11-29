@@ -83,7 +83,7 @@ const ARCHIVE: Ty = provider!(
     ("extract", Ty::Table(&[("strip", Ty::Int), ("to", Ty::Str)])),
     (
         "kind",
-        Ty::Enum(&["tar", "tar.gz", "zip", "binary", "deb", "vsix"])
+        Ty::Enum(&["tar", "tar.gz", "tar.xz", "zip", "binary", "deb", "vsix"])
     ),
     ("version", Ty::Str)
 );

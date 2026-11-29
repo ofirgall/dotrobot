@@ -449,3 +449,38 @@ fn a_download_that_does_not_match_the_packages_pin_is_never_run() {
     assert!(o.stdout.contains("integrity-mismatch"), "{}", o.stdout);
     assert!(!b.home.join("tool.ver").exists());
 }
+
+/// `dots verify` rehashes the file an archive install keeps (a `.vsix` here) against the lock
+/// row; an extracted archive keeps none, so its row is unverified.
+#[test]
+fn verify_rechecks_a_cached_archive_download() {
+    let url = "https://dl.test/tool-1.0.vsix";
+    let b = sandbox(&[(
+        "tool".to_string(),
+        format!("[providers.archive]\nurl = \"{url}\"\nkind = \"vsix\"\n"),
+    )]);
+    let bytes = b"vsix-bytes";
+    let sha = dots_providers::verify::hex_sha256(bytes);
+    let lock = "schema = 1\n";
+    write(
+        &lock_path(&b),
+        &format!(
+            "{lock}\n[[content]]\nitem = \"archive:tool\"\nrev = \"v1.0\"\nurl = \"{url}\"\nsha256 = \"{sha}\"\n"
+        ),
+    );
+    let first = |b: &Sb| {
+        let v = run(b, &["verify", "tool", "--json"]);
+        (v.code, json(&v)["data"]["checks"][0]["status"].clone())
+    };
+    // Nothing cached: unverified, not a failure.
+    let (code, status) = first(&b);
+    assert_eq!((code, status), (0, Value::from("unverified")));
+    let cached = b.home.join(".cache/dots/archive/tool/tool-1.0.vsix");
+    std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
+    std::fs::write(&cached, bytes).unwrap();
+    assert_eq!(first(&b), (0, Value::from("ok")));
+    std::fs::write(&cached, b"tampered").unwrap();
+    let v = run(&b, &["verify", "tool", "--json"]);
+    assert_eq!(v.code, 2, "{}{}", v.stdout, v.stderr);
+    assert_eq!(json(&v)["errors"][0]["code"], "integrity-mismatch");
+}
