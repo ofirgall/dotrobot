@@ -28,8 +28,10 @@
 - Phase the build into milestones:
   - **v0.1 Core**: packages, bundles, brew/apt/cargo/uv, links and renders, `status`/`plan`/`apply`.
   - **v0.2 Customize**: settings, overrides, platform tables, lock.
-  - **v0.3 Share**: `add`/`pull`, manual steps, worktrees, history, integrity.
-  - **v0.4 Breadth**: remaining providers, browser extensions, agent skills, dotbot import, Windows.
+  - **v0.3 Own machine**: manual steps, worktrees, history, integrity, every open bug fixed.
+  - **v0.4 Breadth**: remaining providers, browser extensions, agent skills, a migration skill instead of `dots import`, Windows.
+  - **v1**: release binaries and installer, README rewrite, frozen contracts.
+  - **v1.1 Share** (rescoped 2026-11-29): `add`/`search`/`pull`, `--copy`, eject, patch layers, preview and review.
 - Resolve the three open questions in `ARCHITECTURE.md` §21. The decisions are recorded in design.md.
 
 There are no breaking changes, because nothing has shipped. The contracts become the compatibility baseline: from v1 on, every change to a JSON schema, exit code or file schema has to be versioned.

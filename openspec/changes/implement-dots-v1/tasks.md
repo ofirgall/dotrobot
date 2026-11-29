@@ -67,42 +67,54 @@
 - [x] 5.14 Implement `system-settings` (`[[defaults]]`, `[[registry]]`, `[[xdg]]`): batched read-before-write, drift and adopt, original-value ledger and restore, aggregated restarts, root entries in the single sudo prompt, and the Settings step in the pipeline order. Verify every `system-settings` scenario with fake `defaults`, registry and `xdg-mime` backends.
 - [x] 5.15 Implement `services` (`[service]`: manager auto-selection, enabled and running, restart once on config change, status with one call per manager) and the Services pipeline step. Verify every `services` scenario and the `reconcile-engine` service-after-its-config scenario.
 
-## 6. v0.3: share, integrity, history
+## 6. v0.3: your own machine, complete
 
-- [ ] 6.1 Implement source parsing (`owner/repo`, `github:…@ref`, `git+ssh`, local path), the remote mirror cache, and `dots search`. Verify against a local fixture remote.
-- [ ] 6.2 Implement `add bundle|pkg` in follow mode: upstream entries, lock pin, namespacing, `--as`, the wrong-kind error and upstream resolution isolation (chains, cycles). Verify the follow-a-bundle, wrong-kind, local-name-taken and chained-upstreams scenarios.
-- [ ] 6.3 Implement `add --copy` with `[origin]`. Verify the source-disappears scenario.
-- [ ] 6.4 Implement the real-machine preview (package and file verdicts, the headline counts, read-only, `--dry-run`, `--exclude`). Verify the existing-unmanaged-install, replace-with-diff and unknown-copy-on-PATH scenarios.
-- [ ] 6.5 Implement the code review (scripts, hooks, checks and skills, with line counts and the `v` viewer), `trust = "review"` and `scripts = "deny"`. Verify the pull-with-changed-script and declarative-only-upstream scenarios.
-- [ ] 6.6 Implement `dots sources` and `dots pull` (followed rev bump, 3-way merge for copies, stale-override stop, `--to`). Verify the behind-upstream, stale-override-stops-pull and pin-to-rev scenarios.
-- [ ] 6.7 Implement `eject` and `uneject`. Verify the eject-followed-package and free-text-edit-blocks-uneject scenarios.
-- [ ] 6.8 Implement patch layers (no fuzz, atomic, the `patch-does-not-apply` error) and `adopt --as-patch`. Verify the stale-patch scenario.
-- [ ] 6.9 Implement integrity: content tree hashes in the lock, deployed-file hashes, download verification, author pins, the warn/enforce policy, the `tampered` state, and `dots verify`. Verify every `integrity` scenario.
-- [ ] 6.10 Implement manual actions (discovery, per-machine state, revisions, checks, `todo` subcommands, apply summary). Verify every `manual-actions` scenario.
-- [ ] 6.11 Implement the journal, git trailers with `--commit` on repo-changing commands, and `dots log`. Verify every `history` scenario, including add-without-commit.
-- [ ] 6.12 Implement worktrees (`active` swap, `try`, `use`, `use -`, `roots`, `diff`, trial-package prompts, dangling hint). Verify every `worktrees` scenario. Run the v0.3 README blocks as golden tests.
+Scope decided 2026-11-29: v1 is a single-user manager on macOS, Ubuntu/Debian and Windows. Sharing moves to
+v1.1 (group 9, old numbers noted); 7.6 is rewritten and 7.8 became 8.1. Waves are the parallel batches
+the supervisor runs; a task starts once its wave's dependencies are merged.
+
+- [ ] 6.9 (wave A) Implement integrity: content tree hashes in the lock, deployed-file hashes, download verification, author pins, the warn/enforce policy, the `tampered` state, and `dots verify`. Verify every `integrity` scenario. Local scope: content tree hashes of the repo's own packages, deployed-file hashes, download verification and `dots verify`; author pins wait for sharing (9.x).
+- [ ] 6.10 (wave A) Implement manual actions (discovery, per-machine state, revisions, checks, `todo` subcommands, apply summary). Verify every `manual-actions` scenario. Built and used by all three cutovers; what remains is running every `manual-actions` scenario and ticking it.
+- [ ] 6.11 (wave A) Implement the journal, git trailers with `--commit` on repo-changing commands, and `dots log`. Verify every `history` scenario, including add-without-commit.
+- [ ] 6.12 (wave B, after 6.11) Implement worktrees (`active` swap, `try`, `use`, `use -`, `roots`, `diff`, trial-package prompts, dangling hint). Verify every `worktrees` scenario. Run the v0.3 README blocks as golden tests. Local roots and branches only: trialling a package from a source waits for sharing.
+- [ ] 6.13 (wave A) Fix every open bug. First triage `DOTS-BUGS.md` 9-21 (fixed, open or obsolete, with a test name for each fixed one), then fix all open ones: 9-18, 20, 21, 40 (a timed-out cask looks installed), 46 (files written through a parent-dir symlink into a foreign location) and 47 (`--sudo-only` lists non-sudo settings). Each fix gets a regression test. Move the bug log into the repo (`docs/bugs.md`) so it is tracked.
 
 ## 7. v0.4: breadth
 
-- [ ] 7.1 Implement `npm`, `archive` with its `github-release` alias (URL templates, asset regex and types, extraction, checksums, recorded hashes) and `mas`. Verify that the conformance suite passes, and the republished-asset scenario.
-- [ ] 7.2 Implement `browser-ext` (keys, external and policy methods, the shared policy file, installed and pending-restart state, the enable todo, latest-only versions). Verify every `browser-extensions` scenario against profile fixtures.
-- [ ] 7.3 Implement `agent-skill` (agent targets, frontmatter overrides, patches, review, enforce by default). Verify every `agent-skill-packages` scenario.
-- [ ] 7.4 Implement `dots skill install`. Verify the claude-only scenario.
-- [ ] 7.5 Implement Windows support: winget and scoop providers, the symlink probe with hardlink and junction fallback, `env.ps1`, and the `doctor` Developer Mode hint. Verify that the conformance suite and the file-mode tests pass on Windows CI.
-- [ ] 7.6 Implement `import dotbot` and `import scan`, including the scan proposals for apt repositories, cargo/uv sources, archives, fonts, VS Code extensions, bundled provider commands, `curl | sh`, settings, services, terminfo and account changes. Verify every `dotbot-import` scenario against a copy of real dotbot configs.
-- [ ] 7.7 Implement shell completions with dynamic values. Verify the completing-a-package-name scenario for zsh, bash and fish.
-- [ ] 7.8 Publish release binaries (macOS universal, Linux musl, Windows MSVC), checksums and the installer, and make dots self-managed as an `archive` package. Verify the installer checksum-failure scenario.
-- [ ] 7.9 Implement `font` (per-OS font directories, owned files, one `fc-cache -f` per run, Windows registry values, ledger-based `installed()`). Verify the font-installed-once-per-run-fc-cache, font-file-removed and brew-cask-on-macOS scenarios.
-- [ ] 7.10 Implement `vscode-ext` (single batched list call, `bin` for forks, pinned versions). Verify the batched-read and fork-binary scenarios, and the `.vsix` hand-off from `archive`.
-- [ ] 7.11 Implement the declarative provider extensions (`upgrade`/`uninstall`/`latest`, per-source-kind command tables, multi-field `json:` projections with `enabled`, provider `vars`, `review` manifests, package-scoped providers), app plugin review in `add`/`pull`, and the bundled definitions `gh-ext`, `herdr-plugin`, `pi-package`, `hyprpm` and `psmodule` enabled by `[providers] use`. Verify the `provider-contract` herdr scenarios (herdr plugin pinned to rev, one batched read, plugin id differs, disabled is not missing, upgrade moves the rev, plugin config path variable, review before install, scripts denied) with a fake `herdr` on `PATH`, and the bundled-definition conformance fixtures.
+- [ ] 7.1 (wave A) Implement `npm`, `archive` with its `github-release` alias (URL templates, asset regex and types, extraction, checksums, recorded hashes) and `mas`. Verify that the conformance suite passes, and the republished-asset scenario.
+- [ ] 7.2 (wave B) Implement `browser-ext` (keys, external and policy methods, the shared policy file, installed and pending-restart state, the enable todo, latest-only versions). Verify every `browser-extensions` scenario against profile fixtures.
+- [ ] 7.3 (wave B) Implement `agent-skill` (agent targets, frontmatter overrides, patches, review, enforce by default). Verify every `agent-skill-packages` scenario.
+- [ ] 7.4 (wave B, with 7.3) Implement `dots skill install`. Verify the claude-only scenario.
+- [ ] 7.5 (wave B) Windows: the scoop provider, the symlink probe with hardlink and junction fallback, `env.ps1`, the `doctor` Developer Mode hint, and a fix for the elevated-session problem (an elevated session cannot follow links a normal session created: detect it, explain it, and make `apply` from an elevated shell either work or refuse with the fix). Verify on the Windows PC (no Windows CI for v1): conformance suite, file-mode tests, and a clean `dots plan` on the PC.
+- [ ] 7.6 (wave C, after groups 6-7 settle) Replace `import dotbot`/`import scan` with a migration skill: an agent skill (shipped with `dots skill install`) that the user points at their existing dotfiles directory. It works on a `migrate-to-dots` branch in a worktree, backs up before every delete or overwrite, converts links, shell steps and installs into packages, bundles and a profile, records every decision and open item in `MIGRATION.md` in the user's repo, and ends with a per-machine cutover checklist. Model it on the author's migration (`MIGRATION.md`, `COMPARISON.md`, the cutover scripts). Remove the `import` command from the CLI and update the `dotbot-import` and `onboarding` specs. Verify by running it with a fresh agent on a copy of the `before-dotrobot` tag of the author's dotfiles and on a small stow/plain-symlink repo.
+- [ ] 7.7 (wave C) Implement shell completions with dynamic values. Verify the completing-a-package-name scenario for zsh, bash and fish.
+- [ ] 7.9 (wave A) Implement `font` (per-OS font directories, owned files, one `fc-cache -f` per run, Windows registry values, ledger-based `installed()`). Verify the font-installed-once-per-run-fc-cache, font-file-removed and brew-cask-on-macOS scenarios.
+- [ ] 7.10 (wave A) Implement `vscode-ext` (single batched list call, `bin` for forks, pinned versions). Verify the batched-read and fork-binary scenarios, and the `.vsix` hand-off from `archive`.
+- [ ] 7.11 (wave B) Implement the declarative provider extensions (`upgrade`/`uninstall`/`latest`, per-source-kind command tables, multi-field `json:` projections with `enabled`, provider `vars`, `review` manifests, package-scoped providers), app plugin review in `add`/`pull`, and the bundled definitions `gh-ext`, `herdr-plugin`, `pi-package`, `hyprpm` and `psmodule` enabled by `[providers] use`. Verify the `provider-contract` herdr scenarios (herdr plugin pinned to rev, one batched read, plugin id differs, disabled is not missing, upgrade moves the rev, plugin config path variable, review before install, scripts denied) with a fake `herdr` on `PATH`, and the bundled-definition conformance fixtures.
+- [ ] 7.12 (wave C) Move the author's dotfiles onto the new providers (fonts, vscode extensions, browser extensions, herdr plugins, gh extensions, pi packages, release downloads) instead of scripts and custom providers, and run a clean `dots plan` on the Mac, the Air, the PC and the Ubuntu docker image. This is the v1 acceptance run.
 
-## 8. Integration
+## 8. v1: release
 
-- [ ] 8.1 Run every scenario of all 24 specs as an end-to-end suite in the `--home` sandbox, plus a real-provider smoke run on macOS, Ubuntu 22.04, Ubuntu 24.04 and Windows. Verify that it is green on CI.
-- [ ] 8.2 Migrate the author's `~/dotfiles` with `import dotbot` on a scratch machine, until `dots status` is all green. Verify that `status` exits 0 and `verify` exits 0.
-- [ ] 8.3 Check that `skill/dots/SKILL.md`, `README.md` and `docs/` match the shipped commands and error codes. Verify with a test that every command and error code named in those files exists.
+- [ ] 8.1 (wave C) Publish release binaries (macOS universal, Linux musl, Windows MSVC) with checksums from a tag-triggered GitHub Actions workflow, and the installer (`curl | sh` and PowerShell `irm | iex`) that verifies the checksum. Verify the installer checksum-failure scenario. Making dots self-managed as an `archive` package is optional for v1.
+- [ ] 8.2 (wave C) Rewrite the README for the single-user v1: headline, quick start with the installer, the migration skill as the way in from another tool, and sharing shown as coming in v1.1. Every README block is a golden test or a `golden-skip` for v1.1.
+- [ ] 8.3 Freeze the compatibility baseline: JSON schemas, exit codes and file `schema = 1`. Add a test that fails when a schema changes without a version bump.
+- [ ] 8.4 Zero open bugs, all non-v1.1 spec scenarios passing, clippy clean on macOS, Linux and the Windows PC. Tag `v1.0.0`.
+
+## 9. v1.1: sharing (deferred)
+
+Not part of v1. Kept here unchanged until v1 ships, then moved to its own change.
+
+- [ ] 9.1 (was 6.1) Implement source parsing (`owner/repo`, `github:…@ref`, `git+ssh`, local path), the remote mirror cache, and `dots search`. Verify against a local fixture remote.
+- [ ] 9.2 (was 6.2) Implement `add bundle|pkg` in follow mode: upstream entries, lock pin, namespacing, `--as`, the wrong-kind error and upstream resolution isolation (chains, cycles). Verify the follow-a-bundle, wrong-kind, local-name-taken and chained-upstreams scenarios.
+- [ ] 9.3 (was 6.3) Implement `add --copy` with `[origin]`. Verify the source-disappears scenario.
+- [ ] 9.4 (was 6.4) Implement the real-machine preview (package and file verdicts, the headline counts, read-only, `--dry-run`, `--exclude`). Verify the existing-unmanaged-install, replace-with-diff and unknown-copy-on-PATH scenarios.
+- [ ] 9.5 (was 6.5) Implement the code review (scripts, hooks, checks and skills, with line counts and the `v` viewer), `trust = "review"` and `scripts = "deny"`. Verify the pull-with-changed-script and declarative-only-upstream scenarios.
+- [ ] 9.6 (was 6.6) Implement `dots sources` and `dots pull` (followed rev bump, 3-way merge for copies, stale-override stop, `--to`). Verify the behind-upstream, stale-override-stops-pull and pin-to-rev scenarios.
+- [ ] 9.7 (was 6.7) Implement `eject` and `uneject`. Verify the eject-followed-package and free-text-edit-blocks-uneject scenarios.
+- [ ] 9.8 (was 6.8) Implement patch layers (no fuzz, atomic, the `patch-does-not-apply` error) and `adopt --as-patch`. Verify the stale-patch scenario.
+- [ ] 9.9 The parts of 6.9 and 6.12 that need sources: author pins, upstream content hashes, trialling a package from a source.
 
 ## Workflow follow-up
 
-- Archive the change once v0.4 is complete and the integration group is green.
+- Archive the v1 part of the change once group 8 is done; move group 9 into its own change (`add-sharing`).
 - After archiving, confirm that `openspec/specs/` contains all 24 capabilities.
