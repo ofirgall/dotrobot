@@ -95,6 +95,7 @@ const SCRIPT: Ty = provider!(
 );
 const PLAIN: Ty = provider!(("id", Ty::Str));
 const WINGET: Ty = provider!(("id", Ty::Str), ("override", Ty::Str), ("args", STRS));
+const VSCODE_EXT: Ty = provider!(("vsix", Ty::Path));
 const BROWSER_EXT: Ty = provider!(
     ("chrome", Ty::Str),
     ("edge", Ty::Str),
@@ -125,6 +126,7 @@ pub fn provider_ty(id: &str) -> Option<&'static Ty> {
         "script" => &SCRIPT,
         "winget" => &WINGET,
         "scoop" | "mas" | "pacman" | "dnf" => &PLAIN,
+        "vscode-ext" => &VSCODE_EXT,
         "browser-ext" => &BROWSER_EXT,
         "agent-skill" => &AGENT_SKILL,
         _ => return None,
@@ -146,6 +148,7 @@ pub const BUILTIN_PROVIDERS: &[&str] = &[
     "mas",
     "pacman",
     "dnf",
+    "vscode-ext",
     "browser-ext",
     "agent-skill",
 ];

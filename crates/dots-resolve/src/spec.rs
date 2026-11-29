@@ -114,6 +114,14 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
                 s = s.opt("args", &c.args.join("\u{1f}"));
             }
         }
+        Some(ProviderConfig::VscodeExt(c)) => {
+            if let Some(b) = &c.bin {
+                s = s.opt("bin", b);
+            }
+            if let Some(v) = &c.vsix {
+                s = s.opt("vsix", v);
+            }
+        }
         Some(ProviderConfig::Git(c)) => {
             if let Some(u) = &c.url {
                 s = s.opt("url", u);
@@ -140,7 +148,9 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
         _ => {}
     }
     if let Some(d) = pkg_dir
-        && (s.opts.contains_key("path") || s.opts.contains_key("requirements"))
+        && (s.opts.contains_key("path")
+            || s.opts.contains_key("requirements")
+            || s.opts.contains_key("vsix"))
     {
         s = s.opt("pkg_dir", &d.to_string_lossy());
     }

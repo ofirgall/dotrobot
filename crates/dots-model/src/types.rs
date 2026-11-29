@@ -410,6 +410,10 @@ provider_struct!(PlainProvider {
     installer_override: Option<String>,
     args: Vec<String>,
 });
+// `vscode-ext`: `bin` selects the editor's CLI (`code`, `cursor`, `codium`, `code-insiders`, or
+// a path) and is not an executable the package puts on PATH; `vsix` installs a local `.vsix`
+// file (the hand-off from `archive`) instead of a marketplace id.
+provider_struct!(VscodeExt { vsix: Option<String> });
 provider_struct!(BrowserExt {
     chrome: Option<String>,
     edge: Option<String>,
@@ -443,6 +447,7 @@ pub enum ProviderConfig {
         id: String,
         config: PlainProvider,
     },
+    VscodeExt(VscodeExt),
     BrowserExt(BrowserExt),
     AgentSkill(AgentSkill),
     /// A user-defined provider id: the table is kept as written.
@@ -465,6 +470,7 @@ impl ProviderConfig {
             Self::GithubRelease(_) => "github-release",
             Self::Script(_) => "script",
             Self::Plain { id, .. } | Self::Custom { id, .. } => id,
+            Self::VscodeExt(_) => "vscode-ext",
             Self::BrowserExt(_) => "browser-ext",
             Self::AgentSkill(_) => "agent-skill",
         }
@@ -499,6 +505,14 @@ impl ProviderConfig {
             Self::Plain { config: p, .. } => {
                 let mut c = c!(p);
                 c.name = c.name.or_else(|| p.id.clone());
+                c
+            }
+            // Extension ids are case-insensitive: the native name is the lowercase id. `bin` is
+            // the editor CLI, not a binary the package provides.
+            Self::VscodeExt(p) => {
+                let mut c = c!(p);
+                c.name = c.name.map(|n| n.to_lowercase());
+                c.bin = None;
                 c
             }
             Self::BrowserExt(p) => c!(p),
@@ -564,6 +578,7 @@ impl ProviderConfig {
                     config: serde_json::from_value(v)?,
                 }
             }
+            "vscode-ext" => Self::VscodeExt(serde_json::from_value(v)?),
             "browser-ext" => Self::BrowserExt(serde_json::from_value(v)?),
             "agent-skill" => Self::AgentSkill(serde_json::from_value(v)?),
             _ => Self::Custom {
