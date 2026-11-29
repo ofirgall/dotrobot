@@ -235,7 +235,10 @@ impl RepoFiles<'_> {
                 let extra = self.extra_layers(name, &entry, ctx);
                 match dots_files::resolve_entry(name, &pkg.dir, &entry, ctx, &when, &extra) {
                     Ok(None) => {}
-                    Ok(Some(f)) => out.files.push(f),
+                    Ok(Some(mut f)) => {
+                        f.integrity = package_policy(pkg);
+                        out.files.push(f);
+                    }
                     Err(d) => out.failures.push((name.clone(), entry, d)),
                 }
             }
@@ -286,6 +289,15 @@ pub struct ResolvedFiles<'a> {
     pub failures: Vec<(String, Cow<'a, dots_model::FileEntry>, Diagnostic)>,
 }
 
+/// The package's explicit `integrity = "warn" | "enforce"`; author pins and no key leave the
+/// default for the kind of file (`ResolvedFile::policy`).
+fn package_policy(pkg: &dots_model::Package) -> Option<dots_files::Policy> {
+    match &pkg.integrity {
+        Some(dots_model::Integrity::Policy(s)) => dots_files::Policy::parse(s),
+        _ => None,
+    }
+}
+
 /// A step standing for an entry that could not even be resolved.
 fn unresolved_step(
     package: &str,
@@ -319,6 +331,7 @@ fn unresolved_step(
         marker: None,
         comment: None,
         error: Some(error),
+        enforce: false,
         content: None,
     }
 }

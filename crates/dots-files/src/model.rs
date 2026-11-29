@@ -50,6 +50,98 @@ pub struct ResolvedFile {
     /// Line-comment prefix for text/inject (default `#`).
     pub comment: String,
     pub extras: Extras,
+    /// The package's `integrity = "warn" | "enforce"`; `None` takes the default for the kind of
+    /// file (see [`ResolvedFile::policy`]).
+    pub integrity: Option<Policy>,
+}
+
+/// What a changed deployed file means (ARCHITECTURE 6.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Policy {
+    /// Apps rewrite their configs: a changed file is `modified`.
+    Warn,
+    /// Code that runs or instructs an agent: a changed file is `tampered`, and `apply`
+    /// restores it.
+    Enforce,
+}
+
+impl Policy {
+    pub fn parse(s: &str) -> Option<Policy> {
+        match s {
+            "warn" => Some(Policy::Warn),
+            "enforce" => Some(Policy::Enforce),
+            _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Policy::Warn => "warn",
+            Policy::Enforce => "enforce",
+        }
+    }
+}
+
+const SCRIPT_EXTS: &[&str] = &["sh", "bash", "zsh", "fish", "ps1", "bat", "cmd"];
+const CODE_DIRS: &[&str] = &["bin", "hooks", "skills", "scripts"];
+
+impl ResolvedFile {
+    /// The policy in force: the package's explicit one, else `enforce` for scripts, hooks and
+    /// skills and `warn` for everything else.
+    pub fn policy(&self) -> Policy {
+        self.integrity.unwrap_or_else(|| {
+            if self.is_code() {
+                Policy::Enforce
+            } else {
+                Policy::Warn
+            }
+        })
+    }
+
+    /// Does this file run, or instruct an agent? An executable source, a shebang, a shell
+    /// extension, or a place that holds code (`bin/`, `hooks/`, `scripts/`, `skills/`).
+    fn is_code(&self) -> bool {
+        if matches!(self.mode, Mode::Dir | Mode::Terminfo | Mode::Inject) {
+            return false;
+        }
+        let src = self
+            .src
+            .as_deref()
+            .or_else(|| self.layers.first().map(|l| l.path.as_path()));
+        let paths = [Some(self.dst.as_path()), src];
+        for p in paths.into_iter().flatten() {
+            if p.components().any(|c| {
+                c.as_os_str()
+                    .to_str()
+                    .is_some_and(|c| CODE_DIRS.contains(&c))
+            }) {
+                return true;
+            }
+            if p.file_name().is_some_and(|n| n == "SKILL.md") {
+                return true;
+            }
+            if p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| SCRIPT_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+            {
+                return true;
+            }
+        }
+        src.is_some_and(|p| {
+            #[cfg(unix)]
+            if std::fs::metadata(p).is_ok_and(|m| {
+                std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0
+            }) {
+                return true;
+            }
+            use std::io::Read;
+            let mut head = [0u8; 2];
+            std::fs::File::open(p)
+                .and_then(|mut f| f.read_exact(&mut head))
+                .is_ok()
+                && &head == b"#!"
+        })
+    }
 }
 
 /// What a `render` file carries beyond layers: structured patches and fragment composition.
@@ -120,6 +212,8 @@ pub struct FilesCtx {
     pub dry_run: bool,
     /// `tic` and `infocmp` for the `terminfo` mode (real processes by default).
     pub tools: std::sync::Arc<dyn crate::terminfo::Tools>,
+    /// Stat cache for deployed-file hashes (shared by clones of this context).
+    pub stats: std::sync::Arc<crate::stamp::StatCache>,
 }
 
 impl FilesCtx {
@@ -143,6 +237,7 @@ impl FilesCtx {
             cond: None,
             dry_run: false,
             tools: crate::terminfo::system_tools(),
+            stats: std::sync::Arc::new(crate::stamp::StatCache::new(state)),
         }
     }
     pub fn active_dir(&self) -> PathBuf {
@@ -153,7 +248,7 @@ impl FilesCtx {
     }
 }
 
-/// The drift states (the `tampered` state belongs to the integrity wave).
+/// The drift states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FileState {
@@ -161,6 +256,8 @@ pub enum FileState {
     Missing,
     Conflict,
     Modified,
+    /// An integrity-enforced file changed on disk (`modified` under the `warn` policy).
+    Tampered,
     Stale,
     Dangling,
     ForeignEntries,
@@ -207,6 +304,9 @@ pub struct FileStep {
     pub marker: Option<String>,
     pub comment: Option<String>,
     pub error: Option<Diagnostic>,
+    /// Integrity policy is `enforce`: a changed file is `tampered`. Not serialized.
+    #[serde(skip)]
+    pub enforce: bool,
     /// Rendered bytes (render), copied bytes (copy) or the block body (inject). Not serialized.
     #[serde(skip)]
     pub content: Option<Vec<u8>>,

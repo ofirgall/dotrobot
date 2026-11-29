@@ -20,6 +20,12 @@ use crate::status::{block_markers, build_step, extract_block, foreign_parent_lin
 /// Plan every file. Nothing is written.
 pub fn plan(files: &[ResolvedFile], ctx: &FilesCtx) -> Vec<FileStep> {
     let ledger = Ledger::load(&ctx.state);
+    let steps = plan_in(files, ctx, &ledger);
+    ctx.stats.flush();
+    steps
+}
+
+fn plan_in(files: &[ResolvedFile], ctx: &FilesCtx, ledger: &Ledger) -> Vec<FileStep> {
     let planned: Vec<&Path> = files.iter().map(|f| f.dst.as_path()).collect();
     files
         .iter()
@@ -28,7 +34,7 @@ pub fn plan(files: &[ResolvedFile], ctx: &FilesCtx) -> Vec<FileStep> {
             if s.error.is_some() {
                 return s;
             }
-            if let Some(link) = foreign_parent_link(&s.dst, &ctx.home, &ledger, &planned) {
+            if let Some(link) = foreign_parent_link(&s.dst, &ctx.home, ledger, &planned) {
                 s.action = Action::Failed;
                 s.error = Some(Diagnostic::from_code(
                     "parent-symlink",
@@ -55,9 +61,13 @@ pub fn plan(files: &[ResolvedFile], ctx: &FilesCtx) -> Vec<FileStep> {
                 FileState::Ok | FileState::ForeignEntries => (Action::Unchanged, BackupKind::None),
                 FileState::Missing => (Action::Create, BackupKind::None),
                 FileState::Conflict => (Action::Replace, BackupKind::Move),
-                FileState::Modified if s.mode == Mode::Inject => (Action::Update, BackupKind::None),
-                FileState::Modified if through_link => (Action::Update, BackupKind::Copy),
-                FileState::Modified => (Action::Update, BackupKind::Move),
+                FileState::Modified | FileState::Tampered if s.mode == Mode::Inject => {
+                    (Action::Update, BackupKind::None)
+                }
+                FileState::Modified | FileState::Tampered if through_link => {
+                    (Action::Update, BackupKind::Copy)
+                }
+                FileState::Modified | FileState::Tampered => (Action::Update, BackupKind::Move),
                 FileState::Stale | FileState::Dangling => (Action::Update, BackupKind::None),
             };
             s
@@ -94,6 +104,7 @@ pub fn plan_removals(
             marker: r.marker,
             comment: r.comment,
             error: None,
+            enforce: false,
             content: None,
         })
         .collect()

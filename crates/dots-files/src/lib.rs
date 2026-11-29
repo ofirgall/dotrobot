@@ -23,6 +23,7 @@ mod resolve;
 mod restore;
 mod scope;
 mod set;
+mod stamp;
 mod status;
 mod structured;
 pub mod terminfo;
@@ -38,7 +39,7 @@ pub use fsops::{
 pub use ledger::{Ledger, Record};
 pub use merge::{DELETE_MARKER, Node, Strategy};
 pub use model::{
-    Action, BackupKind, CondEnv, Extras, FileOutcome, FileState, FileStatus, FileStep, FilesCtx,
+    Action, BackupKind, CondEnv, Policy, Extras, FileOutcome, FileState, FileStatus, FileStep, FilesCtx,
     LayerSrc, Mode, OutcomeStatus, Resolution, ResolvedFile, SetPatch, SettingUse,
 };
 pub use ops::{apply, plan, plan_removals};
@@ -46,4 +47,5 @@ pub use pathvars::{expand_path, pick_platform, resolve_path_vars};
 pub use render::render_layers;
 pub use resolve::{detect_format, entry_dst, infer_comment, override_layer_rel, resolve_entry};
 pub use restore::{RestoreReport, list_runs, restore};
+pub use stamp::{Stamp, StatCache, stamp_of};
 pub use status::status;

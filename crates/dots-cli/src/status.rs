@@ -190,6 +190,7 @@ fn file_state(s: FileState) -> State {
         FileState::Missing => State::Missing,
         FileState::Conflict => State::Conflict,
         FileState::Modified => State::Modified,
+        FileState::Tampered => State::Tampered,
         FileState::Stale => State::Stale,
         FileState::Dangling => State::Dangling,
         FileState::ForeignEntries => State::ForeignEntries,
@@ -229,6 +230,9 @@ pub fn file_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
             (None, State::Missing) => "not created yet".into(),
             (None, State::Conflict) => "exists and is not managed by dots".into(),
             (None, State::Modified) => "changed since dots wrote it".into(),
+            (None, State::Tampered) => {
+                "changed on disk; this package enforces integrity".into()
+            }
             (None, State::Stale) => "a source changed".into(),
             (None, State::Dangling) => "the link target is gone".into(),
             (None, State::ForeignEntries) => "entries created by the app live in your repo".into(),
@@ -981,6 +985,10 @@ fn attention_lines(snap: &Snapshot) -> Vec<AttentionLine> {
                 (_, State::Modified) if area == Area::Files => (
                     plural(n, "config changed by app", "configs changed by app"),
                     "dots adopt",
+                ),
+                (_, State::Tampered) => (
+                    plural(n, "file tampered with", "files tampered with"),
+                    "dots apply",
                 ),
                 (Area::Packages, State::Pending) => (
                     plural(n, "setup hook pending", "setup hooks pending"),

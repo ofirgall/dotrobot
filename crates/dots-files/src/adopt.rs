@@ -149,7 +149,7 @@ pub fn adopt(file: &ResolvedFile, ctx: &FilesCtx, opts: &AdoptOpts) -> Res<Adopt
     let rec = ledger.get(&file.dst, file.mode, &file.package);
     let state = observe(&step, rec, ctx);
     match state {
-        FileState::Modified => {}
+        FileState::Modified | FileState::Tampered => {}
         FileState::Ok => return Ok(Adopted::none()),
         other => {
             let s = serde_json::to_value(other)

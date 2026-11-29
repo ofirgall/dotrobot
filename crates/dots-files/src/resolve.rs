@@ -334,5 +334,6 @@ pub fn resolve_entry(
             fragment,
             parts: Vec::new(),
         },
+        integrity: None,
     }))
 }

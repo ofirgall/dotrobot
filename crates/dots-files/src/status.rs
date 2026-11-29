@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use dots_core::report::Diagnostic;
 
-use crate::fsops::{LinkKind, lexists, sha256_hex, sha256_path};
+use crate::fsops::{LinkKind, lexists, sha256_hex};
 use crate::ledger::{Ledger, Record};
 use crate::model::{
     Action, BackupKind, FileState, FileStatus, FileStep, FilesCtx, Mode, Resolution, ResolvedFile,
@@ -62,6 +62,7 @@ pub fn build_step(file: &ResolvedFile, ctx: &FilesCtx) -> FileStep {
         marker: None,
         comment: None,
         error: None,
+        enforce: file.policy() == crate::model::Policy::Enforce,
         content: None,
     };
     let fail = |step: &mut FileStep, d: Diagnostic| {
@@ -126,8 +127,13 @@ pub fn build_step(file: &ResolvedFile, ctx: &FilesCtx) -> FileStep {
 }
 
 /// State of a destination that is a hardlink of `target` (see `LinkKind::Hardlink`).
-fn observe_hardlink(step: &FileStep, rec: &Record, target: &Path) -> FileState {
-    let Some(h) = sha256_path(&step.dst) else {
+fn observe_hardlink(
+    step: &FileStep,
+    rec: &Record,
+    target: &Path,
+    ctx: &FilesCtx,
+) -> FileState {
+    let Some(h) = ctx.stats.hash(&step.dst) else {
         return FileState::Dangling;
     };
     if step.mode == Mode::Link {
@@ -174,6 +180,13 @@ pub fn foreign_parent_link(
 
 /// Observe the on-disk state of a step's destination.
 pub fn observe(step: &FileStep, rec: Option<&Record>, ctx: &FilesCtx) -> FileState {
+    match observe_raw(step, rec, ctx) {
+        FileState::Modified if step.enforce => FileState::Tampered,
+        s => s,
+    }
+}
+
+fn observe_raw(step: &FileStep, rec: Option<&Record>, ctx: &FilesCtx) -> FileState {
     let dst = &step.dst;
     match step.mode {
         Mode::Terminfo => {
@@ -230,7 +243,7 @@ pub fn observe(step: &FileStep, rec: Option<&Record>, ctx: &FilesCtx) -> FileSta
                         FileState::Dangling
                     };
                 }
-                let Some(h) = sha256_path(dst) else {
+                let Some(h) = ctx.stats.hash(dst) else {
                     return FileState::Dangling;
                 };
                 match rec {
@@ -245,7 +258,7 @@ pub fn observe(step: &FileStep, rec: Option<&Record>, ctx: &FilesCtx) -> FileSta
             {
                 // A hardlink made where symlinks are refused: it is the link while its
                 // content is the target's. (A write by rename leaves it on the old file.)
-                observe_hardlink(step, r, target)
+                observe_hardlink(step, r, target, ctx)
             } else if meta.is_dir() || rec.is_none() {
                 FileState::Conflict
             } else {
@@ -259,7 +272,7 @@ pub fn observe(step: &FileStep, rec: Option<&Record>, ctx: &FilesCtx) -> FileSta
             if !meta.is_file() {
                 return FileState::Conflict;
             }
-            let h = sha256_path(dst);
+            let h = ctx.stats.hash(dst);
             match rec {
                 None if h == step.sha256 => FileState::Ok,
                 None => FileState::Conflict,
@@ -300,6 +313,23 @@ fn resolutions(step: &FileStep, state: FileState) -> (Option<String>, Vec<Resolu
                 ),
             ],
         ),
+        FileState::Tampered => (
+            Some(format!(
+                "changed on disk, and its package enforces integrity; `dots apply` restores it, or name it with `dots adopt {dst}` to keep the change"
+            )),
+            vec![
+                res(
+                    "restore",
+                    "dots apply".into(),
+                    "put the repo's version back; yours is backed up first",
+                ),
+                res(
+                    "adopt",
+                    format!("dots adopt {dst}"),
+                    "keep the change (you named this file, so adopt accepts it)",
+                ),
+            ],
+        ),
         FileState::Modified => (
             Some("replaced by a regular file; run `dots apply` to relink".into()),
             vec![res(
@@ -328,6 +358,12 @@ fn resolutions(step: &FileStep, state: FileState) -> (Option<String>, Vec<Resolu
 /// Drift status of every file.
 pub fn status(files: &[ResolvedFile], ctx: &FilesCtx) -> Vec<FileStatus> {
     let ledger = Ledger::load(&ctx.state);
+    let out = status_in(files, ctx, &ledger);
+    ctx.stats.flush();
+    out
+}
+
+fn status_in(files: &[ResolvedFile], ctx: &FilesCtx, ledger: &Ledger) -> Vec<FileStatus> {
     files
         .iter()
         .map(|f| {

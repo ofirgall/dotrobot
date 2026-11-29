@@ -77,6 +77,7 @@ impl Env {
             merge: Default::default(),
             comment: if format == "jsonc" { "//" } else { "#" }.into(),
             extras: Default::default(),
+            integrity: None,
         }
     }
     /// Render one file with a single layer holding `text`.

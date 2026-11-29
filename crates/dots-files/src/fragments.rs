@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use dots_core::report::{Diagnostic, Provenance};
 
 use crate::merge::{Node, Strategies, merge_value, strip_deletes};
-use crate::model::{FilesCtx, Mode, ResolvedFile, SettingUse};
+use crate::model::{FilesCtx, Mode, Policy, ResolvedFile, SettingUse};
 use crate::render::{Loaded, header, mismatch_diag, node_fmt, parse_diag, render_body, with_head};
 use crate::scope::Scope;
 use crate::structured::{
@@ -59,6 +59,11 @@ fn compose(dst: PathBuf, mut parts: Vec<ResolvedFile>) -> ResolvedFile {
     for p in &parts {
         merge.extend(p.merge.clone());
     }
+    let integrity = Some(if parts.iter().any(|p| p.policy() == Policy::Enforce) {
+        Policy::Enforce
+    } else {
+        Policy::Warn
+    });
     ResolvedFile {
         package: FRAGMENT_OWNER.into(),
         mode: Mode::Render,
@@ -75,6 +80,7 @@ fn compose(dst: PathBuf, mut parts: Vec<ResolvedFile>) -> ResolvedFile {
             fragment: None,
             parts,
         },
+        integrity,
     }
 }
 
