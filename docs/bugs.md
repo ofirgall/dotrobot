@@ -284,3 +284,14 @@ desktop reads fonts, like files written to `--home`. Say if `--home` should sand
 
 Tests: `dots-providers/tests/uv.rs::venvs_live_under_the_effective_data_dir_not_the_provider_home`,
 `dots-cli/src/providers.rs::home_tests::sandboxed_home_does_not_change_the_providers_home` (now also checks data and state).
+
+### 53. `[facts]` overrides in machine.toml: only `gui` takes effect, `os`, `distro` and `arch` are ignored (real migration)
+
+**Not a bug in the override; fixed the silence.** The platform-conditions spec says `[facts]` SHALL be able to override `sudo`,
+`gui` and `wsl`, and nothing else; `os`, `distro` and `arch` stay detected (overriding them would make `apply` run another
+platform's commands on this machine). What was wrong is that the other keys were accepted without a word. Loading the machine
+config now warns `facts-override-ignored` for `os`, `distro`, `arch`, any unknown fact, and a `sudo`/`gui`/`wsl` that is not a
+boolean; the warning shows in `lint`, `plan`, `status` and the rest. Planning another profile is what `machines/<name>.toml`
+profiles are for. `dots facts` prints the detected values and sources, unchanged.
+
+Test: `dots-cli/tests/migration_bugs.rs::ignored_fact_overrides_warn`.

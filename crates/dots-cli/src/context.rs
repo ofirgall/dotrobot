@@ -64,6 +64,27 @@ fn overrides(machine: &MachineConfig) -> FactOverrides {
     }
 }
 
+/// `[facts]` keys that do nothing: the spec lets machine.toml override `sudo`, `gui` and `wsl`
+/// (booleans) only. Anything else used to be accepted and silently ignored.
+fn ignored_fact_overrides(machine: &MachineConfig) -> Vec<Diagnostic> {
+    machine
+        .facts
+        .iter()
+        .filter_map(|(k, v)| {
+            let detail = match k.as_str() {
+                "sudo" | "gui" | "wsl" if v.is_boolean() => return None,
+                "sudo" | "gui" | "wsl" => "it must be true or false",
+                "os" | "distro" | "arch" => "it is always detected on this machine",
+                _ => "it is not a fact that can be overridden",
+            };
+            Some(Diagnostic::from_code(
+                "facts-override-ignored",
+                &[("key", k), ("detail", detail)],
+            ))
+        })
+        .collect()
+}
+
 /// The main root: machine.toml `root`, else `~/dotfiles`. `dots use` switches away from it and
 /// back to it; it does not depend on which root is active.
 pub fn main_root(ctx: &Context) -> PathBuf {
@@ -110,8 +131,9 @@ pub fn load_machine(
         ident.missing = Some(gone);
     }
     let machine = load_machine_config(&root, &local, &facts.hostname, &mut warnings)?;
+    warnings.extend(ignored_fact_overrides(&machine));
     let ov = overrides(&machine);
-    if ov != FactOverrides::default() {
+    if ov !=FactOverrides::default() {
         facts = detect(&RealSources, &ov);
     }
     Ok(MachineCtx {

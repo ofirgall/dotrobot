@@ -153,3 +153,29 @@ fn declarative_provider_tables_reject_unknown_keys() {
     assert_eq!(o.code, 1, "{}{}", o.stdout, o.stderr);
     assert!(o.stderr.contains("dots.toml:7"), "{}", o.stderr);
 }
+
+/// Bug 53: the spec lets `[facts]` override `sudo`, `gui` and `wsl` only; `os`, `distro` and
+/// `arch` are not accepted silently any more.
+#[test]
+fn ignored_fact_overrides_warn() {
+    let b = sandbox(
+        &[("a", "")],
+        "[facts]\nos = \"linux\"\ndistro = \"ubuntu\"\ngui = false\nwsl = \"yes\"\n",
+    );
+    let o = run(&b, &["lint", "--color", "never"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    for k in ["`[facts] os`", "`[facts] distro`", "`[facts] wsl`"] {
+        assert!(o.stderr.contains(k), "{k}: {}", o.stderr);
+    }
+    assert!(o.stderr.contains("facts-override-ignored"), "{}", o.stderr);
+    assert!(!o.stderr.contains("`[facts] gui`"), "{}", o.stderr);
+    // `os` is the detected one with and without the ignored override.
+    let plain = sandbox(&[("a", "")], "");
+    let with = run(&b, &["facts", "--json"]);
+    let without = run(&plain, &["facts", "--json"]);
+    let os = |o: &Out| {
+        let v: serde_json::Value = serde_json::from_str(&o.stdout).unwrap();
+        v.to_string().matches("\"os\"").count()
+    };
+    assert_eq!(os(&with), os(&without));
+}

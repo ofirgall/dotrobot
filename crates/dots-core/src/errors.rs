@@ -439,6 +439,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         ["file", "line"]
     ),
     def!(
+        "facts-override-ignored",
+        "`[facts] {key}` in machine.toml is ignored: {detail}",
+        "Only `sudo`, `gui` and `wsl` can be overridden (true or false); `os`, `distro` and `arch` are always detected.",
+        []
+    ),
+    def!(
         "manual-invalid",
         "{file}: {detail}",
         "Fix the front matter (`id`, `title`, `when`, `after`, `check`, `shell`, `requires`, `revision`, `interactive`).",
