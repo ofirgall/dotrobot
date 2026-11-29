@@ -219,12 +219,34 @@ impl RepoFiles<'_> {
                 .map(|s| Diagnostic::from_code("setting-required", &[("setting", &s.id())]));
             // A service's `unit` is one more owned file: linked into the manager's unit dir.
             let unit = crate::services_phase::unit_entry(self.rc, self.resolution, name);
-            let entries = pkg
+            // Entries of an agent skill (see `agent_skill`) carry `Some(frontmatter overrides)`
+            // on its SKILL.md and `Some(None)` on its other files.
+            let mut entries: Vec<(Cow<dots_model::FileEntry>, Option<Option<_>>)> = pkg
                 .files
                 .iter()
                 .map(Cow::Borrowed)
-                .chain(unit.map(Cow::Owned));
-            for entry in entries {
+                .chain(unit.map(Cow::Owned))
+                .map(|e| (e, None))
+                .collect();
+            if in_scope {
+                match self.skill_files(name, pkg, ctx, &when) {
+                    Ok(skill) => entries.extend(
+                        skill
+                            .into_iter()
+                            .map(|f| (Cow::Owned(f.entry), Some(f.frontmatter))),
+                    ),
+                    Err(d) => {
+                        let stub = dots_model::FileEntry {
+                            dst: Some(dots_model::PlatformString::Plain(format!(
+                                "(agent-skill {name})"
+                            ))),
+                            ..Default::default()
+                        };
+                        out.failures.push((name.clone(), Cow::Owned(stub), d));
+                    }
+                }
+            }
+            for (entry, skill_md) in entries {
                 if !in_scope && entry.mode.as_deref() != Some("fragment") {
                     continue;
                 }
@@ -237,6 +259,11 @@ impl RepoFiles<'_> {
                     Ok(None) => {}
                     Ok(Some(mut f)) => {
                         f.integrity = package_policy(pkg);
+                        if let Some(fm) = skill_md {
+                            // Skills are code for the agent: enforced unless the package says so.
+                            f.integrity = f.integrity.or(Some(dots_files::Policy::Enforce));
+                            f.extras.frontmatter = fm.unwrap_or_default();
+                        }
                         out.files.push(f);
                     }
                     Err(d) => out.failures.push((name.clone(), entry, d)),
@@ -333,6 +360,7 @@ fn unresolved_step(
         error: Some(error),
         enforce: false,
         content: None,
+        exec: false,
     }
 }
 

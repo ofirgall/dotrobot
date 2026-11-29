@@ -975,3 +975,30 @@ fn bundle_member_name_override_is_rejected() {
     assert!(e.errors[0].message.contains("`name`"));
     assert_eq!(e.errors[0].provenance[0].line, Some(3));
 }
+
+#[test]
+fn skill_frontmatter_edits_survive_for_the_skills_own_lists() {
+    // `allowed-tools` lives in the skill's SKILL.md, not in package.toml: the override's
+    // `{ remove }` must reach the file engine as an edit, not collapse into an empty list.
+    let dir = repo(&[
+        (
+            "packages/ponytail/package.toml",
+            "schema = 1\nname = \"ponytail\"\n[providers.agent-skill]\nsrc = \"skill/\"\n[providers.agent-skill.frontmatter]\ndisable-model-invocation = false\n",
+        ),
+        (
+            "overrides/packages/ponytail/override.toml",
+            "schema = 1\n[providers.agent-skill.frontmatter]\ndisable-model-invocation = true\nallowed-tools = { remove = [\"Bash\"] }\n",
+        ),
+    ]);
+    let r = eff_ok(&dir, &chain(UBUNTU_24, "x86_64"));
+    let Some(dots_model::ProviderConfig::AgentSkill(s)) =
+        r.packages["ponytail"].providers.get("agent-skill")
+    else {
+        panic!("no agent-skill table");
+    };
+    assert_eq!(s.frontmatter["disable-model-invocation"], true);
+    assert_eq!(
+        s.frontmatter["allowed-tools"],
+        serde_json::json!({ "remove": ["Bash"] })
+    );
+}

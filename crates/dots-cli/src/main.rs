@@ -1,6 +1,7 @@
 //! The `dots` binary: argument parsing, dispatch and exit codes.
 
 mod adopt;
+mod agent_skill;
 mod app;
 mod bins;
 mod cli;

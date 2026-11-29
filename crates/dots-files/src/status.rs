@@ -45,6 +45,17 @@ fn gen_path(file: &ResolvedFile, ctx: &FilesCtx) -> std::path::PathBuf {
     ctx.gen_dir().join(&file.package).join(rel)
 }
 
+#[cfg(unix)]
+fn is_exec(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(p).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_exec(_: &Path) -> bool {
+    false
+}
+
 /// Compute the desired state of one file. On failure the step carries `error`.
 pub fn build_step(file: &ResolvedFile, ctx: &FilesCtx) -> FileStep {
     let mut step = FileStep {
@@ -64,6 +75,7 @@ pub fn build_step(file: &ResolvedFile, ctx: &FilesCtx) -> FileStep {
         error: None,
         enforce: file.policy() == crate::model::Policy::Enforce,
         content: None,
+        exec: file.mode == Mode::Render && file.layers.first().is_some_and(|l| is_exec(&l.path)),
     };
     let fail = |step: &mut FileStep, d: Diagnostic| {
         step.action = Action::Failed;

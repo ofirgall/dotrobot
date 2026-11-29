@@ -631,8 +631,23 @@ impl<'a> Pass<'a> {
                     && pkg.service.is_none()
                     && has_other_content));
 
+        // An agent skill is placed by the files phase (owned files, integrity, restore), so a
+        // package that only declares `[providers.agent-skill]` has nothing to install.
+        let skill_only = !pkg.providers.is_empty()
+            && pkg
+                .providers
+                .values()
+                .all(|c| matches!(c, dots_model::ProviderConfig::AgentSkill(_)));
+
         // Candidate ids, before `when`.
-        let mut ids: Vec<String> = if !pkg.providers.is_empty() {
+        let mut ids: Vec<String> = if skill_only {
+            return ProviderSelection {
+                chosen: None,
+                candidates: vec![],
+                ranking: Ranking::Unordered,
+                hint: None,
+            };
+        } else if !pkg.providers.is_empty() {
             pkg.providers.keys().cloned().collect()
         } else if !pkg.providers_only && !files_only {
             let mut seen = Vec::new();

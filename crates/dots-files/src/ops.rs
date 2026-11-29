@@ -106,6 +106,7 @@ pub fn plan_removals(
             error: None,
             enforce: false,
             content: None,
+            exec: false,
         })
         .collect()
 }
@@ -199,6 +200,11 @@ fn write(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
             let g = step.gen_path.as_deref().unwrap_or(&step.dst);
             ensure_parents(g)?;
             atomic_write(g, step.content.as_deref().unwrap_or_default())?;
+            #[cfg(unix)]
+            if step.exec {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(g, fs::Permissions::from_mode(0o755))?;
+            }
             link(step, ctx).map(|k| link_kind = k)
         }
         Mode::Terminfo => {

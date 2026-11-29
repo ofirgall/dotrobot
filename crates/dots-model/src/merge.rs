@@ -29,6 +29,13 @@ fn keyed_map(path: &str) -> bool {
     )
 }
 
+/// Tables whose `{ add, remove, prepend }` values are edits of something that is not in the
+/// table: an agent skill's frontmatter overrides edit the lists in the skill's own `SKILL.md`,
+/// so a missing key keeps the edit instead of turning it into an empty list.
+fn raw_edits(path: &str) -> bool {
+    path.ends_with("providers.agent-skill.frontmatter")
+}
+
 pub(crate) fn join(prefix: &str, key: &str) -> String {
     if prefix.is_empty() {
         key.to_string()
@@ -209,7 +216,7 @@ impl Merger<'_> {
                 continue;
             }
             let list_like = match v {
-                Value::Object(m) => is_edit(m) || keyed_array(&cpath),
+                Value::Object(m) => (is_edit(m) && !raw_edits(path)) || keyed_array(&cpath),
                 Value::Array(_) => keyed_array(&cpath),
                 _ => false,
             };

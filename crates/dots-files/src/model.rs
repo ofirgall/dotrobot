@@ -315,6 +315,10 @@ pub struct FileStep {
     /// Rendered bytes (render), copied bytes (copy) or the block body (inject). Not serialized.
     #[serde(skip)]
     pub content: Option<Vec<u8>>,
+    /// A rendered file whose source is executable stays executable (a patched skill script).
+    /// Not serialized.
+    #[serde(skip)]
+    pub exec: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
