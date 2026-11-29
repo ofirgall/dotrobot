@@ -114,7 +114,7 @@ mod tests {
             "{}",
             d.message
         );
-        assert!(d.hint.contains("normal shell") && d.hint.contains("--with-sudo"));
+        assert!(d.hint.contains("non-elevated") && d.hint.contains("--with-sudo"));
     }
 
     #[test]
