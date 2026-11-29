@@ -120,7 +120,7 @@ impl ArchiveFonts for ArchiveFontDownloads {
         let p = ArchiveProvider::new("archive", &spec.name, cfg, &facts)
             .map_err(|e| ProviderError::Other(format!("font `{}`: {e}", spec.name)))?
             .with_dirs(
-                &ctx.home.join(".local/share/dots"),
+                &ctx.data(),
                 &ctx.cache_dir,
                 &ctx.home.join(".local/bin"),
             )

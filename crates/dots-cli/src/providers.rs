@@ -89,6 +89,7 @@ fn exec_ctx_from(
         cache_dir: dirs.cache.clone(),
         log_dir: dirs.logs(run_id),
         state_dir: dirs.state.clone(),
+        data_dir: dirs.data.clone(),
         ..Ctx::default()
     }
 }
@@ -1294,6 +1295,10 @@ mod home_tests {
         assert_eq!(ctx.home, PathBuf::from("/real"));
         assert!(ctx.log_dir.starts_with("/scratch"), "{:?}", ctx.log_dir);
         assert!(ctx.cache_dir.starts_with("/scratch"));
+        // Everything dots owns follows the effective home: venvs and archives (data), the
+        // ledgers and backups (state), downloads (cache).
+        assert!(ctx.data().starts_with("/scratch"), "{:?}", ctx.data());
+        assert!(ctx.state_dir.starts_with("/scratch"));
         // No HOME at all: the sandbox stands in.
         let ctx = exec_ctx_from(&dirs, BTreeMap::new(), false, false, "r1");
         assert_eq!(ctx.env["HOME"], "/scratch");

@@ -267,3 +267,20 @@ Test: `dots-settings/tests/settings.rs::a_nested_hotkey_dict_from_a_real_plist_m
 `defaults export` XML for entry 164, the all-integer form, the `<real>` form, and a real difference). The all-integer form
 already matched before the fix, so the `<real>` case is the one that was failing; I could not reproduce the reporter's
 exact plist.
+
+### 52. With `--home <scratch>` uv venvs are still put under the real `~/.local/share/dots/venvs` (real migration)
+
+**Fixed.** `--home` deliberately leaves the provider `Ctx::home` at the real HOME (tools such as brew, cargo and uv live
+there), and the uv provider derived its venv root from that home. `Ctx` now has `data_dir` (set from `Dirs::data`, so from
+`--home` or the `DOTS_DATA_DIR` / `XDG_DATA_HOME` overrides) and `Ctx::data()`; uv venvs and the font provider's archive
+fetches use it. Audit of the rest: the plan, ledgers, backups, journal and `state.json` use `Dirs::state`, downloads and the
+latest cache use `Dirs::cache`, archive installs and git upstreams use `Dirs::data`, shims, hooks and files use `Dirs::home`;
+all of those already derived from the effective home or the env overrides.
+
+Left on the provider home on purpose, because they belong to the tool and not to dots: cargo's `CARGO_HOME` (and the
+`dots-path-revs.json` next to `.crates2.json`), uv's own tool directory and the sidecar `dots-path-revs.json` beside it, and
+the font provider's per-user font directory (`~/.local/share/fonts/dots/<pkg>`, `~/Library/Fonts`), which is where the
+desktop reads fonts, like files written to `--home`. Say if `--home` should sandbox the font directory too.
+
+Tests: `dots-providers/tests/uv.rs::venvs_live_under_the_effective_data_dir_not_the_provider_home`,
+`dots-cli/src/providers.rs::home_tests::sandboxed_home_does_not_change_the_providers_home` (now also checks data and state).

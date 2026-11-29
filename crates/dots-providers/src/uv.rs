@@ -183,7 +183,7 @@ impl UvProvider {
             Some(b) => Self::with_bin(b),
             None => Self::new(),
         };
-        p.with_venv_root(default_venv_root(&ctx.home))
+        p.with_venv_root(crate::cargo::native(&ctx.data().join("venvs")))
     }
 }
 

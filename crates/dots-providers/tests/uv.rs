@@ -209,6 +209,42 @@ fn a_venv_directory_counts_as_installed() {
     assert!(!m.contains_key("half"), "no pyvenv.cfg, not a venv");
 }
 
+/// Bug 52: with `--home <scratch>` the provider home is still the real one (tools live
+/// there), but the venvs dots owns follow the effective data directory.
+#[test]
+fn venvs_live_under_the_effective_data_dir_not_the_provider_home() {
+    let real = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = real.path().join(".local/bin/uv");
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::write(&bin, "").unwrap();
+    let data = scratch.path().join(".local/share/dots");
+    let venv = data.join("venvs/scripts");
+    std::fs::create_dir_all(&venv).unwrap();
+    std::fs::write(venv.join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+    // a venv under the real home is not seen
+    let stray = real.path().join(".local/share/dots/venvs/stray");
+    std::fs::create_dir_all(&stray).unwrap();
+    std::fs::write(stray.join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+    let rec = Arc::new(RecordingRunner::new());
+    rec.on(&[bin.to_str().unwrap(), "tool", "list"], Output::ok(""));
+    let ctx = Ctx {
+        runner: rec,
+        home: real.path().into(),
+        data_dir: data.clone(),
+        ..Ctx::default()
+    };
+    let m = UvProvider::for_ctx(&ctx).installed(&ctx).unwrap();
+    assert!(m.contains_key("scripts"));
+    assert!(!m.contains_key("stray"));
+    assert_eq!(ctx.data(), data);
+    let unset = Ctx {
+        home: "/h".into(),
+        ..Ctx::default()
+    };
+    assert_eq!(unset.data(), std::path::Path::new("/h/.local/share/dots"));
+}
+
 #[test]
 fn installed_parses_fixture_with_one_call() {
     let tmp = tempfile::tempdir().unwrap();

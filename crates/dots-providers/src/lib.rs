@@ -137,11 +137,26 @@ pub struct Ctx {
     pub log_dir: PathBuf,
     /// dots' state directory (ownership ledgers such as the font one). Empty: `<home>/.local/state/dots`.
     pub state_dir: PathBuf,
+    /// dots' data directory (uv venvs, archive installs). Empty: `<home>/.local/share/dots`.
+    pub data_dir: PathBuf,
     /// Downloads (apt keys, script `fetch` files) go through this (default: `curl`).
     pub fetcher: Arc<dyn Fetcher>,
     /// How long a read-only question (script `check`, `version`, `latest`) may take. Shorter
     /// than a script's install `timeout`, which it never exceeds.
     pub query_timeout: Duration,
+}
+
+impl Ctx {
+    /// dots' data directory: `data_dir`, else `<home>/.local/share/dots`. With `--home <dir>`
+    /// the provider `home` stays the real one (tools live there), but what dots owns follows
+    /// the effective home, so `data_dir` is set from it.
+    pub fn data(&self) -> PathBuf {
+        if self.data_dir.as_os_str().is_empty() {
+            self.home.join(".local/share/dots")
+        } else {
+            self.data_dir.clone()
+        }
+    }
 }
 
 impl Default for Ctx {
@@ -155,6 +170,7 @@ impl Default for Ctx {
             cache_dir: PathBuf::new(),
             log_dir: PathBuf::new(),
             state_dir: PathBuf::new(),
+            data_dir: PathBuf::new(),
             fetcher: Arc::new(CurlFetcher),
             query_timeout: DEFAULT_QUERY_TIMEOUT,
         }
