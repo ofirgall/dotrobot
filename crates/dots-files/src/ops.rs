@@ -15,7 +15,9 @@ use crate::model::{
     ResolvedFile,
 };
 use crate::restore::back_up;
-use crate::status::{block_markers, build_step, extract_block, foreign_parent_link, observe};
+use crate::status::{
+    block_markers, build_step, extract_block, foreign_parent_link, foreign_symlink, observe,
+};
 
 /// Plan every file. Nothing is written.
 pub fn plan(files: &[ResolvedFile], ctx: &FilesCtx) -> Vec<FileStep> {
@@ -173,6 +175,28 @@ fn write(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
         }
     }
 
+    // An inject over a symlink dots does not own: the link is backed up (moved, so the backup
+    // records where it pointed) and replaced by a regular file holding what it pointed at,
+    // plus the block. Never written through.
+    let foreign_inject =
+        step.mode == Mode::Inject && foreign_symlink(&step.dst, &ctx.state, &ledger).is_some();
+    let through_old = if foreign_inject {
+        fs::read_to_string(&step.dst).ok()
+    } else {
+        None
+    };
+    // What restore expects to find there: the whole file, not just the block.
+    let expect_sha = through_old.as_ref().map(|old| {
+        sha256_hex(
+            replace_block(
+                old,
+                step.marker.as_deref().unwrap_or(""),
+                step.comment.as_deref().unwrap_or("#"),
+                &String::from_utf8_lossy(step.content.as_deref().unwrap_or_default()),
+            )
+            .as_bytes(),
+        )
+    });
     if step.backup != BackupKind::None && lexists(&step.dst) {
         match back_up(
             &ctx.state,
@@ -180,7 +204,7 @@ fn write(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
             &step.dst,
             step.backup,
             step.link_target.as_deref(),
-            step.sha256.as_deref(),
+            expect_sha.as_deref().or(step.sha256.as_deref()),
         ) {
             Ok(p) => out.backup = Some(p),
             Err(e) => return failed(step, write_failed(&step.dst, &e)),
@@ -213,8 +237,13 @@ fn write(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
             crate::terminfo::compile(ctx.tools.as_ref(), dir, src).map_err(std::io::Error::other)
         }
         Mode::Inject => {
-            let real = fs::canonicalize(&step.dst).unwrap_or_else(|_| step.dst.clone());
-            let old = fs::read_to_string(&real);
+            let (real, old) = if foreign_inject {
+                (step.dst.clone(), through_old.clone().ok_or(()))
+            } else {
+                let real = fs::canonicalize(&step.dst).unwrap_or_else(|_| step.dst.clone());
+                let old = fs::read_to_string(&real).map_err(|_| ());
+                (real, old)
+            };
             created |= old.is_err();
             let new = replace_block(
                 old.as_deref().unwrap_or(""),

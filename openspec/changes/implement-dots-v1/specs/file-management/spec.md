@@ -156,6 +156,10 @@ dots SHALL modify or remove only paths recorded as owned. A path that dots does 
 - **WHEN** `~/.config/yazi/` exists and is not owned
 - **THEN** it is backed up first, and `dots restore <run-id>` brings it back
 
+#### Scenario: Inject into a symlink dots does not own
+- **WHEN** a package injects a block into `~/.zshrc`, and `~/.zshrc` is a symlink (left by GNU stow) to `/old-repo/zsh/.zshrc`, not in the files ledger and not pointing into dots' state
+- **THEN** plan reports a conflict (the target is a symlink not managed by dots), and apply backs the link up to `backup/<run-id>/`, replaces it with a regular file holding the old content plus the block, and never writes through the link
+
 ### Requirement: Atomic writes
 Every file write and symlink swap SHALL be atomic, so a reader never sees a partially written file.
 

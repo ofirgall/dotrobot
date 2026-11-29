@@ -22,7 +22,12 @@ fn sha256(path: &Path) -> String {
     } else {
         sh("shasum", &["-a", "256", p])
     };
-    String::from_utf8(out.stdout).unwrap().split_whitespace().next().unwrap().to_string()
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string()
 }
 
 struct Release {
@@ -49,11 +54,21 @@ fn release() -> Release {
     let asset = format!("dots-{TARGET}.tar.gz");
     let o = sh(
         "tar",
-        &["-czf", rel.join(&asset).to_str().unwrap(), "-C", stage.to_str().unwrap(), "dots"],
+        &[
+            "-czf",
+            rel.join(&asset).to_str().unwrap(),
+            "-C",
+            stage.to_str().unwrap(),
+            "dots",
+        ],
     );
     assert!(o.status.success());
     let sum = sha256(&rel.join(&asset));
-    std::fs::write(rel.join("SHA256SUMS"), format!("{sum}  {asset}\n{sum}  dots-other.tar.gz\n")).unwrap();
+    std::fs::write(
+        rel.join("SHA256SUMS"),
+        format!("{sum}  {asset}\n{sum}  dots-other.tar.gz\n"),
+    )
+    .unwrap();
     Release { tmp }
 }
 
@@ -66,7 +81,10 @@ fn install(r: &Release, extra: &[(&str, &str)]) -> Output {
         .env("PATH", std::env::var("PATH").unwrap())
         .env("HOME", &home)
         .env("DOTS_TARGET", TARGET)
-        .env("DOTS_DOWNLOAD_BASE", format!("file://{}", r.dir().display()))
+        .env(
+            "DOTS_DOWNLOAD_BASE",
+            format!("file://{}", r.dir().display()),
+        )
         .env("DOTS_INSTALL_DIR", r.install_dir());
     for (k, v) in extra {
         c.env(k, v);
@@ -82,11 +100,19 @@ fn installs_with_a_correct_checksum() {
     assert!(o.status.success(), "{err}");
     let bin = r.install_dir().join("dots");
     let run = sh(bin.to_str().unwrap(), &[]);
-    assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "fake-dots 1.2.3");
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).trim(),
+        "fake-dots 1.2.3"
+    );
     // The install dir is not on PATH, so the installer says how to add it.
     assert!(String::from_utf8_lossy(&o.stdout).contains("export PATH="));
     // Nothing was written into the temp HOME.
-    assert_eq!(std::fs::read_dir(r.tmp.path().join("home")).unwrap().count(), 0);
+    assert_eq!(
+        std::fs::read_dir(r.tmp.path().join("home"))
+            .unwrap()
+            .count(),
+        0
+    );
 }
 
 #[test]
@@ -129,7 +155,11 @@ fn a_missing_download_fails_cleanly() {
 #[test]
 fn no_path_hint_when_the_dir_is_on_path() {
     let r = release();
-    let path = format!("{}:{}", r.install_dir().display(), std::env::var("PATH").unwrap());
+    let path = format!(
+        "{}:{}",
+        r.install_dir().display(),
+        std::env::var("PATH").unwrap()
+    );
     let o = install(&r, &[("PATH", &path)]);
     assert!(o.status.success());
     assert!(!String::from_utf8_lossy(&o.stdout).contains("export PATH="));

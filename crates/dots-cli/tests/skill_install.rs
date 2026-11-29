@@ -223,7 +223,10 @@ fn list_shows_the_migration_skill() {
 fn installing_the_migration_skill_writes_its_files_into_a_temp_agent_dir() {
     let b = sandbox();
     std::fs::create_dir_all(b.home.join(".claude")).unwrap();
-    let o = run(&b, &["skill", "install", "dots-migrate", "--agent", "claude"]);
+    let o = run(
+        &b,
+        &["skill", "install", "dots-migrate", "--agent", "claude"],
+    );
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
     let dir = b.home.join(".claude/skills/dots-migrate");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skill/dots-migrate");

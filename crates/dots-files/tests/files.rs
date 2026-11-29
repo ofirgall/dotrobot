@@ -856,3 +856,95 @@ fn unreadable_layer_fails_the_step_not_the_run() {
     assert_eq!(apply(&steps[0], &ctx).status, OutcomeStatus::Failed);
     let _ = Path::new("");
 }
+
+/// Bug 48: `~/.zshrc` is a stow symlink into an old repo. An inject (or any write mode) must
+/// never write through a symlink dots does not own: plan reports a conflict, apply backs the
+/// link up (recording where it pointed) and leaves the old repo's file untouched.
+#[cfg(unix)]
+#[test]
+fn inject_over_a_foreign_symlink_is_a_conflict_and_never_writes_through() {
+    let e = env();
+    let src = e.write("pkg/rc", "source ~/.dots/env.sh\n");
+    let old = e._tmp.path().join("old-repo/zsh/.zshrc");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, "export A=1\n").unwrap();
+    let zshrc = e.home.join(".zshrc");
+    std::os::unix::fs::symlink(&old, &zshrc).unwrap();
+    let f = e.file("zsh", Mode::Inject, ".zshrc", Some(src), &[], "text");
+    let ctx = e.ctx("r1");
+
+    let st = status(std::slice::from_ref(&f), &ctx);
+    assert_eq!(st[0].state, FileState::Conflict);
+    assert!(
+        st[0].hint.as_deref().unwrap().contains("symlink to"),
+        "{:?}",
+        st[0].hint
+    );
+    let steps = plan(std::slice::from_ref(&f), &ctx);
+    assert_eq!(steps[0].from, Some(FileState::Conflict));
+    assert_eq!(steps[0].action, Action::Replace);
+    assert_eq!(steps[0].backup, BackupKind::Move);
+
+    let out = apply(&steps[0], &ctx);
+    assert_eq!(out.status, OutcomeStatus::Applied, "{:?}", out.error);
+    assert_eq!(
+        std::fs::read_to_string(&old).unwrap(),
+        "export A=1\n",
+        "the old repo's file is untouched"
+    );
+    assert!(
+        !std::fs::symlink_metadata(&zshrc)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    let now = std::fs::read_to_string(&zshrc).unwrap();
+    assert!(now.starts_with("export A=1\n") && now.contains("source ~/.dots/env.sh"));
+    // The link itself is in the backup, still pointing where it did.
+    let b = out.backup.expect("backup");
+    assert_eq!(std::fs::read_link(&b).unwrap(), old);
+    // Now a regular file: stable, and restore puts the link back.
+    assert_eq!(status(&[f], &ctx)[0].state, FileState::Ok);
+    let r = restore(&ctx.state, "r1", false).unwrap();
+    assert!(r.restored.contains(&zshrc), "{:?}", r.skipped);
+}
+
+/// A symlink dots owns (a rendered file's link into its generated tree) is not foreign.
+#[cfg(unix)]
+#[test]
+fn inject_through_a_symlink_into_dots_state_is_not_a_conflict() {
+    let e = env();
+    let src = e.write("pkg/rc", "x\n");
+    let ctx = e.ctx("r1");
+    std::fs::create_dir_all(&ctx.state).unwrap();
+    let real = ctx.state.join("gen-profile");
+    std::fs::write(&real, "a\n").unwrap();
+    std::os::unix::fs::symlink(&real, e.home.join(".profile")).unwrap();
+    let f = e.file("p", Mode::Inject, ".profile", Some(src), &[], "text");
+    assert_eq!(plan(&[f], &ctx)[0].action, Action::Create);
+}
+
+/// The other write modes already treat a foreign symlink as a conflict and back it up.
+#[cfg(unix)]
+#[test]
+fn copy_and_render_over_a_foreign_symlink_do_not_write_through() {
+    let e = env();
+    let old = e._tmp.path().join("old-repo");
+    std::fs::create_dir_all(&old).unwrap();
+    for (name, mode) in [("c", Mode::Copy), ("r", Mode::Render)] {
+        let target = old.join(name);
+        std::fs::write(&target, "old\n").unwrap();
+        std::os::unix::fs::symlink(&target, e.home.join(name)).unwrap();
+        let src = e.write(&format!("l/{name}"), "new\n");
+        let f = if mode == Mode::Copy {
+            e.file("p", mode, name, Some(src), &[], "text")
+        } else {
+            e.file("p", mode, name, None, &[&format!("l/{name}")], "text")
+        };
+        let ctx = e.ctx("r1");
+        let steps = plan(std::slice::from_ref(&f), &ctx);
+        assert_eq!(steps[0].from, Some(FileState::Conflict), "{name}");
+        assert_eq!(apply(&steps[0], &ctx).status, OutcomeStatus::Applied);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "old\n", "{name}");
+    }
+}

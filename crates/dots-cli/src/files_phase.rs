@@ -413,6 +413,14 @@ fn detail(s: &dots_files::FileStep, root: &Path) -> String {
     };
     match s.backup {
         BackupKind::None => {}
+        _ if s.mode == Mode::Inject && s.from == Some(dots_files::FileState::Conflict) => {
+            let to = std::fs::read_link(&s.dst)
+                .map(|t| t.display().to_string())
+                .unwrap_or_default();
+            d.push_str(&format!(
+                "; target is a symlink to {to} not managed by dots, backed up first"
+            ));
+        }
         _ => d.push_str("; existing file backed up first"),
     }
     d

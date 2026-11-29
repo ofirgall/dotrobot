@@ -117,3 +117,21 @@ Tests: `dots-engine/tests/engine.rs::sudo_policy::sudo_only_confirmation_lists_o
 
 Known leftover: the confirmation lists a sudo package that depends on an ordinary package not yet installed (it will be
 skipped with "run `dots apply` first"); the end-of-run report says so.
+
+### 48. An inject block is written through a foreign symlink into another repo (migration trial)
+
+`~/.zshrc` was still a GNU stow symlink into `/old-repo/zsh/.zshrc`. A package's `inject` entry for it planned as a plain
+create, and `dots apply` wrote the block through the link, silently modifying a file outside dots' control.
+
+**Fixed:** an inject destination that is a symlink dots does not own is a `conflict` (plan: action `replace`, backup
+`move`; status hint "target is a symlink to <dest> not managed by dots"). "Owned" means a `link`/`render` record for the
+destination in the files ledger, or a link pointing into dots' state dir (active tree, generated files). Apply reads the
+link's content, moves the link to `backup/<run-id>/` (the manifest records it; `dots restore` puts the link back), and
+writes a regular file holding the old content plus the block. The old repo's file is never touched.
+
+Modes checked: `copy` and `render` already planned a symlink destination as `conflict` and replaced it (atomic rename,
+never through it); `link` compares the link target; `dir`, `terminfo` and files under a symlinked parent are covered by
+bug 46. Only `inject` wrote through. (Settings merges are rendered files, so they are the `render` case.)
+
+Tests: `dots-files/tests/files.rs::inject_over_a_foreign_symlink_is_a_conflict_and_never_writes_through`,
+`inject_through_a_symlink_into_dots_state_is_not_a_conflict`, `copy_and_render_over_a_foreign_symlink_do_not_write_through`.

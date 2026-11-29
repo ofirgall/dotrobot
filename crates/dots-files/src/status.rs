@@ -185,6 +185,27 @@ pub fn foreign_parent_link(
     None
 }
 
+/// Where `dst` points when it is a symlink dots does not own, for modes that write INTO the
+/// destination (inject). Writing there would land in the link's target (a `~/.zshrc` left by
+/// GNU stow, pointing into the old repo). Owned: a `link`/`render` record for `dst` in the
+/// ledger, or a link into dots' own state (the active tree, generated files).
+pub fn foreign_symlink(dst: &Path, state: &Path, ledger: &Ledger) -> Option<PathBuf> {
+    if !fs::symlink_metadata(dst).is_ok_and(|m| m.file_type().is_symlink()) {
+        return None;
+    }
+    let target = fs::read_link(dst).ok()?;
+    let abs = if target.is_absolute() {
+        target.clone()
+    } else {
+        dst.parent().unwrap_or(Path::new("")).join(&target)
+    };
+    let owned = ledger
+        .owned
+        .values()
+        .any(|r| r.dst == dst && matches!(r.mode, Mode::Link | Mode::Render));
+    (!owned && !abs.starts_with(state)).then_some(target)
+}
+
 /// Observe the on-disk state of a step's destination.
 pub fn observe(step: &FileStep, rec: Option<&Record>, ctx: &FilesCtx) -> FileState {
     match observe_raw(step, rec, ctx) {
@@ -217,6 +238,9 @@ fn observe_raw(step: &FileStep, rec: Option<&Record>, ctx: &FilesCtx) -> FileSta
             }
         }
         Mode::Inject => {
+            if foreign_symlink(dst, &ctx.state, &Ledger::load(&ctx.state)).is_some() {
+                return FileState::Conflict;
+            }
             let id = step.marker.as_deref().unwrap_or("");
             let c = step.comment.as_deref().unwrap_or("#");
             let Some(block) = fs::read_to_string(dst)
@@ -435,7 +459,16 @@ fn status_in(files: &[ResolvedFile], ctx: &FilesCtx, ledger: &Ledger) -> Vec<Fil
                 };
             }
             let state = observe(&step, rec, ctx);
-            let (hint, resolutions) = resolutions(&step, state);
+            let (mut hint, resolutions) = resolutions(&step, state);
+            if state == FileState::Conflict
+                && step.mode == Mode::Inject
+                && let Some(t) = foreign_symlink(&step.dst, &ctx.state, ledger)
+            {
+                hint = Some(format!(
+                    "target is a symlink to {} not managed by dots; `dots apply` backs the link up and writes a regular file",
+                    t.display()
+                ));
+            }
             FileStatus {
                 package: step.package,
                 dst: step.dst,
