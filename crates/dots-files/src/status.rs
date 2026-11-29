@@ -408,7 +408,7 @@ fn status_in(files: &[ResolvedFile], ctx: &FilesCtx, ledger: &Ledger) -> Vec<Fil
                 };
             }
             let planned: Vec<&Path> = files.iter().map(|f| f.dst.as_path()).collect();
-            if let Some(link) = foreign_parent_link(&step.dst, &ctx.home, &ledger, &planned) {
+            if let Some(link) = foreign_parent_link(&step.dst, &ctx.home, ledger, &planned) {
                 return FileStatus {
                     package: step.package,
                     dst: step.dst,
