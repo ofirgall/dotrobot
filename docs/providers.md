@@ -321,3 +321,45 @@ the checks are the shared `verify::verify_download`. Besides `tar.gz`, `tar` and
 packages with `url`, or `source` + `asset`, use the same download, verification and lock rows
 (`archive:<pkg>`).
 `mas` installs and upgrades by App Store id; it cannot install a given version or uninstall.
+
+## `browser-ext`
+
+```toml
+# packages/vimium/package.toml: one extension per package
+schema = 1
+name = "vimium"
+when = "gui"
+
+[providers.browser-ext]
+chrome   = "dbepggeogbaibhgnhhndojpepiihcmeb"  # Brave and Chromium reuse it unless they have their own key
+edge     = "djnmhfbpocmdjinfoeolkdfnfbhkkgfn"  # optional: Edge Add-ons ids differ
+firefox  = "{d7742d87-e61d-4b78-b8a1-b469842139fa}"  # needs method = "policy"
+browsers = ["chrome", "brave"]                  # default: every supported browser found on the machine
+profiles = ["Default"]                          # default: every profile (directory or display name)
+method   = "external"                           # external (default) | policy
+# [providers.browser-ext.managed]               # policy only: rendered as 3rdparty.extensions.<id>
+```
+
+`external` writes the file each browser reads to install an extension (`External Extensions/<id>.json`
+on macOS, `/usr/share/<browser>/extensions/` on Linux, `HKCU\Software\<vendor>\Extensions\<id>`
+on Windows). `policy` adds the extension to the ONE dots-owned policy document of each browser
+(`/etc/opt/chrome/policies/managed/dots.json`, macOS managed preferences, Firefox
+`policies.json`, the `HKLM` policy key): it is edited in place, other policies in it are left
+alone, and the file goes with its last extension. Firefox has no `external`
+(`method-unsupported`); only `latest` is a version (`version-unsupported`).
+
+- **Root.** The machine-wide writes (every `policy`, and `external` on Linux) are `needs_root`
+  actions: they run under the engine's single sudo prompt, and `apply` without `--with-sudo`
+  skips them like any root step. `DOTS_SYSTEM_ROOT=<dir>` redirects every machine-wide path
+  into a directory (sandboxes, tests); the tests never touch a real system path.
+- **State.** `installed()` reads the ledger `<state>/browser-ext.json` (what dots wrote) and
+  takes the version from each browser's profiles (`Secure Preferences`/`Preferences`, or
+  `extensions.json`); until a profile lists the extension the version is `unknown` (never
+  written to `dots.lock`) and `status` shows `↻ pending-restart` (`restart chrome`); `apply` ends
+  with the same note.
+- **Enable step.** For `external` on Chromium the provider attaches the manual action
+  `<pkg>/enable-<browser>` ("Enable <name> in <browser>"): Chromium installs the extension
+  disabled. Its check reads the profile's enabled state, so `dots todo check` (and the end of
+  `apply`) closes it as `auto`. It only exists where the browser is installed.
+- **Settings** that live in browser storage (Vimium options, Tampermonkey scripts) stay a
+  manual action in the same package, with the export file shipped next to it.
