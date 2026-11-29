@@ -272,11 +272,9 @@ fn a_package_can_choose_its_policy() {
 }
 
 #[test]
-fn rewritten_history_fails_apply_and_verify_naming_both_hashes() {
+fn a_lock_row_that_disagrees_with_the_package_is_unverified_and_the_next_apply_rerecords_it() {
     let b = app_sandbox();
     assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
-    std::fs::remove_file(b.home.join(".claude/hooks/pre.sh")).unwrap();
-    // The lock claims a different tree for the package at the same rev.
     let text = std::fs::read_to_string(lock_path(&b)).unwrap();
     let real = text
         .lines()
@@ -287,20 +285,42 @@ fn rewritten_history_fails_apply_and_verify_naming_both_hashes() {
     let forged = format!("sha256:{}", "0".repeat(64));
     std::fs::write(lock_path(&b), text.replace(&real, &forged)).unwrap();
 
-    let a = run(&b, &["apply", "--yes", "--json"]);
-    assert_eq!(a.code, 1, "{}{}", a.stdout, a.stderr);
-    let d = json(&a);
-    assert_eq!(d["errors"][0]["code"], "integrity-mismatch");
-    let msg = d["errors"][0]["message"].as_str().unwrap();
-    assert!(msg.contains("pkg:agent") && msg.contains(&forged) && msg.contains(&real));
-    assert!(
-        !b.home.join(".claude/hooks/pre.sh").exists(),
-        "nothing applied"
-    );
-
+    // Source rows never block an apply or fail verify; they are reported as out of date.
     let v = run(&b, &["verify", "--json"]);
-    assert_eq!(v.code, 2);
-    assert_eq!(json(&v)["errors"][0]["code"], "integrity-mismatch");
+    assert_eq!(v.code, 0, "{}{}", v.stdout, v.stderr);
+    let d = json(&v);
+    assert_eq!(d["data"]["unverified"], 1, "{d}");
+    assert!(
+        d["data"]["checks"]
+            .to_string()
+            .contains("changed since locked at")
+    );
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert_eq!(std::fs::read_to_string(lock_path(&b)).unwrap(), text);
+}
+
+#[test]
+fn applies_across_a_commit_that_does_not_touch_a_package_leave_the_lock_unchanged() {
+    let b = app_sandbox();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    let first = std::fs::read_to_string(lock_path(&b)).unwrap();
+    write(&b.root.join("README.md"), "notes\n");
+    commit_all(&b);
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert_eq!(std::fs::read_to_string(lock_path(&b)).unwrap(), first);
+    // Touching one package re-records only that package's row, at the new commit.
+    write(&b.root.join("packages/app/conf.toml"), "size = 13\n");
+    commit_all(&b);
+    let head = git(&b, &["rev-parse", "HEAD"]);
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    let second = std::fs::read_to_string(lock_path(&b)).unwrap();
+    assert_ne!(second, first);
+    let section = |t: &str, item: &str| {
+        let i = t.find(&format!("item = \"{item}\"")).unwrap();
+        t[i..].lines().take(3).collect::<Vec<_>>().join("\n")
+    };
+    assert_eq!(section(&second, "pkg:agent"), section(&first, "pkg:agent"));
+    assert!(section(&second, "pkg:app").contains(head.trim()));
 }
 
 #[test]

@@ -1,12 +1,13 @@
 //! Source content hashes (specs/integrity, "Source content hashes").
 //!
 //! For each of the repo's own packages `dots.lock` keeps a `[[content]]` row with
-//! `item = "pkg:<name>"`, `rev` = the repo commit and `tree` = the hash of the package's
-//! tracked files at that commit. A row is only written while the package is committed and
-//! unmodified, so the hash really is "the content at `rev`". `apply` and `verify` recompute it
-//! when the repo is still at `rev` and the package is still clean: a different hash then means
-//! the lock or the checkout was changed behind git's back (`integrity-mismatch`). When the repo
-//! has moved on the row is simply out of date, which is not an error.
+//! `item = "pkg:<name>"`, `tree` = the hash of the package's tracked files as git stores them
+//! (mode and blob id per path, so it is the same on every platform and line-ending setting) and
+//! `rev` = the commit where that tree was first seen. `apply` writes a row only when the tree
+//! differs from the locked one, so a commit that does not touch a package leaves the lock alone.
+//! `verify` compares the committed tree with the row while the package is clean; a difference
+//! means the package changed since it was locked, which the next full `apply` records. A hard
+//! `integrity-mismatch` on a source is reserved for upstreams (v1.1).
 
 use std::path::Path;
 use std::process::Command;
@@ -47,26 +48,20 @@ fn clean(dir: &Path) -> bool {
     .is_some_and(|o| o.is_empty())
 }
 
-/// `sha256:` of the tracked files under `dir`: every `<mode> <path>\0<file hash>` line, sorted.
-/// `None` outside git or when nothing is tracked there.
+/// `sha256:` of the tracked files under `dir` as git stores them: the sorted
+/// `<mode> <blob id> <path>` lines of `git ls-files -s`. No file is read, so the hash does not
+/// depend on line-ending conversion or exec bits of the checkout. Meaningful for a clean
+/// package, where the blob ids are the content. `None` outside git or with nothing tracked.
 pub fn tree_hash(dir: &Path) -> Option<String> {
-    let listing = git(dir, &["ls-files", "-z", "--", "."])?;
+    let listing = git(dir, &["ls-files", "-s", "-z", "--", "."])?;
     let mut lines: Vec<String> = Vec::new();
-    for rel in listing.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-        let rel = String::from_utf8_lossy(rel).into_owned();
-        let path = dir.join(&rel);
-        let meta = std::fs::symlink_metadata(&path).ok()?;
-        let (kind, bytes) = if meta.file_type().is_symlink() {
-            let t = std::fs::read_link(&path).ok()?;
-            ("l", t.to_string_lossy().into_owned().into_bytes())
-        } else {
-            #[cfg(unix)]
-            let exec = std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o111 != 0;
-            #[cfg(not(unix))]
-            let exec = false;
-            (if exec { "x" } else { "f" }, std::fs::read(&path).ok()?)
-        };
-        lines.push(format!("{kind} {rel}\0{}\n", sha256_hex(&bytes)));
+    for entry in listing.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+        let entry = String::from_utf8_lossy(entry);
+        // `<mode> <oid> <stage>\t<path>`
+        let (meta, path) = entry.split_once('\t')?;
+        let mut f = meta.split(' ');
+        let (mode, oid) = (f.next()?, f.next()?);
+        lines.push(format!("{mode} {oid} {path}\n"));
     }
     if lines.is_empty() {
         return None;
@@ -75,8 +70,9 @@ pub fn tree_hash(dir: &Path) -> Option<String> {
     Some(format!("sha256:{}", sha256_hex(lines.concat().as_bytes())))
 }
 
-/// The rows to record: every package whose source is committed and unmodified.
-pub fn source_rows(root: &Path, repo: &Repo) -> Vec<ContentRow> {
+/// The rows to record: every committed, unmodified package whose tree differs from its locked
+/// row (or has none), at the current commit. Unchanged packages keep their row as it is.
+pub fn source_rows(root: &Path, repo: &Repo, lock: &Lock) -> Vec<ContentRow> {
     let Some(rev) = head(root) else {
         return Vec::new();
     };
@@ -84,9 +80,14 @@ pub fn source_rows(root: &Path, repo: &Repo) -> Vec<ContentRow> {
         .iter()
         .filter(|(_, p)| clean(&p.dir))
         .filter_map(|(name, p)| {
-            let mut row = ContentRow::new(&item(name));
+            let tree = tree_hash(&p.dir)?;
+            let item = item(name);
+            if lock.content_for(&item).and_then(|r| r.tree.as_ref()) == Some(&tree) {
+                return None;
+            }
+            let mut row = ContentRow::new(&item);
             row.rev = Some(rev.clone());
-            row.tree = Some(tree_hash(&p.dir)?);
+            row.tree = Some(tree);
             Some(row)
         })
         .collect()
@@ -95,11 +96,7 @@ pub fn source_rows(root: &Path, repo: &Repo) -> Vec<ContentRow> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceStatus {
     Ok,
-    Mismatch {
-        expected: String,
-        actual: String,
-    },
-    /// Not comparable: the repo moved on, or the package has uncommitted changes.
+    /// Not comparable or out of date: uncommitted changes, or changed since it was locked.
     Unverified(String),
 }
 
@@ -110,14 +107,13 @@ pub struct SourceCheck {
     pub status: SourceStatus,
 }
 
-/// Recompute the tree hash of every locked package (only `only`, when given).
+/// Compare the committed tree of every locked package with its row (only `only`, when given).
 pub fn check_sources(
-    root: &Path,
+    _root: &Path,
     repo: &Repo,
     lock: &Lock,
     only: Option<&str>,
 ) -> Vec<SourceCheck> {
-    let head = head(root);
     let mut out = Vec::new();
     for (name, p) in &repo.packages {
         if only.is_some_and(|o| o != name) {
@@ -130,21 +126,14 @@ pub fn check_sources(
         let (Some(rev), Some(expected)) = (&row.rev, &row.tree) else {
             continue;
         };
-        let status = if head.as_deref() != Some(rev.as_str()) {
-            SourceStatus::Unverified(format!(
-                "locked at {}, the repo is at {}",
-                short(rev),
-                head.as_deref().map_or("an unknown commit", short)
-            ))
-        } else if !clean(&p.dir) {
+        let status = if !clean(&p.dir) {
             SourceStatus::Unverified("uncommitted changes in the package".into())
         } else {
             match tree_hash(&p.dir) {
                 Some(actual) if actual == *expected => SourceStatus::Ok,
-                Some(actual) => SourceStatus::Mismatch {
-                    expected: expected.clone(),
-                    actual,
-                },
+                Some(_) => {
+                    SourceStatus::Unverified(format!("changed since locked at {}", short(rev)))
+                }
                 None => SourceStatus::Unverified("the package has no tracked files".into()),
             }
         };
@@ -175,18 +164,60 @@ pub fn mismatch_diag(item: &str, expected: &str, actual: &str, source: &str) -> 
     })
 }
 
-/// What `apply` refuses on: the mismatching sources.
-pub fn source_errors(root: &Path, repo: &Repo, lock: &Lock) -> Vec<Diagnostic> {
-    check_sources(root, repo, lock, None)
-        .into_iter()
-        .filter_map(|c| match c.status {
-            SourceStatus::Mismatch { expected, actual } => Some(mismatch_diag(
-                &c.item,
-                &expected,
-                &actual,
-                "dots.lock [[content]] (tree hash at the locked rev)",
-            )),
-            _ => None,
-        })
-        .collect()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git_in(dir: &Path, args: &[&str]) {
+        let o = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+    }
+
+    #[test]
+    fn the_tree_hash_ignores_line_ending_conversion_of_the_checkout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = tmp.path().join("a");
+        std::fs::create_dir_all(a.join("pkg")).unwrap();
+        git_in(&a, &["init", "-q", "-b", "main"]);
+        git_in(&a, &["config", "core.autocrlf", "false"]);
+        std::fs::write(a.join("pkg/conf.txt"), "one\ntwo\n").unwrap();
+        std::fs::write(a.join("pkg/run.sh"), "echo\n").unwrap();
+        git_in(&a, &["add", "-A"]);
+        git_in(&a, &["commit", "-q", "-m", "c"]);
+
+        // The same commit checked out the way Git for Windows does by default.
+        let b = tmp.path().join("b");
+        git_in(
+            tmp.path(),
+            &[
+                "clone",
+                "-q",
+                "-c",
+                "core.autocrlf=true",
+                a.to_str().unwrap(),
+                b.to_str().unwrap(),
+            ],
+        );
+        let crlf = std::fs::read(b.join("pkg/conf.txt")).unwrap();
+        assert!(crlf.windows(2).any(|w| w == b"\r\n"), "the clone is CRLF");
+        assert!(clean(&b.join("pkg")), "a CRLF checkout is clean");
+
+        let (ha, hb) = (tree_hash(&a.join("pkg")), tree_hash(&b.join("pkg")));
+        assert!(ha.is_some());
+        assert_eq!(ha, hb);
+
+        // A real content change does change it.
+        std::fs::write(a.join("pkg/conf.txt"), "one\nthree\n").unwrap();
+        git_in(&a, &["commit", "-qam", "edit"]);
+        assert_ne!(tree_hash(&a.join("pkg")), ha);
+    }
 }

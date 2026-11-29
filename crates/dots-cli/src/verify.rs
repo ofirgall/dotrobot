@@ -85,9 +85,6 @@ pub fn run(ctx: &Context, item: Option<&str>) -> Report {
             let row = lock.content_for(&c.item);
             let (status, expected, actual, detail) = match c.status {
                 SourceStatus::Ok => ("ok", row.and_then(|r| r.tree.clone()), None, None),
-                SourceStatus::Mismatch { expected, actual } => {
-                    ("mismatch", Some(expected), Some(actual), None)
-                }
                 SourceStatus::Unverified(why) => (
                     "unverified",
                     row.and_then(|r| r.tree.clone()),

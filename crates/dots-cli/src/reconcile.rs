@@ -447,16 +447,6 @@ pub(crate) fn apply_inner(
         Ok(p) => p,
         Err((e, w)) => return none(failure(command, ExitCode::Error, e, w)),
     };
-    // A package whose committed content no longer hashes as the lock recorded is not applied.
-    let tampered = crate::integrity::source_errors(&p.rc.m.root, &p.rc.repo, &p.lock);
-    if !tampered.is_empty() {
-        return none(failure(
-            command,
-            ExitCode::Error,
-            tampered,
-            p.rc.m.warnings.clone(),
-        ));
-    }
     dots_ui::phase::note("Working out what to change");
     let (errors, mut warnings) = split(&p.rc, &p.resolution);
     if !errors.is_empty() {
@@ -568,7 +558,11 @@ pub(crate) fn apply_inner(
     let mut hashes = crate::lock_cmd::first_use_hashes(&p.scripts, &p.rc.repo, &p.lock, &report);
     // A `--files-only` run leaves the lock alone: it did not apply the packages.
     if !a.dry_run && !a.common.files_only && report.status == Status::Done {
-        hashes.extend(crate::integrity::source_rows(&p.rc.m.root, &p.rc.repo));
+        hashes.extend(crate::integrity::source_rows(
+            &p.rc.m.root,
+            &p.rc.repo,
+            &p.lock,
+        ));
     }
     let written = match crate::lock_cmd::write_updates(
         &p.rc.m.root,
