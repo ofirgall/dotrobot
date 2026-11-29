@@ -14,6 +14,7 @@ pub mod brew;
 pub mod cargo;
 pub mod custom;
 pub mod fetch;
+pub mod font;
 pub mod git;
 pub(crate) mod pathsrc;
 mod runner;
@@ -127,6 +128,8 @@ pub struct Ctx {
     pub cache_dir: PathBuf,
     /// `logs/<run-id>/`: `exec` writes `<pkg>.<action>.log` here.
     pub log_dir: PathBuf,
+    /// dots' state directory (ownership ledgers such as the font one). Empty: `<home>/.local/state/dots`.
+    pub state_dir: PathBuf,
     /// Downloads (apt keys, script `fetch` files) go through this (default: `curl`).
     pub fetcher: Arc<dyn Fetcher>,
     /// How long a read-only question (script `check`, `version`, `latest`) may take. Shorter
@@ -144,6 +147,7 @@ impl Default for Ctx {
             home: PathBuf::new(),
             cache_dir: PathBuf::new(),
             log_dir: PathBuf::new(),
+            state_dir: PathBuf::new(),
             fetcher: Arc::new(CurlFetcher),
             query_timeout: DEFAULT_QUERY_TIMEOUT,
         }

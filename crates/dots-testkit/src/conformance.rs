@@ -48,6 +48,9 @@ pub struct ConformanceFixture {
     /// The provider instance manages one package only (per-package providers such as
     /// `script`): the suite uses `missing_pkg` alone, which must be absent until installed.
     pub single_package: bool,
+    /// The provider does its work in-process (copies files): `exec` need not run a command
+    /// equal to `Action.argv`.
+    pub in_process: bool,
     /// Records every command the provider runs.
     pub recorder: Arc<RecordingRunner>,
     sandbox: TempDir,
@@ -70,6 +73,7 @@ impl ConformanceFixture {
             exact_version: None,
             facts,
             single_package: false,
+            in_process: false,
             recorder: Arc::new(RecordingRunner::new()),
             sandbox,
         }
@@ -78,6 +82,12 @@ impl ConformanceFixture {
     /// For per-package providers: only `missing_pkg` is used (see [`Self::single_package`]).
     pub fn single_package(mut self) -> Self {
         self.single_package = true;
+        self
+    }
+
+    /// For providers that place files themselves instead of running `Action.argv`.
+    pub fn in_process(mut self) -> Self {
+        self.in_process = true;
         self
     }
 
@@ -497,7 +507,7 @@ fn exec_checks(
         fail(f, "exec", "exec reported failure for a valid install");
     }
     let cmds = fx.recorder.commands();
-    if !cmds.iter().any(|c| c.argv() == action.argv) {
+    if !fx.in_process && !cmds.iter().any(|c| c.argv() == action.argv) {
         fail(
             f,
             "exec-argv",
