@@ -86,6 +86,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "use",
     "roots",
     "diff",
+    "completions",
 ];
 
 /// Valid invocations of the commands that are still stubs.

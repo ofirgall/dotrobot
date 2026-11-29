@@ -5,6 +5,7 @@ mod agent_skill;
 mod app;
 mod bins;
 mod cli;
+mod completions;
 mod config_cmd;
 mod context;
 mod doctor;

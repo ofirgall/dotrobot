@@ -31,6 +31,10 @@ pub fn run(args: Vec<OsString>) -> i32 {
         Err(err) => return handle_parse_error(err, &args, json_requested),
     };
 
+    // Hidden: candidates for the completion scripts. Quiet, fast, never fails.
+    if let Some(cli::Cmd::Complete { words }) = &cli.command {
+        return crate::completions::run_hidden(words);
+    }
     let opts = cli.global.to_options();
     let dirs = Dirs::resolve(opts.home.as_deref(), &env);
     let ctx = Context { opts, dirs };

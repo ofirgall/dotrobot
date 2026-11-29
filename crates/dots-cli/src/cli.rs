@@ -396,6 +396,12 @@ pub enum Cmd {
         #[arg(value_enum)]
         shell: Shell,
     },
+    /// Candidates for the shell completion scripts
+    #[command(name = "__complete", hide = true)]
+    Complete {
+        #[arg(num_args = 0.., trailing_var_arg = true, allow_hyphen_values = true)]
+        words: Vec<String>,
+    },
 }
 
 impl Cmd {
@@ -441,6 +447,7 @@ impl Cmd {
             Cmd::Lock { .. } => "lock",
             Cmd::Import { .. } => "import",
             Cmd::Completions { .. } => "completions",
+            Cmd::Complete { .. } => "__complete",
         }
     }
 }

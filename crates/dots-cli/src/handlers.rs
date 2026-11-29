@@ -185,6 +185,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
         }
         Some(Cmd::Roots) => crate::worktrees::roots_cmd(ctx),
         Some(Cmd::Diff { range }) => crate::worktrees::diff_cmd(ctx, range),
+        Some(Cmd::Completions { shell }) => crate::completions::run(ctx, *shell),
         _ => not_implemented(name, ctx),
     }
 }
