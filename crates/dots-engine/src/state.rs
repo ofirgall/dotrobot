@@ -18,6 +18,21 @@ pub struct OwnedPackage {
     pub version: Option<String>,
     pub run: String,
     pub ts: String,
+    /// The name of the root (`main`, `try-zellij`) the run that installed it was applied from.
+    /// Absent in older state files: `main`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+}
+
+/// One checkout dots knows (`dots roots`): the main root or a worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RootRec {
+    pub path: String,
+    /// What `dots use <name>` accepts: `main`, or the branch with `/` as `-` (`try-zellij`).
+    pub name: String,
+    pub branch: Option<String>,
+    /// RFC 3339, set whenever the root becomes active.
+    pub last_used: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +77,12 @@ pub struct State {
     /// Provider shims dots created, keyed by path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub shims: BTreeMap<String, crate::shims::OwnedShim>,
+    /// Known roots, keyed by root id (see `dots roots`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roots: BTreeMap<String, RootRec>,
+    /// The root id that was active before the current one (`dots use -`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_root: Option<String>,
 }
 
 impl Default for State {
@@ -75,6 +96,8 @@ impl Default for State {
             hooks_pending: Default::default(),
             manual: BTreeMap::new(),
             shims: BTreeMap::new(),
+            roots: BTreeMap::new(),
+            previous_root: None,
         }
     }
 }

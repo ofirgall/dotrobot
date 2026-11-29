@@ -43,5 +43,5 @@ pub use plan::{
 pub use render::{plan_json, plan_text};
 pub use shims::{OwnedShim, ShimDecl, ShimState, ShimStep, ShimStepResult};
 pub use shims::{declared_for as shim_declared_for, state_of as shim_state};
-pub use state::{OwnedFile, OwnedPackage, STATE_SCHEMA, State, Todo};
+pub use state::{OwnedFile, OwnedPackage, RootRec, STATE_SCHEMA, State, Todo};
 pub use version::{Change, Wanted, compare, diff, is_outdated, normalize, parse_wanted};

@@ -146,7 +146,7 @@ fn locate_prefer(p: &Prepared, pkg: &str, dir: &Path) -> (PathBuf, Option<String
 
 /// The commands of one provider step, for the report and the journal.
 #[derive(Default)]
-struct Ran {
+pub(crate) struct Ran {
     steps: Vec<Value>,
 }
 
@@ -171,7 +171,7 @@ fn run_op(
 /// As [`run_op`]; with `check_dependents`, a removal first simulates and refuses when it would
 /// take other packages along.
 #[allow(clippy::too_many_arguments)]
-fn run_op_checked(
+pub(crate) fn run_op_checked(
     provider: &dyn Provider,
     ctx: &dots_providers::Ctx,
     id: &str,
@@ -240,7 +240,7 @@ fn run_op_checked(
 
 /// The specs of `id` that stay wanted by every other active package (apt repositories are
 /// reference counted through this), plus `extra`.
-fn wanted_for(
+pub(crate) fn wanted_for(
     p: &Prepared,
     id: &str,
     skip: &str,
@@ -737,6 +737,7 @@ fn migrate(ctx: &Context, p: &Prepared, a: &MigrateArgs<'_>, run_id: &str) -> Re
             version: Some(inst.version.clone()),
             run: run_id.to_string(),
             ts: rfc3339(std::time::SystemTime::now()),
+            root: None,
         },
     );
     if let Err(e) = state.save(&state_path) {

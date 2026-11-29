@@ -1928,6 +1928,7 @@ fn own(sb: &Sandbox, name: &str, provider: &str, version: &str) {
             version: Some(version.into()),
             run: "r-0".into(),
             ts: "t".into(),
+            root: None,
         },
     );
     st.save(&sb.dirs.state_json()).unwrap();

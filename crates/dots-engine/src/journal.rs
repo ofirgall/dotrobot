@@ -45,6 +45,11 @@ impl Journal {
         }
     }
 
+    /// The root name every line of this run carries.
+    pub fn root(&self) -> &str {
+        &self.meta.root
+    }
+
     pub fn line(&self, e: &Entry) -> Value {
         json!({
             "ts": rfc3339(SystemTime::now()),

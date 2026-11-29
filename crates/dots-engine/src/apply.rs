@@ -904,6 +904,7 @@ impl Run<'_> {
                             version: version.clone(),
                             run: self.run_id.clone(),
                             ts: rfc3339(SystemTime::now()),
+                            root: Some(self.journal.root().to_string()),
                         },
                     );
                     self.save();

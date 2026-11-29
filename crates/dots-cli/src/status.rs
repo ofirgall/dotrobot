@@ -545,7 +545,10 @@ fn package_items(l: &Loaded, dirs: &Dirs, all: bool) -> Vec<Item> {
         let mut it = Item::new(Area::Packages, name, name, State::Orphan);
         it.provider = Some(o.provider.clone());
         it.have = Some(inst.version.clone());
-        it.detail = "installed by dots, not declared anymore".into();
+        it.detail = match o.root.as_deref() {
+            Some(r) if r != "main" => format!("installed by worktree {r}"),
+            _ => "installed by dots, not declared anymore".into(),
+        };
         it.hints = vec![format!("dots remove {name}")];
         items.push(it);
     }
@@ -1610,6 +1613,7 @@ mod tests {
                 version: Some("3.0.0".into()),
                 run: "r-1".into(),
                 ts: "t".into(),
+                root: None,
             },
         );
         owned.todos.push(dots_engine::Todo {

@@ -776,6 +776,7 @@ mod tests {
                 version: Some("0.19.0".into()),
                 run: "r-1".into(),
                 ts: "t".into(),
+                root: None,
             },
         );
         st.save(&fx.dirs.state_json()).unwrap();
