@@ -128,6 +128,35 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
                 s = s.opt("vsix", v);
             }
         }
+        Some(ProviderConfig::BrowserExt(c)) => {
+            let sep = dots_providers::font::LIST_SEP.to_string();
+            for (k, v) in [
+                ("chrome", &c.chrome),
+                ("edge", &c.edge),
+                ("firefox", &c.firefox),
+                ("brave", &c.brave),
+                ("chromium", &c.chromium),
+                ("method", &c.method),
+            ] {
+                if let Some(v) = v {
+                    s = s.opt(k, v);
+                }
+            }
+            if !c.browsers.is_empty() {
+                s = s.opt("browsers", &c.browsers.join(&sep));
+            }
+            if !c.profiles.is_empty() {
+                s = s.opt("profiles", &c.profiles.join(&sep));
+            }
+            if !c.managed.is_empty() {
+                let table: serde_json::Map<String, serde_json::Value> = c
+                    .managed
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                s = s.opt("managed", &serde_json::Value::Object(table).to_string());
+            }
+        }
         Some(ProviderConfig::Font(c)) => {
             let sep = dots_providers::font::LIST_SEP.to_string();
             for (k, v) in [

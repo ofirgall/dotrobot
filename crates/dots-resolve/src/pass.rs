@@ -1104,6 +1104,52 @@ impl<'a> Pass<'a> {
             }
         }
 
+        // Browser extensions: only `latest` is a version, and Firefox has no `external` method.
+        for name in active {
+            let pkg = &repo.packages[name];
+            let Some(cfg @ dots_model::ProviderConfig::BrowserExt(_)) =
+                pkg.providers.get("browser-ext")
+            else {
+                continue;
+            };
+            let Some(choice) = packages[name].chosen_provider().filter(|c| c.id == "browser-ext")
+            else {
+                continue;
+            };
+            let at = |key: &str| {
+                prov_at(
+                    &format!("package:{name}"),
+                    &pkg_file(name),
+                    pkg.spans
+                        .get(key)
+                        .or_else(|| pkg.spans.get("providers.browser-ext"))
+                        .copied(),
+                )
+            };
+            if let Some(v) = pkg.version.as_deref().filter(|v| *v != "latest") {
+                let d = Diagnostic::from_code(
+                    "version-unsupported",
+                    &[("provider", "browser-ext"), ("version", v), ("package", name)],
+                )
+                .with_provenance(at("version"));
+                self.error(d);
+            }
+            let spec = crate::spec::spec_for(&choice.native_name, Some(cfg));
+            if let Err(dots_providers::ProviderError::Coded {
+                code: "method-unsupported",
+                ..
+            }) = dots_providers::browser_ext::BrowserExtProvider::new().validate(&spec)
+            {
+                let mut d = Diagnostic::from_code(
+                    "method-unsupported",
+                    &[("method", "external"), ("provider", "browser-ext")],
+                )
+                .with_provenance(at("providers.browser-ext.method"));
+                d.hint = "Firefox no longer sideloads from external locations; set `method = \"policy\"` (or drop firefox from `browsers`).".into();
+                self.error(d);
+            }
+        }
+
         // Binary collisions.
         let mut claims: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for name in active {

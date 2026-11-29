@@ -201,8 +201,9 @@ impl BrowserExtProvider {
                     .any(|b| is_chromium(b) && self.id_for(spec, b).is_some()))
     }
 
-    /// Static checks of a spec, with no look at the machine.
-    fn validate(&self, spec: &Spec) -> Result<()> {
+    /// Static checks of a spec, with no look at the machine: the method, the browsers, and
+    /// Firefox with `external` (`method-unsupported`).
+    pub fn validate(&self, spec: &Spec) -> Result<()> {
         let method = self.method(spec);
         if !matches!(method, "external" | "policy") {
             return Err(ProviderError::Other(format!(

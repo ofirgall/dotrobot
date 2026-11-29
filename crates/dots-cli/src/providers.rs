@@ -210,6 +210,11 @@ pub fn shared_registry(ctx: &Ctx) -> Registry {
     if enabled(ctx, "font") {
         r.register(Box::new(dots_providers::font::FontProvider::for_ctx(ctx)));
     }
+    if enabled(ctx, "browser-ext") {
+        r.register(Box::new(
+            dots_providers::browser_ext::BrowserExtProvider::for_ctx(ctx),
+        ));
+    }
     if enabled(ctx, "npm") {
         r.register(Box::new(NpmProvider::for_ctx(ctx)));
     }
