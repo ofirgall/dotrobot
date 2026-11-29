@@ -81,6 +81,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "adopt",
     "todo",
     "verify",
+    "skill",
 ];
 
 /// Valid invocations of the commands that are still stubs.

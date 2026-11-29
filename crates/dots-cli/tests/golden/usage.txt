@@ -68,7 +68,7 @@ Usage: dots show <address> [--effective]
 
 Usage: dots override list | edit <address> [--machine] | diff <address>
 
-Usage: dots skill install [--agent <id>...]
+Usage: dots skill install [<name>...] [--agent <id>...] | list
 
 Usage: dots lint
 

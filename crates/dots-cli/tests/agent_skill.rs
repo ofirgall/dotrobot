@@ -130,8 +130,10 @@ fn default_agents_are_the_ones_found_on_the_machine() {
     }
     // pi is not on this machine: nothing is created for it.
     assert!(!b.home.join(".pi").exists());
-    // converged
+    // converged, and a skill package is not a lint problem
     assert_eq!(run(&b, &["plan", "--check"]).code, 0);
+    let l = run(&b, &["lint"]);
+    assert_eq!(l.code, 0, "{}{}", l.stdout, l.stderr);
 }
 
 #[test]

@@ -29,6 +29,7 @@ mod restore;
 mod services_phase;
 mod settings_phase;
 mod show;
+mod skill_cmd;
 mod status;
 mod stream;
 mod sudo_guard;

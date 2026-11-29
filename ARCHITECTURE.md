@@ -514,7 +514,7 @@ agents = ["claude", "codex"]           # default: every supported agent found on
 disable-model-invocation = false
 ```
 
-- **Install.** Each agent has a known skills dir (`claude` → `~/.claude/skills/<name>/`, `codex` → `~/.codex/skills/<name>/`, extendable in `dots.toml` under `[provider.agent-skill.agents]`). `SKILL.md` is a `render` file (format `markdown`, §6.1) so its frontmatter can be changed. Every other file is a `link`. `installed()` reads each skills dir, `latest()` is the source's rev, and versions follow the source (git rev, or the upstream pin).
+- **Install.** Each agent has a known skills dir (`claude` → `~/.claude/skills/<name>/`, `codex` → `~/.codex/skills/<name>/`, `pi` → `~/.pi/agent/skills/<name>/`, extendable in `dots.toml` under `[provider.agent-skill.agents]`: `myagent = "~/.myagent/skills"`). Without `agents`, the skill goes to every agent found on the machine (its skills dir's parent exists). A skill is *placed*, not installed by a package manager, so a package that only declares `[providers.agent-skill]` has nothing for the package phase: the files phase owns it. The table expands into ordinary file entries per agent: `SKILL.md` is a `render` file (format `markdown`, §6.1) so its frontmatter can be changed, every other file is a `link`. Ownership, backups, restore, removal with the package and drift states come from the files engine.
 - **Override any option** without editing the skill. The frontmatter table is an ordinary overridable section:
   ```toml
   # overrides/packages/ponytail/override.toml
@@ -1483,7 +1483,7 @@ dots config list|get|set|unset|explain     # §17 (`set --repo --commit` commits
 dots questions                             # §17/§19
 dots show <pkg> [--effective]
 dots override list|edit|diff <address>        # §18
-dots skill install                         # §19
+dots skill install [<name>...] [--agent <id>...] | list   # §19
 dots lint                             # schema, unknown tags/facts, fragment collisions, // escapes, missing check cmds
 dots import dotbot <file.yaml>...     # migration, §16
 dots completions <shell>
@@ -1841,7 +1841,7 @@ When an override grows bigger than the thing it overrides, run `dots eject <addr
 
 ## 19. Agent skill
 
-`dots` ships an agent skill (`skill/dots/SKILL.md`, installable with `dots skill install` into `~/.claude/skills/dots/` and other agent locations). It teaches an agent what the tool does, what the user controls, how to run onboarding with recommended defaults, and how to debug. The draft is in `skill/dots/SKILL.md` in this repo.
+`dots` ships an agent skill (`skill/dots/SKILL.md`, embedded in the binary and installed with `dots skill install [<name>...] [--agent <id>...]` into `~/.claude/skills/dots/` and the other agents' skills dirs; `dots skill list` shows what is bundled and where it is installed). It needs no dotfiles repo, and a skill that a package in the user's repo already places is left to that package. More bundled skills (the migration skill) are entries in one table. It teaches an agent what the tool does, what the user controls, how to run onboarding with recommended defaults, and how to debug. The draft is in `skill/dots/SKILL.md` in this repo.
 
 The architecture requirements that follow from the skill:
 

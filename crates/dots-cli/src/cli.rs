@@ -364,7 +364,7 @@ pub enum Cmd {
         action: OverrideAction,
     },
     /// Install the dots skill for coding agents
-    #[command(override_usage = "dots skill install [--agent <id>...]")]
+    #[command(override_usage = "dots skill install [<name>...] [--agent <id>...] | list")]
     Skill {
         #[command(subcommand)]
         action: SkillAction,
@@ -568,11 +568,17 @@ pub enum OverrideAction {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillAction {
-    /// Install the skill
+    /// Install bundled skills (all of them without a name) for coding agents
     Install {
+        /// Bundled skills to install (default: all; see `dots skill list`)
+        #[arg(value_name = "name")]
+        names: Vec<String>,
+        /// Agents to install for (default: every agent found on this machine)
         #[arg(long, num_args = 1.., value_name = "id")]
         agent: Vec<String>,
     },
+    /// List bundled skills and where they are installed
+    List,
 }
 
 #[derive(Subcommand, Debug)]
