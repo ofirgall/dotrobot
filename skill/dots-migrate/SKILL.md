@@ -76,7 +76,7 @@ Before changing or deleting anything. Record every location in `MIGRATION.md` se
    for p in <every inventory destination, one per word, absolute>; do
      [ -L "$p" ] && printf '%s -> %s\n' "$p" "$(readlink "$p")" >> "$OLD-backup/home-links-before.txt"
    done
-   find "$HOME" "$HOME/.config" -maxdepth 2 -type l -exec sh -c 'printf "%s -> %s\n" "$1" "$(readlink "$1")"' _ {} \; | sort -u >> "$OLD-backup/home-links-before.txt"   # optional; then sort -u the file
+   find "$HOME" "$HOME/.config" -maxdepth 2 -type l -exec sh -c 'printf "%s -> %s\n" "$1" "$(readlink "$1")"' _ {} \; | sort -u >> "$OLD-backup/home-links-before.txt"   # optional
    ```
    Also record links whose **parents** are links (stow folds directories): `[ -L "$(dirname "$p")" ]`. To tell which links belong to the old repo, derive the pattern from `readlink` of a few known destinations (e.g. `readlink ~/.zshrc`), **not** from `basename "$OLD"`: the live links may point at a different checkout path than the one being migrated (an older clone, `~/dotfiles`). Keep each distinct prefix you see and filter with it (`grep -F`); log them in section 5.
 4. **Real files that will be replaced** (a plain `~/.zshrc`, `~/.gitconfig`, `~/.config/<app>/...` that a new `[[files]]` entry will take over): copy each to `"$OLD-backup/home/<path under $HOME>"` (`cp -p`). Not the secret patterns in `references/pitfalls.md`: list those in `MIGRATION.md`.
