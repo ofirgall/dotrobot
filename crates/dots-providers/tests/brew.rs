@@ -112,13 +112,116 @@ fn scripted(tmp: &Path) -> (BrewProvider, Arc<RecordingRunner>, Ctx, String) {
     (BrewProvider::with_candidates(vec![bin]), rec, ctx, b)
 }
 
+/// The installed fixture with its `/Applications/` pointed at `<tmp>/Applications`, holding
+/// the named apps (the real folder is not read).
+fn with_apps(tmp: &Path, apps: &[&str]) -> String {
+    let dir = tmp.join("Applications");
+    std::fs::create_dir_all(&dir).unwrap();
+    for a in apps {
+        std::fs::create_dir_all(dir.join(format!("{a}.app"))).unwrap();
+    }
+    INSTALLED.replace("/Applications/", &format!("{}/", dir.display()))
+}
+
+/// Bug 40: a cask whose app never landed (a killed pkg installer) is not installed, though
+/// brew's Caskroom metadata says it is.
+#[test]
+fn a_cask_whose_app_is_missing_is_not_installed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (p, rec, ctx, b) = scripted(tmp.path());
+    rec.on(
+        &[&b, "info", "--json=v2", "--installed"],
+        Output::ok(&with_apps(tmp.path(), &["AeroSpace"])),
+    );
+    let m = p.installed(&ctx).unwrap();
+    assert!(m.contains_key("aerospace"));
+    assert!(!m.contains_key("orbstack"), "app missing");
+    // A cask without an app artifact (a binary only) is unaffected.
+    assert!(m.contains_key("1password-cli"));
+}
+
+/// Bug 40: a pkg cask names its app in `uninstall.delete`; a missing one counts too.
+#[test]
+fn a_pkg_cask_is_checked_through_its_uninstall_delete_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (p, rec, ctx, b) = scripted(tmp.path());
+    let app = tmp.path().join("Cloudflare WARP.app");
+    let doc = serde_json::json!({"formulae": [], "casks": [{
+        "token": "cloudflare-warp", "tap": "homebrew/cask", "installed": "2026.1",
+        "artifacts": [{"pkg": ["Cloudflare_WARP.pkg"]},
+                      {"uninstall": [{"delete": [app.to_string_lossy()]}]}]
+    }]});
+    rec.on(
+        &[&b, "info", "--json=v2", "--installed"],
+        Output::ok(&doc.to_string()),
+    );
+    assert!(p.installed(&ctx).unwrap().is_empty());
+    std::fs::create_dir_all(&app).unwrap();
+    assert!(p.installed(&ctx).unwrap().contains_key("cloudflare-warp"));
+}
+
+/// Bug 40: a cask install killed by the timeout is rolled back, so brew does not keep
+/// calling it installed. Formula installs and cask upgrades are left alone.
+#[test]
+fn a_timed_out_cask_install_is_rolled_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (p, rec, ctx, b) = scripted(tmp.path());
+    let timed_out = Output {
+        status: -1,
+        stdout: String::new(),
+        stderr: String::new(),
+        timed_out: true,
+    };
+    rec.on(
+        &[&b, "install", "--cask", "cloudflare-warp"],
+        timed_out.clone(),
+    );
+    rec.on(&[&b, "install", "tool"], timed_out.clone());
+    rec.on(&[&b, "upgrade", "--cask", "x"], timed_out);
+    let cask = p
+        .plan(&[op(
+            OpKind::Install,
+            Spec::new("cloudflare-warp").opt("cask", "true"),
+            None,
+        )])
+        .unwrap();
+    let o = p.exec(&ctx, &cask[0]).unwrap();
+    assert!(!o.success);
+    assert_eq!(
+        rec.lines(),
+        [
+            format!("{b} install --cask cloudflare-warp"),
+            format!("{b} uninstall --cask --force cloudflare-warp"),
+        ]
+    );
+    assert!(
+        std::fs::read_to_string(o.log.unwrap())
+            .unwrap()
+            .contains("rolled back")
+    );
+
+    rec.clear();
+    for o in [
+        op(OpKind::Install, Spec::new("tool"), None),
+        op(OpKind::Upgrade, Spec::new("x").opt("cask", "true"), None),
+    ] {
+        let a = p.plan(&[o]).unwrap();
+        p.exec(&ctx, &a[0]).unwrap();
+    }
+    assert!(
+        !rec.lines().iter().any(|l| l.contains("uninstall")),
+        "{:?}",
+        rec.lines()
+    );
+}
+
 #[test]
 fn installed_is_one_call_and_maps_formulae_and_casks() {
     let tmp = tempfile::tempdir().unwrap();
     let (p, rec, ctx, b) = scripted(tmp.path());
     rec.on(
         &[&b, "info", "--json=v2", "--installed"],
-        Output::ok(INSTALLED),
+        Output::ok(&with_apps(tmp.path(), &["AeroSpace", "OrbStack"])),
     );
     let m = p.installed(&ctx).unwrap();
     assert_eq!(rec.lines(), [format!("{b} info --json=v2 --installed")]);

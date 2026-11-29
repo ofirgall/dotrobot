@@ -252,6 +252,11 @@ fn s<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
+/// `brew install --cask <names...>`.
+fn is_cask_install(argv: &[String]) -> bool {
+    argv.len() > 3 && argv[1] == "install" && argv[2] == "--cask"
+}
+
 /// The version of an installed formula: the linked keg, else the newest installed keg.
 fn formula_installed_version(f: &Value) -> Option<String> {
     s(f, "linked_keg").map(str::to_string).or_else(|| {
@@ -265,6 +270,37 @@ fn formula_installed_version(f: &Value) -> Option<String> {
 
 fn is_default_tap(tap: &str) -> bool {
     matches!(tap, "homebrew/core" | "homebrew/cask")
+}
+
+/// The absolute `.app` paths a cask declares: `app` artifacts (with their resolved `target`)
+/// and the `delete` paths of its `uninstall` stanza (a `pkg` cask names its app there).
+fn cask_app_paths(c: &Value) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for art in arr(c, "artifacts") {
+        if art.get("app").is_some()
+            && let Some(t) = s(art, "target")
+        {
+            out.push(PathBuf::from(t));
+        }
+        for u in arr(art, "uninstall") {
+            let del = match u.get("delete") {
+                Some(Value::String(d)) => vec![d.as_str()],
+                Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
+                _ => Vec::new(),
+            };
+            out.extend(
+                del.into_iter()
+                    .filter(|d| d.starts_with('/') && d.ends_with(".app"))
+                    .map(PathBuf::from),
+            );
+        }
+    }
+    out
+}
+
+/// Does every declared app of the cask exist? A cask with no app artifact always passes.
+fn cask_artifacts_present(c: &Value) -> bool {
+    cask_app_paths(c).iter().all(|p| p.exists())
 }
 
 fn parse_installed(doc: &Value) -> BTreeMap<String, Installed> {
@@ -288,6 +324,11 @@ fn parse_installed(doc: &Value) -> BTreeMap<String, Installed> {
         let (Some(token), Some(version)) = (s(c, "token"), s(c, "installed")) else {
             continue;
         };
+        // Caskroom metadata without the app: an install that was killed part way (a timed-out
+        // `pkg` installer). brew calls it installed; dots does not, so the next plan retries.
+        if !cask_artifacts_present(c) {
+            continue;
+        }
         map.entry(token.to_string()).or_insert_with(|| Installed {
             version: version.to_string(),
             pinned: c.get("pinned").and_then(Value::as_bool).unwrap_or(false),
@@ -605,6 +646,37 @@ impl Provider for BrewProvider {
             }
         })
         .map_err(write_err)?;
+        // A cask install killed by the timeout leaves Caskroom metadata, so brew would call it
+        // installed forever. Take it back (`uninstall --force` removes the metadata even when
+        // the artifacts never landed) so the next plan sees it missing.
+        if out.timed_out && is_cask_install(&argv) {
+            let mut rb = vec![
+                argv[0].clone(),
+                "uninstall".into(),
+                "--cask".into(),
+                "--force".into(),
+            ];
+            rb.extend(
+                argv[3..]
+                    .iter()
+                    .map(|n| n.rsplit('/').next().unwrap_or(n).to_string()),
+            );
+            if let Some(c) = Cmd::from_argv(&rb) {
+                let c = c
+                    .envs(&env)
+                    .timeout(Some(std::time::Duration::from_secs(120)));
+                let r = ctx.runner.run(&c);
+                let _ = writeln!(
+                    file,
+                    "# rolled back the timed-out cask install: {}",
+                    match &r {
+                        Ok(o) if o.success() => "ok".to_string(),
+                        Ok(o) => format!("exit status {}", o.status),
+                        Err(e) => e.to_string(),
+                    }
+                );
+            }
+        }
         Ok(Outcome {
             success: out.success(),
             log: Some(log),
