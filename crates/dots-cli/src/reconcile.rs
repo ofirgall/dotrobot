@@ -266,6 +266,54 @@ pub(crate) fn working(ctx: &Context, label: &str) -> Option<dots_ui::phase::Phas
     })
 }
 
+/// Packages named on the command line that this machine does not act on (not in the profile,
+/// inert here, excluded or replaced): `plan <pkg>` used to say "Nothing to do" for them.
+pub(crate) fn inactive_targets(
+    repo: &dots_model::Repo,
+    resolution: &dots_resolve::Resolution,
+    targets: &[String],
+) -> Vec<Diagnostic> {
+    use dots_resolve::PackageState;
+    targets
+        .iter()
+        .filter_map(|t| {
+            let name = t.strip_prefix("pkg:").unwrap_or(t);
+            if !repo.packages.contains_key(name) {
+                return None;
+            }
+            let (detail, hint) = match resolution.get(name).map(|p| &p.state) {
+                Some(PackageState::Active) => return None,
+                None => (
+                    "not in this machine's profile".to_string(),
+                    format!(
+                        "No selected bundle lists it and no included package requires it. Add a bundle that lists it to `bundles` in machine.toml (`dots config`), or run `dots why {name}`."
+                    ),
+                ),
+                Some(PackageState::Inert { condition }) if condition.is_empty() => (
+                    "not applicable on this machine".to_string(),
+                    format!("Run `dots why {name}` to see which condition rules it out."),
+                ),
+                Some(PackageState::Inert { condition }) => (
+                    format!("not applicable on this machine (`{condition}` is false)"),
+                    format!("Run `dots why {name}` for the details."),
+                ),
+                Some(PackageState::Excluded) => (
+                    "excluded on this machine".to_string(),
+                    "Remove it from `exclude` in machine.toml to include it.".to_string(),
+                ),
+                Some(PackageState::Replaced { by }) => (
+                    format!("replaced by `{by}`"),
+                    format!("`{by}` declares `replaces`; run `dots why {name}` for the details."),
+                ),
+            };
+            Some(Diagnostic::from_code(
+                "target-not-active",
+                &[("name", name), ("detail", &detail), ("hint", &hint)],
+            ))
+        })
+        .collect()
+}
+
 pub fn plan_cmd(ctx: &Context, args: &Args, check: bool) -> Report {
     let run_id = new_run_id();
     let _working = working(ctx, "Reading your repo");
@@ -312,12 +360,20 @@ pub fn plan_cmd(ctx: &Context, args: &Args, check: bool) -> Report {
     match plan(&inp, &run_id) {
         Err(errors) => failure("plan", ExitCode::Error, errors, warnings),
         Ok(pl) => {
-            let mut r = crate::views::plan_report(
-                Report::ok("plan", plan_json(&pl)),
-                &pl,
-                &backup_dir(ctx),
-            );
+            let inactive = inactive_targets(&p.rc.repo, &p.resolution, &scope.targets);
+            let mut r = if pl.is_empty() && !pl.has_lock_changes() && !inactive.is_empty() {
+                // Not "the machine matches the repo": the package is not in play at all.
+                let said = inactive
+                    .iter()
+                    .map(|d| d.message.clone())
+                    .collect::<Vec<_>>();
+                Report::ok("plan", plan_json(&pl))
+                    .with_headline(dots_core::Tone::Warn, said.join("; "))
+            } else {
+                crate::views::plan_report(Report::ok("plan", plan_json(&pl)), &pl, &backup_dir(ctx))
+            };
             r.warnings = warnings;
+            r.warnings.extend(inactive);
             // Version lookups that timed out while planning (`latest`, asked lazily).
             r.warnings.extend(providers::take_query_warnings());
             // A check that hung is an error for its package; the plan above is still the

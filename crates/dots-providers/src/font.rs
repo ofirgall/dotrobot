@@ -119,11 +119,7 @@ impl ArchiveFonts for ArchiveFontDownloads {
         };
         let p = ArchiveProvider::new("archive", &spec.name, cfg, &facts)
             .map_err(|e| ProviderError::Other(format!("font `{}`: {e}", spec.name)))?
-            .with_dirs(
-                &ctx.data(),
-                &ctx.cache_dir,
-                &ctx.home.join(".local/bin"),
-            )
+            .with_dirs(&ctx.data(), &ctx.cache_dir, &ctx.home.join(".local/bin"))
             .with_lock_pin(self.pins.get(&spec.name).cloned());
         let f = p.fetch_into(ctx, dest)?;
         if let Ok(mut g) = self.fetched.lock() {

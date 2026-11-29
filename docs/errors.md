@@ -395,6 +395,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Hint: Move the file into the package directory; a package with a `//` path cannot be copied with `dots add --copy`.
 - Provenance: `file`, `line`
 
+## `target-not-active`
+
+- Message: `{name}` is {detail}, so there is nothing to do for it
+- Hint: {hint}
+
 ## `facts-override-ignored`
 
 - Message: `[facts] {key}` in machine.toml is ignored: {detail}

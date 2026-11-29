@@ -154,6 +154,30 @@ fn declarative_provider_tables_reject_unknown_keys() {
     assert!(o.stderr.contains("dots.toml:7"), "{}", o.stderr);
 }
 
+/// Bug 54: `plan <pkg>` for a package the profile does not reach says so and how to include
+/// it, instead of "Nothing to do".
+#[test]
+fn plan_for_a_package_outside_the_profile_says_so() {
+    let b = sandbox(&[("a", "")], "");
+    write(
+        &b.root.join("packages/stray/package.toml"),
+        "schema = 1\nname = \"stray\"\n",
+    );
+    let o = run(&b, &["plan", "stray", "--color", "never"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    assert!(!o.stdout.contains("Nothing to do"), "{}", o.stdout);
+    assert!(
+        o.stdout
+            .contains("`stray` is not in this machine's profile"),
+        "{}",
+        o.stdout
+    );
+    assert!(o.stderr.contains("`bundles`"), "{}", o.stderr);
+    // An unrestricted plan and a package that is in the profile are unchanged.
+    let o = run(&b, &["plan", "a", "--color", "never"]);
+    assert!(o.stdout.contains("Nothing to do"), "{}", o.stdout);
+}
+
 /// Bug 53: the spec lets `[facts]` override `sudo`, `gui` and `wsl` only; `os`, `distro` and
 /// `arch` are not accepted silently any more.
 #[test]

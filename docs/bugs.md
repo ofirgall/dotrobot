@@ -295,3 +295,15 @@ boolean; the warning shows in `lint`, `plan`, `status` and the rest. Planning an
 profiles are for. `dots facts` prints the detected values and sources, unchanged.
 
 Test: `dots-cli/tests/migration_bugs.rs::ignored_fact_overrides_warn`.
+
+### 54. `dots plan <pkg>` for a package the profile does not reach prints "Nothing to do" (real migration)
+
+**Fixed for `plan`.** The cli-surface and reconcile-engine specs say nothing about it. When a named package exists in the repo
+but is not active here, `plan` now replaces the "machine already matches the repo" headline with `` `<pkg>` is not in this
+machine's profile, so there is nothing to do for it `` and adds a `target-not-active` warning (stderr and JSON `warnings`)
+that says how to include it (add a bundle that lists it to `bundles` in machine.toml, or `dots why <pkg>`). The same
+warning covers a package that is inert here (its `when` is false, with the condition), excluded, or replaced. A plan that
+has other work for the same targets is shown as before, with the warning added. Not changed: `dots apply <pkg>` still ends
+with its generic "nothing to do" wording.
+
+Test: `dots-cli/tests/migration_bugs.rs::plan_for_a_package_outside_the_profile_says_so`.

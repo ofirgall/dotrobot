@@ -133,7 +133,7 @@ pub fn load_machine(
     let machine = load_machine_config(&root, &local, &facts.hostname, &mut warnings)?;
     warnings.extend(ignored_fact_overrides(&machine));
     let ov = overrides(&machine);
-    if ov !=FactOverrides::default() {
+    if ov != FactOverrides::default() {
         facts = detect(&RealSources, &ov);
     }
     Ok(MachineCtx {
