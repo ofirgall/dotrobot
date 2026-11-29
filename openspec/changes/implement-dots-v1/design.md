@@ -91,7 +91,7 @@ Every command produces one typed report. Three renderers consume it: rich, plain
 | **v0.1 Core** | `cli-surface`, `terminal-ui`, `repo-schema`, `platform-conditions` (facts and chain; no platform tables yet), `package-resolution` (without versions), `provider-contract` (brew, apt, cargo, uv, git, script, custom), `reconcile-engine`, `file-management` (link, copy, render, inject, dir, layers, merges), `status-inventory`, `environment`, `onboarding` (`init`) |
 | **v0.2 Customize** | apt repositories, cargo/uv `path`/`git` sources, script `fetch`, the `terminfo` file mode, `system-settings`, `services`, platform tables, `package-settings`, directives and structured patches, `overrides`, `lockfile`, the version grammar and intersection, fragments, `adopt` |
 | **v0.3 Own machine** | `integrity` (local), `manual-actions`, `history`, `worktrees` (local), every open bug |
-| **v0.4 Breadth** | npm, `archive`, `font`, `vscode-ext`, declarative provider extensions and bundled definitions, mas, `browser-extensions`, `agent-skill-packages`, `dotbot-import` (as a migration skill, no CLI command), Windows (winget, scoop, junctions, elevated sessions), `skill install` |
+| **v0.4 Breadth** | npm, `archive`, `font`, `vscode-ext`, declarative provider extensions and bundled definitions, mas, `browser-extensions`, `agent-skill-packages`, `migration-skill` (the `dots-migrate` skill that replaced `dotbot-import`; no CLI command), Windows (winget, scoop, junctions, elevated sessions), `skill install` |
 | **v1** | release binaries and installer, README, frozen contracts |
 | **v1.1 Share** | `sharing-sources`, patch layers, the sharing parts of `integrity` and `worktrees` |
 
@@ -119,4 +119,4 @@ Each milestone ends with every spec scenario in its scope passing, and with ever
 
 ## Migration Plan
 
-There is no existing user base. Migrating the author's `~/dotfiles` follows `ARCHITECTURE.md` §16 and the `dotbot-import` spec, and it is the first real-world acceptance run after v0.4. Rollback is per machine: `dots restore <run-id>` puts back any file dots replaced, and nothing it installs is removed unless the user asks.
+There is no existing user base. Migrating the author's `~/dotfiles` follows `ARCHITECTURE.md` §16 and the `migration-skill` spec and the `dots-migrate` skill, and it is the first real-world acceptance run after v0.4. Rollback is per machine: `dots restore <run-id>` puts back any file dots replaced, and nothing it installs is removed unless the user asks.

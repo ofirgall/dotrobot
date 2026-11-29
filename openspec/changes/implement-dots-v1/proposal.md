@@ -23,7 +23,7 @@
   - file modes, merges, directives, patches and fragments;
   - system settings (`defaults`, registry, `xdg`) and services;
   - app plugin managers as declarative providers, bundled provider definitions, apt repositories, fonts, archives and VS Code extensions;
-  - settings, overrides, sharing (`add`/`pull`/`eject`), integrity, status and inventory, manual actions, history, worktrees, environment, onboarding and dotbot import;
+  - settings, overrides, sharing (`add`/`pull`/`eject`), integrity, status and inventory, manual actions, history, worktrees, environment, onboarding and the migration skill;
   - terminal rendering.
 - Phase the build into milestones:
   - **v0.1 Core**: packages, bundles, brew/apt/cargo/uv, links and renders, `status`/`plan`/`apply`.
@@ -61,7 +61,7 @@ There are no breaking changes, because nothing has shipped. The contracts become
 - `worktrees`: the active-root indirection, `try`/`use`/`roots`/`diff`, reconciling on switch.
 - `environment`: generated env files, the single rc inject, PATH ordering.
 - `onboarding`: `init`, `questions`, recommended defaults, `skill install`.
-- `dotbot-import`: `import dotbot` and `import scan`, including the proposals for repositories, fonts, plugins, settings and services.
+- `migration-skill`: the bundled `dots-migrate` agent skill (replacing the former `dotbot-import` capability, `dots import dotbot` and `dots import scan`): worktree branch, backups, conversion mappings to real providers, `MIGRATION.md`, per-machine cutover checklist.
 - `system-settings`: `[[defaults]]`, `[[registry]]` and `[[xdg]]`: read-before-write, drift, adopt, restore of original values, restart aggregation.
 - `services`: `[service]`: manager auto-selection, enabled and running, restart on config change, status.
 

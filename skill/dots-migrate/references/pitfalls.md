@@ -1,0 +1,86 @@
+# Pitfalls
+
+Read before phase 3. Each one is a mistake a real migration of a large dotfiles repo (about 300 packages, four OS targets) ran into, or nearly did.
+
+## 1. Secrets
+
+- **Never open, print, copy, summarize or commit** these, even to "check they are fine": `~/secrets*`, `~/.secrets*`, any `.env`, `.env.*`, `*.pem`, `*.key`, `id_*` (ssh private keys), `~/.ssh/config` contents beyond host names the user shows you, `~/.aws/credentials`, `~/.netrc`, `~/.npmrc` with tokens, `~/.config/gh/hosts.yml`, `~/.docker/config.json`, password-manager exports, token files, `~/.git_work`-style private git includes, keychain dumps. If the old repo's own files `source` or `include` one of these, that is enough: record the path and who references it.
+- If a secret is **already tracked** in the old repo, tell the user, do not copy it into the new branch (`git mv` carries history, but do not add new copies), and add it to `MIGRATION.md` section 4 as an open item: rotate it, and decide whether to rewrite history. Do not rewrite history yourself.
+- In the new repo, the file stays local and untracked. Guard every reference so a machine without it starts cleanly: `[[ -f ~/secrets.zsh ]] && source ~/secrets.zsh`. A git `include.path` for a work identity needs the same treatment (`includeIf` only matters on the machines that have the file).
+- If the user asks you to move secrets into the repo, say no, and suggest a manual action ("create `~/secrets.zsh` from your password manager") with a `check = "test -f ~/secrets.zsh"`.
+- When you must reason about a file that might be secret, use `git ls-files`, `ls -l`, `wc -c`, or grep for **names** (`grep -l`, never printing matches).
+- `.gitignore` the patterns in the new repo too, so nobody adds them by accident.
+
+## 2. Machine-specific paths and marker files
+
+- Absolute paths with a user name (`/Users/<name>/...`, `/home/<name>/...`, `C:\Users\<name>\...`) and `~/dotfiles/...` references inside config files break on other machines and on other checkouts. Replace them with `~/...` deployed paths (the path of the file **after** dots deploys it: `~/.config/aerospace/scripts/x.sh`), or with a `dots:if` block for per-OS values. Never with a path into `packages/...`: a worktree switch moves that.
+- Search the old repo for them: `grep -rIn "$HOME_NAME\|/dotfiles/"` on the old tree, with the user name substituted. List every hit in `MIGRATION.md` section 3, even the ones you leave (a config in another repo, a submodule you are not changing).
+- Marker files (`~/.remote_indicator`, `~/.no_sudo_indicator`, `~/.is_work`) are machine facts in disguise. Replace them with tags (`remote`, `work`) and facts (`sudo = false`) in the machine profile. Scripts in the old repo may still test the marker files at runtime: leave those scripts alone and log an open item, do not silently break them.
+- Hostname-keyed logic becomes a machine profile (`machines/<hostname>.toml`; dots matches by hostname on `init --from`).
+- Hardcoded architectures (`x86_64`, `amd64`) in installers: the migration is the moment to fix them. Use an `archive` asset table keyed `<os>-<arch>`, or `$DOTS_ARCH` in a script.
+
+## 3. OS conditions
+
+- Every package that only makes sense on one OS gets `when` at package level (`os = "macos"`, `os = "linux"`, `os = "windows"`). Every GUI package gets `when = 'gui'`. Without that, a headless Linux box or Docker tries to install a desktop app and fails. Linux desktop: `all(os = "linux", gui)`.
+- Do not use separate copies of a file per OS when a layer or a `dots:if` block will do.
+- Distro conditions: the platform chain is `any > unix > linux > debian > ubuntu > ubuntu-24.04`. Put a setting at the least specific level that is true (`debian`, not `ubuntu-24.04`) in `[priority]` and in platform tables.
+- `dots facts` shows what dots thinks the machine is. Wrong `gui` or `sudo` detection is fixed with a fact override in the machine profile, not by editing packages.
+- Anything that needs ssh keys, a login or a private repo (private `uv`/`cargo` git sources, `gh` extensions that need auth) gets `when = 'not(tag = "sandbox")'`, so Docker and CI skip it.
+- **brew on Linux** exists, but `[priority]` for `debian` normally lists `apt` first: list `brew` only when the user really uses it there.
+- **Package name differs per provider** (`fd` is `fd-find` on apt and cargo; `bat` ships `batcat` on Debian). Set `name`, `bin` and `shim` in the provider table. Check with `dots plan` on a Linux profile.
+- Version lag: apt on an LTS can be years behind for fast CLIs. List `cargo` or `archive` for those instead of `apt`.
+
+## 4. Linked directories that apps write into
+
+If the old setup linked a whole directory (`~/.config/herdr -> repo/herdr`) and the app also writes sockets, logs, sessions, caches, plugin state or lock files into it, then those land in the repo (usually hidden by `.gitignore`), and after the migration they would still be written through the link, or be seen by dots as `foreign-entries`. Fix:
+
+1. Link only the config files individually (`[[files]]` with a `dst` per file).
+2. The real directory stays owned by the app.
+3. **Cutover step** (not before): while the app is stopped, move the runtime entries out of the old repo directory into a new real directory, remove the old directory symlink, put the new directory in its place. Put exact commands in the machine's checklist.
+
+Evidence to look for in the old repo: `.gitignore` entries inside the app's directory, `git status --ignored` showing `*.log`, `*.sock`, `sessions/`, `plugins/`, `.locks/`. Typical: terminal multiplexers, terminal emulators with a shaders or plugin clone, editors with a plugin manager directory.
+
+## 5. Files that apps rewrite
+
+- JSON/TOML settings that an app saves back (`karabiner.json`, an editor's `settings.json`, an agent's `settings.json`) stay `link`, so the app's edits land in the repo as before. Making them a `render` would turn every app write into `modified`.
+- If you do render something an app edits, `dots adopt <dst>` writes the app's change back to a layer.
+- `~/.zshrc`, `~/.zshenv`, `~/.bashrc`, `~/.ssh/config`: do **not** link them if other tools append to them (version managers, work tooling). Use `inject`. dots leaves the lines outside its marked block alone.
+- A symlink to a file inside a submodule: a link whose destination is written through will edit the submodule. Check where the link target lives before choosing `link`.
+
+## 6. Submodules and clones
+
+- Submodules stay submodules for the first migration: move each one inside the package directory that links it (`git mv`), and update `.gitmodules` URLs from `git@github.com:` to `https://github.com/` when the repo is public (Docker and fresh machines have no ssh keys). A private submodule needs the ssh key: gate with `not(tag = "sandbox")`.
+- `git submodule update --init --recursive` steps are dropped: clone recursively (`git clone --recursive`, `git submodule update --init`), and say so in the README.
+- `[[files]] mode = "git"` is in the design but rejected by this build (`not-implemented`); the `git` provider clones into dots' data dir and has no destination. Use a script package (`git clone`, `check = "test -d <dst>/.git"`, `versionless = true`) and log an open item to switch later.
+
+## 7. Windows
+
+- **Elevated shells cannot follow links a normal session created.** Windows refuses (`ERROR_UNTRUSTED_MOUNT_POINT`) when a High-integrity process (an elevated PowerShell, an ssh session on an admin account) reads a symlink a Medium-integrity process created. dots detects it: `plan` and `apply` refuse with `elevated-untrusted-links`, and `dots doctor` lists the links. Run dots from the same kind of shell that created the links (normally a normal, non-elevated shell). `DOTS_ALLOW_ELEVATED=1` is the escape hatch; say so, do not set it for the user. In the cutover checklist, tell the user which shell to use for each step.
+- Creating symlinks on Windows needs Developer Mode (or an elevated first run); otherwise dots falls back to hard links or junctions. `dots doctor` reports it. A manual action "Enable Developer Mode" is the right way to record it.
+- Windows has its own provider list: `winget` and `scoop` (and `cargo`, `uv`, `npm`, `archive`). brew- and apt-only packages cannot install there. Either give each package a Windows provider table (a winget `id`) or gate it with `when = 'os = "windows"'` / `not(os = "windows")`. Cross-platform bundles that list brew-only packages fail on Windows: use separate Windows bundles when that is simpler.
+- Old Windows steps usually need a different treatment: registry tweaks become `[[registry]]`; font loops become `font` packages; Startup-folder copies and autostart commands become `[service]`; `msys2`/`pacman` installs of tools that have a winget id become winget packages.
+- Paths use `%APPDATA%` and `%LOCALAPPDATA%` through `[paths]`; shell steps use `shell = "pwsh"` in `[providers.script]`.
+- You cannot test Windows on a Mac or Linux box. Lint, say in `MIGRATION.md` that Windows is unverified, and put "run `dots plan` on the Windows machine" first in its checklist.
+
+## 8. Scripts that stay scripts
+
+- Any script package without a real `check` is a bug: `check = "false"` makes `plan --check` never go idle, and `true` hides failures. If you cannot write a check, use a manual action.
+- Do not put `sudo` inside a script: set `needs_root = true` on the script provider. A `needs_root` script runs through `sudo -n`; dots passes `HOME`, `PATH` and the `DOTS_*` variables through a private temporary file, so they still work (`docs/providers.md` in the dots repo explains it). Root scripts must be bash or sh. A plain `apply` skips sudo steps and lists them; the user runs `dots apply --with-sudo` for them. Use `requires_sudo = true` for a step that is not root but needs the admin password (a cask with a `.pkg` installer).
+- stdin is `/dev/null`: no prompts, no `newgrp`, no `read`. `interactive = true` marks the rare script that needs a terminal, and it runs last, serially.
+- Do not `source ~/.cargo/env` or `eval "$(brew shellenv)"` in a script: dots puts provider bins and `[env] path` on `PATH` already.
+- Packages that rewrite one shared file (several `pi install` calls updating one settings file) need the same `lock = "<key>"` on their script tables so they never run at once.
+
+## 9. Things that look like config but are not
+
+- Caches, `node_modules`, compiled output, `.DS_Store`, history files, `*.log` tracked by accident: drop them, log it, and add them to `.gitignore`.
+- Generated files committed next to their generator (a `config.generated.*`): replace the pair with a `render`.
+- Old repo hooks (`pre-commit` that auto-adds submodules, `Makefile update`): drop, or rewrite for the new layout. Log it.
+- Documentation of manual steps (README sections, `MANUAL.md`): each step becomes `manual/<id>.md` under the package that owns it, not a loose file.
+
+## 10. Process traps
+
+- **Do not run `dots apply` to "just see".** Use `plan`.
+- **Do not edit the old checkout.** Only the worktree.
+- **Do not mix chunks in one commit.** One area per commit makes review and revert possible.
+- **Do not leave a `TODO` only in a file.** Every `TODO(dots-migration)` also has a line in `MIGRATION.md` section 4, with the reason.
+- **Do not claim a machine is verified when you only linted it.** Say exactly what was checked: linted, planned on a scratch home, planned on the real machine read-only, applied in a throwaway container.

@@ -384,12 +384,6 @@ pub enum Cmd {
         #[arg(long, required = true)]
         fix: bool,
     },
-    /// Import an existing dotfiles setup
-    #[command(override_usage = "dots import dotbot <file>... | scan <dir>")]
-    Import {
-        #[command(subcommand)]
-        action: ImportAction,
-    },
     /// Print a shell completion script
     #[command(override_usage = "dots completions <bash|zsh|fish|pwsh>")]
     Completions {
@@ -445,7 +439,6 @@ impl Cmd {
             Cmd::Skill { .. } => "skill",
             Cmd::Lint => "lint",
             Cmd::Lock { .. } => "lock",
-            Cmd::Import { .. } => "import",
             Cmd::Completions { .. } => "completions",
             Cmd::Complete { .. } => "__complete",
         }
@@ -484,7 +477,7 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("Tasks and roots", &["todo", "try", "use", "roots"]),
-    ("Other", &["import", "skill", "completions"]),
+    ("Other", &["skill", "completions"]),
 ];
 
 /// The clap command, with subcommands listed by group in `--help`.
@@ -592,17 +585,6 @@ pub enum SkillAction {
     },
     /// List bundled skills and where they are installed
     List,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum ImportAction {
-    /// Import dotbot configs
-    Dotbot {
-        #[arg(required = true, value_name = "file")]
-        files: Vec<PathBuf>,
-    },
-    /// Scan a directory for dotfiles
-    Scan { dir: PathBuf },
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug)]

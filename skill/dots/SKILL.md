@@ -51,6 +51,10 @@ Config files are either **linked** (the file in the repo *is* the config), **ren
 - "Only on macOS / only on Linux / only at work" → a condition (OS fact or tag), not a separate copy of the file.
 - Never edit rendered output files directly. They are regenerated. Change the source layer, the setting or the override instead. If an app has already edited a rendered file, use **adopt** to pull those edits back into a layer.
 
+## Coming from another dotfiles setup
+
+If the user already has dotfiles managed by dotbot, stow, chezmoi-lite, install scripts or a Brewfile, do not convert them by hand here. Tell them to run `dots skill install dots-migrate` and point their agent at the dotfiles directory: that skill does the conversion in a worktree, keeps a log in `MIGRATION.md`, and ends with a per-machine cutover checklist. dots has no `import` command.
+
 ## Onboarding a machine (install interview)
 
 **Assume the user wants to skip everything.** Open with one question:

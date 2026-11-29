@@ -580,7 +580,7 @@ A bundle `herdr-plugins` lists them. `status` shows each plugin as a normal row 
 - **Plugin config is a file of the plugin's package.** `herdr-automatic-rename/config.sh` belongs to the `herdr-automatic-rename` package as a `[[files]]` entry. Its `dst` comes from the app (`herdr plugin config-dir <id>`), exposed as a path variable that the provider fills: `dst = "{plugin_config}/config.sh"`. Provider path variables are resolved in the files phase, which runs after installs (§14.1), so the plugin exists by then. If the plugin isn't installed yet, `plan` shows the destination as `{plugin_config}/config.sh (resolved after install)`.
 - **Enabled is a setting, not an install.** `enabled = false` maps to `herdr plugin disable <id>`. It is checked via the `enabled` field of the same list call, so a disabled plugin is `ok`, not `missing`.
 - **Build steps are code that runs on your machine.** herdr plugins declare `build` commands in `herdr-plugin.toml` (`cargo build --release`, `cc …`, and in one case `curl … | bash`). herdr runs them on install, so `dots` cannot sandbox them. The provider reads the manifest at the pinned rev **before** installing and lists its `build`, `startup` and `events` commands in the `add`/`pull` code review (§13), exactly like package scripts. A changed build command on `pull` is a review item. `scripts = "deny"` (§13) refuses plugins that have any.
-- **The repo stops being herdr's runtime dir.** The `herdr` package links `config.toml` (a `render`, §6.1) and `herdr-256color.terminfo` as files. `plugins/`, `plugins.json`, `.locks/`, `*.sock`, `*.log`, `sessions/` and `session-snapshots/` stay in `~/.config/herdr`, owned by herdr. While the old directory link still exists, `status` reports them as `foreign-entries`, and `import dotbot` (§16) proposes this split.
+- **The repo stops being herdr's runtime dir.** The `herdr` package links `config.toml` (a `render`, §6.1) and `herdr-256color.terminfo` as files. `plugins/`, `plugins.json`, `.locks/`, `*.sock`, `*.log`, `sessions/` and `session-snapshots/` stay in `~/.config/herdr`, owned by herdr. While the old directory link still exists, `status` reports them as `foreign-entries`, and the migration skill (§16) splits it.
 - **herdr's own install moves too.** `cargo install --git https://github.com/ofirgall/herdr` becomes a `cargo` package with `git = …`. `herdr-last-tab` (`cargo install --path`) becomes a `cargo` package with `path = "herdr-last-tab"`, relative to the repo. `tic -x …terminfo` becomes the `herdr` package's `post_files` hook, with a `check` of `infocmp herdr-256color`.
 
 **Declarative provider extensions this needs** (all general, not herdr-specific; added to §5.4): `install`/`upgrade`/`uninstall`/`latest` may be a table keyed by **source kind** (`github`, `local`, …, derived from the `source` prefix); `parse = "json:…"` may project several fields (`id`, `version`, `source`, `enabled`); providers may supply **path variables** to their packages (`{plugin_config}`); and a provider may declare a **manifest reader** (`review = { manifest = "herdr-plugin.toml", commands = ["build[].command", "startup[].command", "events[].command"] }`) so the code review can show what an install will run.
@@ -1487,7 +1487,6 @@ dots show <pkg> [--effective]
 dots override list|edit|diff <address>        # §18
 dots skill install [<name>...] [--agent <id>...] | list   # §19
 dots lint                             # schema, unknown tags/facts, fragment collisions, // escapes, missing check cmds
-dots import dotbot <file.yaml>...     # migration, §16
 dots completions <shell>
 ```
 
@@ -1532,41 +1531,47 @@ Testing strategy:
 - `dots-plan` is pure. Golden tests: (repo fixture, facts, fake installed state) → expected plan.
 - Every provider gets a **fake** implementation for engine tests and a **contract test** suite that real providers run in CI containers (ubuntu: apt/cargo/uv/npm; macOS runner: brew).
 - File operations are tested against `--home` temp dirs. Windows CI covers the symlink-fallback path.
-- `dots import dotbot` is tested against a copy of the real `~/dotfiles` YAMLs as a fixture.
+- The migration skill (`dots-migrate`, §16) is prose: tests pin its install and its hard rules, and a fresh-agent run on a copy of the real `~/dotfiles` before-migration tag is the acceptance check.
 
 ---
 
-## 16. Migration from `~/dotfiles`
+## 16. Migration from another setup: the `dots-migrate` skill
 
-1. `dots import dotbot common.conf.yaml install.conf.yaml macos.conf.yaml windows.conf.yaml`
-   - Parse all four. Links with the same `dst → src` across files become **one** entry. Their `when` is derived from which YAMLs contain them (common = everywhere, unless `~/.remote_indicator` handling applies; `install.conf.yaml` = `all(os="linux", not(tag="remote"))`; and so on).
-   - The importer reports P1 drift explicitly: "`~/.config/hunk` linked on linux only. Intended?". It does not paper over it.
-   - Links are grouped into packages by the first path component of their source (`dotfiles/ghostty` → package `ghostty`) and the files are moved with `git mv`, so history is preserved.
-   - `shell:` steps become `script` packages with `check = "false  # TODO"`, so they show as **unverified** in `status` until someone writes a real check. Nothing pretends to be idempotent.
-   - `create:` steps become `dir` entries.
-2. Hand-convert the hot paths: the `brew install` lines, the `cargo install` lines and the `apt install` lines become declarative packages (`dots import scan install_scripts/` can propose them by grepping the `brew|apt|cargo|pip|npm install` lines, and you confirm each one). The scan also recognizes the other mechanisms the survey of `install_scripts/` found, and proposes the matching package shape:
+There is no `dots import` command. Reading one tool's config format cannot cover stow trees, chezmoi-lite, plain symlink scripts, `install.sh` files and Brewfiles, and the conversion needs judgement. Migration is an **agent skill**, `dots-migrate`, bundled in the binary (`skill/dots-migrate/`) and installed with `dots skill install dots-migrate` (§19). The user points their agent at their existing dotfiles directory.
+
+The skill makes the agent:
+
+1. **Work on a `migrate-to-dots` branch in a git worktree** next to the repo, never in the main checkout, and verify through a scratch home (`--home`, `--machine-config`). It never runs `dots apply` on the real machine until the user agrees for a named machine.
+2. **Inventory first** (read-only): links with their conditions, shell steps and installs, installed-but-undeclared software, machines and how the old setup told them apart (marker files, hostnames, branches), secrets files (names only), runtime state inside linked directories.
+3. **Back up before every delete or overwrite**: a tag of the old state, untracked files copied beside the repo, the list of existing links in `$HOME` and a copy of plain files dots will take over. dots adds its own `backup/<run-id>/` and `dots restore` at apply time.
+4. **Convert, one area per commit**, preferring real providers, then file entries, settings, services and hooks, then manual actions, and a `script` provider last with a real `check`. Its mapping tables cover what the old scan recognized and more:
 
    | Today | Becomes |
    |-------|---------|
-   | `add-apt-repository ppa:…`, keyring + `sources.list.d` lines | `[providers.apt] repo = …` (§5.2) |
-   | `cargo install --path`, `--git` with `CARGO_NET_GIT_FETCH_WITH_CLI` | `[providers.cargo] path`/`git` (§5.2) |
-   | `pip install --break-system-packages`, `git+ssh://…` | `uv` tool, lib or git package |
-   | `download_latest_release`, `wget …/releases/download/…`, go.dev/ziglang tarballs, `.deb` + `dpkg -i` | `archive` (§5.2.5) |
-   | nerd-fonts/Maple/Cilantro downloads, `font-*` casks, the Windows font registry loop | `font` (§5.2.4) |
-   | `code --install-extension` loop over `editors/vscode/extensions` | one `vscode-ext` package per line |
+   | dotbot `link`, stow trees, `ln -s` | `[[files]]` (`link`, `render`, `inject`, `fragment`, `copy`, `dir`, `terminfo`) |
+   | `brew`, `apt`, `winget`, `scoop`, `cargo`, `uv`/`pip`, `npm`, `mas` lines, Brewfiles | one package per tool with the matching provider (§5.2) |
+   | `add-apt-repository`, keyring + `sources.list.d` | `[providers.apt] repo = ...` |
+   | `cargo install --path`/`--git`, `git+ssh` pip installs | `cargo` `path`/`git`, `uv` `git`/`path` |
+   | `download_latest_release`, tarballs, `.deb` | `archive` (§5.2.5) |
+   | font downloads, `font-*` casks, Windows font loops | `font` (§5.2.4) |
+   | `code --install-extension` loops | one `vscode-ext` package per line |
+   | browser extensions | `browser-ext` (§5.2.1) |
+   | agent skills copied into `~/.claude/skills` | `agent-skill` (§5.2.2) |
    | `gh extension install`, `herdr plugin install`, `pi install`, `hyprpm add`, `Install-Module` | bundled provider definitions (§5.2.6) |
-   | `curl … \| sh` (rustup, brew, bun, deno, fx, vicinae) | `script` with `fetch` (§5.3) |
-   | `defaults write`, `reg add`/`Set-ItemProperty`, `xdg-mime default` | `[[defaults]]`, `[[registry]]`, `[[xdg]]` (§6.7) |
-   | `brew services start`, `systemctl --user`, Startup-folder copies | `[service]` (§6.8) |
-   | `tic -x …terminfo` | `terminfo` file mode (§6) |
-   | `chsh`, `usermod -aG` | manual actions with a check (§9) |
-   | tpm/zinit/lazy bootstrap clones | `git` packages; their plugin lists stay config files (§5.2.3) |
-   | source builds (ghostty via zig, tmux, gamescope, aerospace-switcher) | `script` packages with a real `check` |
-3. Submodules become `git` packages. Remove `dotbot`, the `.githooks` submodule auto-add and the `Makefile update`.
-4. `MANUAL.md` sections become `manual/*.md` files under the owning packages.
-5. herdr `generate-config.sh` becomes a `render` with `[files.merge]` paths. `DEV_REPLACE_PATHS` turns into `"<path>" = "replace"` lines, and since replace is now the default for arrays, most lines simply go away.
-6. Ghostty's `config.platform` symlink becomes an include render. Remove the `.gitignore` entries for `config.platform`/`shaders`.
-7. Run `dots status` until it is all green, then delete `install*`, `*.conf.yaml` and `install_scripts/` for what has been converted.
+   | `curl ... \| sh` | `script` with `fetch` (§5.3) |
+   | `defaults write`, `reg add`, `xdg-mime default` | `[[defaults]]`, `[[registry]]`, `[[xdg]]` (§6.7) |
+   | `brew services`, `systemctl --user`, login items | `[service]` (§6.8) |
+   | `chsh`, `usermod -aG`, `MANUAL.md` | manual actions with a check (§9) |
+   | marker files (`~/.remote_indicator`) | tags and facts in a machine profile |
+   | submodules | kept as submodules inside their package until `git` file mode lands |
+   | source builds | `script` with a real `check` |
+
+   A whole-directory link that the app also writes runtime files into is split into per-file links, and the runtime move is a cutover step.
+5. **Keep `MIGRATION.md`** at the repo root: decisions with reasons, inventory, conversions and drops, open items (every `TODO(dots-migration)` has a line), backups and restore recipes, a verification log that states how far each machine was checked, and the cutover checklist. A link that exists on only some platforms is logged and asked about, never given a condition silently.
+6. **Never read or commit secrets**, and guard references to them so a machine without them starts cleanly.
+7. **End with a per-machine cutover checklist** (back up the old links, move them away, point the machine at the new repo, `dots plan`, `dots apply`, verify with `status`, `todo` and `doctor`, roll back with `dots restore <run-id>` and the recorded old links). The user runs it, one machine at a time. On Windows it names the shell to use, because an elevated shell cannot follow links a normal one created.
+
+The author's own migration (`~/dotfiles`, tag `before-dotrobot`, branch `migrate-to-dots`) is the model the skill is written from.
 
 ---
 
@@ -1843,7 +1848,7 @@ When an override grows bigger than the thing it overrides, run `dots eject <addr
 
 ## 19. Agent skill
 
-`dots` ships an agent skill (`skill/dots/SKILL.md`, embedded in the binary and installed with `dots skill install [<name>...] [--agent <id>...]` into `~/.claude/skills/dots/` and the other agents' skills dirs; `dots skill list` shows what is bundled and where it is installed). It needs no dotfiles repo, and a skill that a package in the user's repo already places is left to that package. More bundled skills (the migration skill) are entries in one table. It teaches an agent what the tool does, what the user controls, how to run onboarding with recommended defaults, and how to debug. The draft is in `skill/dots/SKILL.md` in this repo.
+`dots` ships an agent skill (`skill/dots/SKILL.md`, embedded in the binary and installed with `dots skill install [<name>...] [--agent <id>...]` into `~/.claude/skills/dots/` and the other agents' skills dirs; `dots skill list` shows what is bundled and where it is installed). It needs no dotfiles repo, and a skill that a package in the user's repo already places is left to that package. A second bundled skill, `dots-migrate` (§16, `skill/dots-migrate/`), is another entry in the same table. It teaches an agent what the tool does, what the user controls, how to run onboarding with recommended defaults, and how to debug. The draft is in `skill/dots/SKILL.md` in this repo.
 
 The architecture requirements that follow from the skill:
 

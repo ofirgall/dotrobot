@@ -43,7 +43,6 @@ pub const COMMANDS: &[&str] = &[
     "skill",
     "lint",
     "lock",
-    "import",
     "completions",
 ];
 

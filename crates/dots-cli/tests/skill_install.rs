@@ -84,7 +84,8 @@ fn the_default_is_every_agent_found() {
     let o = run(&b, &["skill", "install", "--json"]);
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
     let d = json(&o);
-    assert_eq!(d["data"]["installed"].as_array().unwrap().len(), 2, "{d}");
+    // two agents times two bundled skills
+    assert_eq!(d["data"]["installed"].as_array().unwrap().len(), 4, "{d}");
     assert!(skill(&b, ".claude").is_file() && skill(&b, ".codex").is_file());
     assert!(!b.home.join(".pi").exists());
 }
@@ -198,4 +199,75 @@ fn a_skill_a_repo_package_places_is_left_to_that_package() {
             .unwrap()
             .contains("my own dots skill")
     );
+}
+
+#[test]
+fn list_shows_the_migration_skill() {
+    let b = sandbox();
+    let d = json(&run(&b, &["skill", "list", "--json"]));
+    let names: Vec<_> = d["data"]["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(names, ["dots", "dots-migrate"], "{d}");
+    let files = d["data"]["skills"][1]["files"].as_array().unwrap();
+    assert!(files.iter().any(|f| f == "SKILL.md"));
+    assert!(files.iter().any(|f| f == "references/pitfalls.md"));
+    let human = run(&b, &["skill", "list"]);
+    assert!(human.stdout.contains("dots-migrate"), "{}", human.stdout);
+}
+
+#[test]
+fn installing_the_migration_skill_writes_its_files_into_a_temp_agent_dir() {
+    let b = sandbox();
+    std::fs::create_dir_all(b.home.join(".claude")).unwrap();
+    let o = run(&b, &["skill", "install", "dots-migrate", "--agent", "claude"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let dir = b.home.join(".claude/skills/dots-migrate");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skill/dots-migrate");
+    for rel in [
+        "SKILL.md",
+        "references/mapping.md",
+        "references/templates.md",
+        "references/pitfalls.md",
+        "references/migration-md.md",
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(dir.join(rel)).unwrap(),
+            std::fs::read_to_string(root.join(rel)).unwrap(),
+            "{rel}"
+        );
+    }
+    // only the named skill was installed, and nothing touched the sentinel HOME
+    assert!(!b.home.join(".claude/skills/dots").exists());
+    assert!(!b.tmp.path().join("sentinel").exists());
+    let skill = std::fs::read_to_string(dir.join("SKILL.md")).unwrap();
+    assert!(skill.starts_with("---\nname: dots-migrate\n"));
+}
+
+#[test]
+fn the_migration_skill_keeps_its_promises() {
+    // The skill is prose, so pin the rules the task requires: a worktree branch, backups,
+    // MIGRATION.md, no apply before the user agrees, a cutover checklist with rollback.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skill/dots-migrate");
+    let skill = std::fs::read_to_string(root.join("SKILL.md")).unwrap();
+    for needle in [
+        "migrate-to-dots",
+        "git -C \"$OLD\" worktree add",
+        "MIGRATION.md",
+        "Never run `dots apply`",
+        "Back up before every delete or overwrite",
+        "Never read or commit secrets",
+        "dots restore",
+        "cutover",
+    ] {
+        assert!(skill.contains(needle), "SKILL.md lacks {needle:?}");
+    }
+    // every reference it names exists
+    for rel in ["mapping", "templates", "pitfalls", "migration-md"] {
+        assert!(skill.contains(&format!("references/{rel}.md")), "{rel}");
+        assert!(root.join(format!("references/{rel}.md")).is_file(), "{rel}");
+    }
 }

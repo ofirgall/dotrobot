@@ -18,7 +18,7 @@ The CLI SHALL expose exactly these top-level commands in v1:
 - `init`, `apply`, `plan`, `status`, `outdated`, `why`, `which`, `bins`, `doctor`, `facts`;
 - `upgrade`, `pin`, `unpin`, `remove`, `migrate`, `add`, `search`, `sources`, `pull`, `eject`, `uneject`;
 - `todo`, `adopt`, `try`, `use`, `roots`, `diff`, `log`, `verify`, `restore`;
-- `config`, `questions`, `show`, `override`, `skill`, `lint`, `lock`, `import`, `completions`.
+- `config`, `questions`, `show`, `override`, `skill`, `lint`, `lock`, `completions`.
 
 Unknown commands SHALL fail with a "did you mean" suggestion.
 
@@ -71,10 +71,9 @@ Each command SHALL accept exactly the positional arguments and flags in the sign
 | `questions` | (none) |
 | `show` | `<address> [--effective]` |
 | `override` | `list \| edit <address> [--machine] \| diff <address>` |
-| `skill` | `install [--agent <id>...]` |
+| `skill` | `install [<name>...] [--agent <id>...] \| list` |
 | `lint` | (none) |
 | `lock` | `--fix` |
-| `import` | `dotbot <file>... \| scan <dir>` |
 | `completions` | `<bash\|zsh\|fish\|pwsh>` |
 
 #### Scenario: Mutually exclusive flags

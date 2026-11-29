@@ -50,7 +50,6 @@ pub const VALID_INVOCATIONS: &[&[&str]] = &[
     &["skill", "install", "--agent", "claude"],
     &["lint"],
     &["lock", "--fix"],
-    &["import", "dotbot", "a.yaml", "b.yaml"],
     &["completions", "zsh"],
 ];
 

@@ -74,7 +74,5 @@ Usage: dots lint
 
 Usage: dots lock --fix
 
-Usage: dots import dotbot <file>... | scan <dir>
-
 Usage: dots completions <bash|zsh|fish|pwsh>
 

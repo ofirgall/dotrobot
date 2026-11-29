@@ -215,7 +215,7 @@ dots apply
 
 **Can a repo I add from run code on my machine?** Only with your consent. Its commit is pinned, so nothing changes until you run `dots pull`. That update shows script diffs first. Set `scripts = "deny"` on an upstream to take only its declarative packages (brew/apt/cargo installs, configs) and none of its scripts. Scripts are not sandboxed: when you allow them, they run as you.
 
-**Coming from dotbot?** `dots import dotbot install.conf.yaml` (planned) converts your links, and turns shell steps into script packages that are flagged until they have checks.
+**Coming from dotbot?** install the migration skill with `dots skill install dots-migrate` and point your agent at your dotfiles directory. It works on a `migrate-to-dots` branch in a worktree, backs up before every change, turns links, shell steps and installs into packages, and ends with a per-machine cutover checklist.
 </details>
 
 ## Roadmap
@@ -224,7 +224,7 @@ dots apply
 - [x] **v0.1**: packages, bundles, brew/apt/cargo/uv, links and generated configs, `status`/`plan`/`apply`
 - [x] **v0.2**: overrides, settings, platform rules, lock file, manual steps (`dots todo`), services, Windows (winget, scripts)
 - [ ] **v0.3**: `add`/`search`/`pull` (worktree trials with `dots try` are in)
-- [ ] Later: scoop, browser extensions, dotbot importer (`dots import`)
+- [ ] Later: scoop, browser extensions, migration skill (`dots-migrate`, v0.4)
 
 Watch the repo to follow along, or open an issue to challenge the design while it's still cheap to change.
 

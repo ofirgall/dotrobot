@@ -43,8 +43,19 @@ The published installer SHALL download the right static binary for the OS and ar
 - **THEN** the installer aborts and installs nothing
 
 ### Requirement: Skill install
-`dots skill install [--agent <id>...]` SHALL install the bundled dots agent skill into each selected agent's skills dir. The default is every detected agent.
+`dots skill install [<name>...] [--agent <id>...]` SHALL install the bundled agent skills into each selected agent's skills dir: `dots` (setting up and debugging a machine) and `dots-migrate` (migrating from another dotfiles setup). Without names it installs every bundled skill. The default agents are every detected agent. `dots skill list` SHALL list the bundled skills and where each is installed.
 
 #### Scenario: Claude only
 - **WHEN** `dots skill install --agent claude` runs
 - **THEN** `~/.claude/skills/dots/SKILL.md` exists and matches the bundled skill
+
+#### Scenario: Migration skill
+- **WHEN** `dots skill install dots-migrate --agent claude` runs
+- **THEN** `~/.claude/skills/dots-migrate/SKILL.md` and its `references/` files exist and match the bundled ones, and `~/.claude/skills/dots` is not touched
+
+### Requirement: Coming from another tool
+A user with an existing dotfiles setup (dotbot, stow, chezmoi-lite, install scripts, a Brewfile) SHALL be pointed to the `dots-migrate` skill, not to an import command: the README and the `dots` skill SHALL name `dots skill install dots-migrate` as the way in. dots SHALL NOT convert another tool's files itself.
+
+#### Scenario: No import command
+- **WHEN** a user looks for a way to convert their dotbot config
+- **THEN** the documentation says to install the `dots-migrate` skill and point their agent at the dotfiles directory, and `dots import` does not exist

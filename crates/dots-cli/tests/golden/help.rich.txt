@@ -51,7 +51,6 @@ Tasks and roots:
   roots        List known roots
 
 Other:
-  import       Import an existing dotfiles setup
   skill        Install the dots skill for coding agents
   completions  Print a shell completion script
 

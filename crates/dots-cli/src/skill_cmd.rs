@@ -7,7 +7,8 @@
 //! under `[provider.agent-skill.agents]`. Without `--agent`, every agent found on this machine
 //! is used. A skill a package of the user's repo already places there is left to that package.
 //!
-//! More bundled skills are added to [`BUNDLED`]; nothing else changes.
+//! More bundled skills are added to [`BUNDLED`]; nothing else changes. `dots-migrate` is the
+//! migration skill that replaced the old `dots import` command.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -29,11 +30,39 @@ pub struct Bundled {
 }
 
 /// Every skill `dots skill install` knows.
-pub const BUNDLED: &[Bundled] = &[Bundled {
-    name: "dots",
-    summary: "teaches an agent to set up and debug a machine with dots",
-    files: &[("SKILL.md", include_str!("../../../skill/dots/SKILL.md"))],
-}];
+pub const BUNDLED: &[Bundled] = &[
+    Bundled {
+        name: "dots",
+        summary: "teaches an agent to set up and debug a machine with dots",
+        files: &[("SKILL.md", include_str!("../../../skill/dots/SKILL.md"))],
+    },
+    Bundled {
+        name: "dots-migrate",
+        summary: "migrates an existing dotfiles directory (dotbot, stow, scripts, Brewfile) to dots, in a worktree, with a cutover checklist",
+        files: &[
+            (
+                "SKILL.md",
+                include_str!("../../../skill/dots-migrate/SKILL.md"),
+            ),
+            (
+                "references/mapping.md",
+                include_str!("../../../skill/dots-migrate/references/mapping.md"),
+            ),
+            (
+                "references/templates.md",
+                include_str!("../../../skill/dots-migrate/references/templates.md"),
+            ),
+            (
+                "references/pitfalls.md",
+                include_str!("../../../skill/dots-migrate/references/pitfalls.md"),
+            ),
+            (
+                "references/migration-md.md",
+                include_str!("../../../skill/dots-migrate/references/migration-md.md"),
+            ),
+        ],
+    },
+];
 
 pub fn run(ctx: &Context, action: &SkillAction) -> Report {
     match action {
