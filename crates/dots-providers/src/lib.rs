@@ -16,6 +16,8 @@ pub mod custom;
 pub mod fetch;
 pub mod font;
 pub mod git;
+pub mod mas;
+pub mod npm;
 pub(crate) mod pathsrc;
 mod runner;
 pub mod script;

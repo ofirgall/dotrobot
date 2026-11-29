@@ -15,6 +15,8 @@ use dots_providers::brew::BrewProvider;
 use dots_providers::cargo::CargoProvider;
 use dots_providers::custom::{CustomDef, CustomProvider};
 use dots_providers::git::GitProvider;
+use dots_providers::mas::MasProvider;
+use dots_providers::npm::NpmProvider;
 use dots_providers::script::{ScriptConfig, ScriptEnv, ScriptProvider};
 use dots_providers::uv::UvProvider;
 use dots_providers::vscode_ext::VscodeExtProvider;
@@ -203,6 +205,12 @@ pub fn shared_registry(ctx: &Ctx) -> Registry {
     }
     if enabled(ctx, "font") {
         r.register(Box::new(dots_providers::font::FontProvider::for_ctx(ctx)));
+    }
+    if enabled(ctx, "npm") {
+        r.register(Box::new(NpmProvider::for_ctx(ctx)));
+    }
+    if enabled(ctx, "mas") {
+        r.register(Box::new(MasProvider::for_ctx(ctx)));
     }
     r
 }
