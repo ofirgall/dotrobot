@@ -312,7 +312,7 @@ fn dry_run_places_nothing() {
 conformance_test!(font_conforms, {
     let fx = ConformanceFixture::new("present", "absent")
         .exact_version("2.0.0")
-        .in_process();
+        .in_process_exec();
     let root = fx.sandbox_dir().to_path_buf();
     for n in ["present", "absent"] {
         write(&root.join(format!("src/{n}/{n}.ttf")), n);

@@ -357,7 +357,21 @@ provider_struct!(Cargo { locked: Option<bool>, git: Option<String>, rev: Option<
 provider_struct!(Uv { kind: Option<String>, python: Option<String>, requirements: Option<String>, path: Option<String>, git: Option<String>, rev: Option<String>, git_fetch_with_cli: bool, break_system_packages: bool });
 provider_struct!(Npm {});
 provider_struct!(GitProvider { url: Option<String>, rev: Option<String> });
-provider_struct!(GithubRelease { repo: Option<String>, asset: Option<String>, sha256: Option<String>, version: Option<String> });
+// `archive` and its alias `github-release`. `source = "github:owner/repo"` (or the older `repo`)
+// picks a GitHub release; `asset` is a regex or a table keyed `<os>-<arch>`; `sha256` a hash
+// or `{ url, parse }`; `latest` is `{ url, parse }`; `extract` is `{ strip, to }`; `kind`
+// overrides the type the file name implies.
+provider_struct!(Archive {
+    url: Option<String>,
+    source: Option<String>,
+    repo: Option<String>,
+    asset: Option<Value>,
+    sha256: Option<Value>,
+    latest: Option<Value>,
+    extract: Option<Value>,
+    kind: Option<String>,
+    version: Option<String>,
+});
 provider_struct!(Script {
     check: Option<String>,
     version: Option<String>,
@@ -449,7 +463,9 @@ pub enum ProviderConfig {
     Uv(Uv),
     Npm(Npm),
     Git(GitProvider),
-    GithubRelease(GithubRelease),
+    Archive(Archive),
+    /// The alias of `archive`: the same keys and behaviour.
+    GithubRelease(Archive),
     Script(Script),
     /// `winget`, `scoop`, `mas`, `pacman`, `dnf`.
     Plain {
@@ -477,6 +493,7 @@ impl ProviderConfig {
             Self::Uv(_) => "uv",
             Self::Npm(_) => "npm",
             Self::Git(_) => "git",
+            Self::Archive(_) => "archive",
             Self::GithubRelease(_) => "github-release",
             Self::Script(_) => "script",
             Self::Plain { id, .. } | Self::Custom { id, .. } => id,
@@ -509,7 +526,7 @@ impl ProviderConfig {
             Self::Uv(p) => c!(p),
             Self::Npm(p) => c!(p),
             Self::Git(p) => c!(p),
-            Self::GithubRelease(p) => c!(p),
+            Self::Archive(p) | Self::GithubRelease(p) => c!(p),
             Self::Script(p) => c!(p),
             // `id` is the package manager's own identifier (`winget`'s `Git.Git`): it names the
             // package there unless `name` says otherwise.
@@ -575,6 +592,7 @@ impl ProviderConfig {
             "uv" => Self::Uv(serde_json::from_value(v)?),
             "npm" => Self::Npm(serde_json::from_value(v)?),
             "git" => Self::Git(serde_json::from_value(v)?),
+            "archive" => Self::Archive(serde_json::from_value(v)?),
             "github-release" => Self::GithubRelease(serde_json::from_value(v)?),
             "script" => Self::Script(serde_json::from_value(v)?),
             "winget" | "scoop" | "mas" | "pacman" | "dnf" => {

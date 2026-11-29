@@ -910,6 +910,44 @@ fn a_scripts_fetch_hash_is_recorded_on_first_use_and_checked_afterwards() {
     assert!(!b.home.join("tool.ver").exists());
 }
 
+#[test]
+fn an_archives_hash_is_recorded_with_its_tag_and_a_republished_asset_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("tool-bin");
+    write(&file, "original");
+    let url = serve(file.clone());
+    let b = sandbox(&[(
+        "tool".to_string(),
+        format!("[providers.archive]\nurl = \"{url}\"\nbins = [\"tool\"]\n"),
+    )]);
+    let env = [("DOTS_PROVIDERS", "archive")];
+    let o = run_env(&b, &env, &["apply", "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let placed = b.home.join(".local/share/dots/archive/tool");
+    assert_eq!(
+        std::fs::read_to_string(placed.join(if cfg!(windows) { "tool.exe" } else { "tool" }))
+            .unwrap(),
+        "original"
+    );
+    let text = lock_text(&b);
+    assert!(text.contains("item = \"archive:tool\""), "{text}");
+    assert!(
+        text.contains("rev = \"latest\"") && text.contains("sha256 = \""),
+        "{text}"
+    );
+    // The asset changes under the same tag and the install is redone: refused, nothing placed.
+    std::fs::remove_dir_all(b.home.join(".local/share/dots/archive")).unwrap();
+    write(&file, "tampered");
+    let o = run_env(&b, &env, &["apply", "--yes", "--json"]);
+    assert_eq!(o.code, 1, "{}{}", o.stdout, o.stderr);
+    assert!(
+        o.stdout.contains("integrity-mismatch") || o.stdout.contains("checksum mismatch"),
+        "{}",
+        o.stdout
+    );
+    assert!(!placed.exists());
+}
+
 // ------------------------------------------------------------------ versions through the CLI
 
 #[test]

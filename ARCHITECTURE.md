@@ -422,7 +422,7 @@ Why it is shaped this way:
 | `browser-ext` | browser profile dirs (§5.2.1) | AMO API (Firefox); none for the Chrome Web Store | external-extension file or policy | No (stores auto-update) | `policy` method only |
 | `pacman`, `dnf` | later; the trait is the same as apt's | | | | yes |
 
-`archive` (§5.2.5) replaces `download_latest_release` in `helpers.sh`. Installer scripts piped from `curl` become `script` `fetch` (§5.3). It uses a checksum if the release publishes one. When none is published, `dots` records the SHA-256 of the asset in the lock on first install (trust on first use) and warns if the asset for the same tag later changes.
+`archive` (§5.2.5) replaces `download_latest_release` in `helpers.sh`. Installer scripts piped from `curl` become `script` `fetch` (§5.3). It uses a checksum if the release publishes one. When none is published, `dots` records the SHA-256 of the asset in the lock on first install (trust on first use) and refuses a later download of the same tag whose hash differs (`integrity-mismatch`: the asset was republished).
 
 **apt repositories.** An apt package may name the repository it comes from. The PPA is no longer refused:
 
@@ -635,6 +635,8 @@ asset  = { linux-x86_64 = "bluetuith_.*_Linux_x86_64.tar.gz", macos-aarch64 = "�
   - a `.deb` is installed with `dpkg -i` and needs root (the taskwarrior-tui case);
   - a `.vsix` is handed to `vscode-ext` (codelldb).
 - **Checksums.** A published checksum is verified first. Otherwise the asset hash is recorded on first install and checked on every later download (§6.6).
+- **Keys.** `url` (template) or `source = "github:owner/repo"` (legacy `repo` still read) with `asset` (a regex, or a table keyed `<os>-<arch>` with `<os>`/`default` fallbacks; it must match exactly one release asset); `latest = { url, parse }` (`parse` is `regex:<re>`, `json:<dotted.path>` or none: the first line); `sha256` (a hash or `{ url, parse }`, `parse = "sums"` reads a `sha256sum` file); `extract = { strip, to }` (`to` defaults to `{data}/archive/<pkg>` and must be inside the home directory; a directory dots did not make is never replaced); `bins` (paths inside the extracted directory, linked into `~/.local/bin`; copied or hard-linked on Windows); `kind` overrides the type the file name implies. Template placeholders: `{version}`, `{tag}`, `{os}` (`linux`/`darwin`/`windows`; `{os|raw}` gives `macos`), `{arch}` (`x86_64`/`aarch64`; `{arch|go}` gives `amd64`/`arm64`, `{arch|x64}` gives `x64`/`arm64`), `{data}`, `{home}`, `{pkg}`. `[providers.github-release]` is the same table under another name. `tar.gz`, `tgz`, `tar` and `zip` are extracted in process (no `tar` binary needed, so `.zip` and `.exe` work on Windows); other compressions (`tar.xz`) are an error until a decompressor is added.
+- **Integrity order.** The publisher's checksum is checked first (an author `sha256`, the GitHub asset `digest`, a `<asset>.sha256` or a `checksums`/`sha256sums` asset of the release). Then the hash the lock recorded under `[[content]] item = "archive:<pkg>"` (`rev` = tag, `sha256`) is checked when the tag is the same. A new tag replaces the row. Nothing is extracted before both pass. The logic is the single function `archive::verify_download`, so the shared verification helper can take it over.
 - **What it replaces:** `download_latest_release` in `helpers.sh`, `install_go.sh`, Zig in `install_ghostty.sh`, proton-ge (with `extract.to` under Steam's `compatibilitytools.d`) and win32yank.
 
 ### 5.2.6 Bundled provider definitions

@@ -233,3 +233,30 @@ A plain command line becomes the action's argv; one using shell syntax runs as
 `/bin/sh -c <line>`. For the example above, a package declaring
 `[providers.go] source = "github.com/x/y"` plans `go install github.com/x/y@latest`. Custom
 providers have no `uninstall`, no pin and no `latest`; the plan says "cannot uninstall".
+
+## `npm`, `archive` and `mas`
+
+```toml
+[providers.npm]                       # global packages in ~/.npm-packages (or $NPM_CONFIG_PREFIX)
+
+[providers.archive]                   # Go from go.dev; github-release is the same table
+url     = "https://go.dev/dl/go{version}.{os}-{arch|go}.tar.gz"
+latest  = { url = "https://go.dev/VERSION?m=text", parse = "regex:^go(\\S+)" }
+extract = { strip = 1, to = "{data}/go" }
+bins    = ["bin/go", "bin/gofmt"]
+
+[providers.github-release]
+source = "github:darkhz/bluetuith"
+asset  = { linux-x86_64 = "bluetuith_.*_Linux_x86_64.tar.gz", macos-aarch64 = "bluetuith_.*_Darwin_arm64.tar.gz" }
+bins   = ["bluetuith"]
+
+[providers.mas]                       # macOS only
+id = "497799835"
+```
+
+`npm` runs every command with `NPM_CONFIG_PREFIX` set to the managed prefix, batches installs
+(`npm install -g a@1 b`) and reads `bins` from each package's `package.json`. `archive` does its
+download and extraction in process, so its `exec` runs no command except `dpkg -i` for a `.deb`
+(a root action); the conformance fixture marks this with `in_process_exec()`. A republished
+asset (same tag, different hash than `dots.lock` recorded) fails with `integrity-mismatch`.
+`mas` installs and upgrades by App Store id; it cannot install a given version or uninstall.

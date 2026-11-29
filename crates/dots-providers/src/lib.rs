@@ -10,6 +10,7 @@ use dots_facts::Facts;
 
 pub mod apt;
 pub mod apt_repo;
+pub mod archive;
 pub mod brew;
 pub mod cargo;
 pub mod custom;

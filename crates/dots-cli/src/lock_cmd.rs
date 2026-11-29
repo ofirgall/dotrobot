@@ -175,6 +175,23 @@ pub fn first_use_hashes(
         row.sha256 = Some(hash);
         rows.push(row);
     }
+    // An archive records the tag and the hash of what it downloaded: a later download of the
+    // same tag that hashes differently is refused (`integrity-mismatch`); a new tag replaces
+    // the row.
+    for (pkg, p) in &scripts.1 {
+        let ok = report
+            .steps
+            .iter()
+            .any(|s| s.package == *pkg && s.status == dots_engine::StepStatus::Ok);
+        let Some(f) = p.fetched().filter(|_| ok) else {
+            continue;
+        };
+        let mut row = dots_lock::ContentRow::new(&crate::providers::archive_item(pkg));
+        row.rev = Some(f.tag);
+        row.url = Some(f.url);
+        row.sha256 = Some(f.sha256);
+        rows.push(row);
+    }
     rows
 }
 

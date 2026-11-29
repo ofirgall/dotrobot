@@ -48,9 +48,13 @@ pub struct ConformanceFixture {
     /// The provider instance manages one package only (per-package providers such as
     /// `script`): the suite uses `missing_pkg` alone, which must be absent until installed.
     pub single_package: bool,
-    /// The provider does its work in-process (copies files): `exec` need not run a command
-    /// equal to `Action.argv`.
-    pub in_process: bool,
+    /// The provider does its install in process (download, extract) and runs no command for
+    /// it: `exec` need not run `Action.argv` (it is the plan's description of the step). The
+    /// dry-run and log checks still apply.
+    pub in_process_exec: bool,
+    /// Downloads in the suite's context (default: the real fetcher, which the suite never
+    /// reaches for providers that do not download).
+    pub fetcher: Option<Arc<dyn dots_providers::Fetcher>>,
     /// Records every command the provider runs.
     pub recorder: Arc<RecordingRunner>,
     sandbox: TempDir,
@@ -73,7 +77,8 @@ impl ConformanceFixture {
             exact_version: None,
             facts,
             single_package: false,
-            in_process: false,
+            in_process_exec: false,
+            fetcher: None,
             recorder: Arc::new(RecordingRunner::new()),
             sandbox,
         }
@@ -85,9 +90,15 @@ impl ConformanceFixture {
         self
     }
 
-    /// For providers that place files themselves instead of running `Action.argv`.
-    pub fn in_process(mut self) -> Self {
-        self.in_process = true;
+    /// Serve downloads from `f` (a fake: tests never use the network).
+    pub fn fetcher(mut self, f: Arc<dyn dots_providers::Fetcher>) -> Self {
+        self.fetcher = Some(f);
+        self
+    }
+
+    /// For providers that act in process (see [`Self::in_process_exec`]).
+    pub fn in_process_exec(mut self) -> Self {
+        self.in_process_exec = true;
         self
     }
 
@@ -121,14 +132,18 @@ impl ConformanceFixture {
         env.insert("HOME".to_string(), self.facts.home.clone());
         let log_dir = root.join("state/logs/run-1");
         let _ = std::fs::create_dir_all(&log_dir);
-        Ctx {
+        let mut ctx = Ctx {
             runner: self.recorder.clone(),
             env,
             home: PathBuf::from(&self.facts.home),
             cache_dir: root.join("cache"),
             log_dir,
             ..Ctx::default()
+        };
+        if let Some(f) = &self.fetcher {
+            ctx.fetcher = f.clone();
         }
+        ctx
     }
 
     /// The default suite context: `PATH` is empty, so nothing may rely on it.
@@ -507,7 +522,7 @@ fn exec_checks(
         fail(f, "exec", "exec reported failure for a valid install");
     }
     let cmds = fx.recorder.commands();
-    if !fx.in_process && !cmds.iter().any(|c| c.argv() == action.argv) {
+    if !fx.in_process_exec && !cmds.iter().any(|c| c.argv() == action.argv) {
         fail(
             f,
             "exec-argv",

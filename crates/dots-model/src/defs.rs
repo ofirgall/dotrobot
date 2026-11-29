@@ -72,10 +72,19 @@ const UV: Ty = provider!(
 );
 const NPM: Ty = provider!();
 const GIT: Ty = provider!(("url", Ty::Str), ("rev", Ty::Str));
-const GITHUB_RELEASE: Ty = provider!(
+const REMOTE_VALUE: Ty = Ty::Table(&[("url", Ty::Str), ("parse", Ty::Str)]);
+const ARCHIVE: Ty = provider!(
+    ("url", Ty::Str),
+    ("source", Ty::Str),
     ("repo", Ty::Str),
-    ("asset", Ty::Str),
-    ("sha256", Ty::Str),
+    ("asset", Ty::Alt(&[Ty::Str, Ty::Map(&Ty::Str)])),
+    ("sha256", Ty::Alt(&[Ty::Str, REMOTE_VALUE])),
+    ("latest", REMOTE_VALUE),
+    ("extract", Ty::Table(&[("strip", Ty::Int), ("to", Ty::Str)])),
+    (
+        "kind",
+        Ty::Enum(&["tar", "tar.gz", "zip", "binary", "deb", "vsix"])
+    ),
     ("version", Ty::Str)
 );
 const SCRIPT: Ty = provider!(
@@ -131,7 +140,7 @@ pub fn provider_ty(id: &str) -> Option<&'static Ty> {
         "uv" => &UV,
         "npm" => &NPM,
         "git" => &GIT,
-        "github-release" => &GITHUB_RELEASE,
+        "archive" | "github-release" => &ARCHIVE,
         "script" => &SCRIPT,
         "winget" => &WINGET,
         "scoop" | "mas" | "pacman" | "dnf" => &PLAIN,
@@ -151,6 +160,7 @@ pub const BUILTIN_PROVIDERS: &[&str] = &[
     "uv",
     "npm",
     "git",
+    "archive",
     "github-release",
     "script",
     "winget",

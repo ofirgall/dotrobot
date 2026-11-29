@@ -11,6 +11,7 @@ use dots_core::Dirs;
 use dots_facts::Facts;
 use dots_model::{ProviderConfig, Repo};
 use dots_providers::apt::AptProvider;
+use dots_providers::archive::ArchiveProvider;
 use dots_providers::brew::BrewProvider;
 use dots_providers::cargo::CargoProvider;
 use dots_providers::custom::{CustomDef, CustomProvider};
@@ -255,7 +256,12 @@ pub fn registry(
 /// The script provider instances of a run, by package, so the caller can read what they
 /// downloaded (`ScriptProvider::fetched_sha256`) once they have run.
 #[derive(Default)]
-pub struct ScriptHandles(pub std::collections::BTreeMap<String, std::sync::Arc<ScriptProvider>>);
+pub struct ScriptHandles(
+    pub std::collections::BTreeMap<String, std::sync::Arc<ScriptProvider>>,
+    /// The `archive` instances, by package: they share their download record with the
+    /// registered copy (`ArchiveProvider::fetched`).
+    pub std::collections::BTreeMap<String, ArchiveProvider>,
+);
 
 /// A script provider shared with [`ScriptHandles`]: the registry owns a box, the caller keeps
 /// the `Arc`.
@@ -323,6 +329,7 @@ impl dots_providers::Provider for Shared {
 /// without a `url`): every call fails with `schema-invalid-value` and a `file:line`, so the
 /// package fails in plan and apply instead of silently dropping out.
 struct Invalid {
+    id: &'static str,
     message: String,
 }
 
@@ -338,7 +345,7 @@ impl Invalid {
 
 impl dots_providers::Provider for Invalid {
     fn id(&self) -> &'static str {
-        "script"
+        self.id
     }
     fn caps(&self) -> dots_providers::Caps {
         dots_providers::Caps {
@@ -442,6 +449,7 @@ pub fn registry_with_handles(
                     reg.register_for(
                         name,
                         Box::new(Invalid {
+                            id: "script",
                             message: format!(
                                 "schema-invalid-value: {file}:{line}: `providers.script.fetch` needs a `url`"
                             ),
@@ -473,6 +481,43 @@ pub fn registry_with_handles(
                         reg.register_for(name, Box::new(Shared(shared)));
                     }
                 }
+                ProviderConfig::Archive(a) | ProviderConfig::GithubRelease(a)
+                    if enabled(ctx, cfg.id()) =>
+                {
+                    let id: &'static str = if cfg.id() == "archive" {
+                        "archive"
+                    } else {
+                        "github-release"
+                    };
+                    let built = archive_config(a, &pkg.bins).and_then(|c| {
+                        ArchiveProvider::new(id, name, c, facts).map_err(|e| e.to_string())
+                    });
+                    match built {
+                        Ok(p) => {
+                            let pin = lock.content_for(&archive_item(name)).and_then(|c| {
+                                Some(dots_providers::archive::LockPin {
+                                    version: c.rev.clone()?,
+                                    sha256: c.sha256.clone()?,
+                                })
+                            });
+                            let p = p
+                                .with_dirs(&dirs.data, &dirs.cache, &dirs.home.join(".local/bin"))
+                                .with_lock_pin(pin);
+                            handles.1.insert(name.clone(), p.clone());
+                            reg.register_for(name, Box::new(p));
+                        }
+                        Err(message) => {
+                            let file = pkg.dir.join("package.toml").display().to_string();
+                            reg.register_for(
+                                name,
+                                Box::new(Invalid {
+                                    id,
+                                    message: format!("schema-invalid-value: {file}: {message}"),
+                                }),
+                            );
+                        }
+                    }
+                }
                 ProviderConfig::Git(g) if enabled(ctx, "git") => {
                     let native = g.name.clone().unwrap_or_else(|| name.clone());
                     if let Some(url) = &g.url {
@@ -488,6 +533,87 @@ pub fn registry_with_handles(
         }
     }
     (reg, handles)
+}
+
+/// The lock's `[[content]]` item for the asset an archive package downloaded (`rev` is the
+/// tag, `sha256` what the download hashed to).
+pub fn archive_item(pkg: &str) -> String {
+    format!("archive:{pkg}")
+}
+
+fn remote(v: &serde_json::Value, key: &str) -> Result<dots_providers::archive::Remote, String> {
+    let url = v.get("url").and_then(|u| u.as_str());
+    Ok(dots_providers::archive::Remote {
+        url: url
+            .ok_or_else(|| format!("`{key}` needs a `url`"))?
+            .to_string(),
+        parse: v.get("parse").and_then(|p| p.as_str()).map(String::from),
+    })
+}
+
+/// A package's `[providers.archive]` table as the provider reads it.
+fn archive_config(
+    a: &dots_model::Archive,
+    pkg_bins: &[String],
+) -> Result<dots_providers::archive::ArchiveConfig, String> {
+    use dots_providers::archive::{Asset, Checksum, Kind};
+    let repo = a
+        .repo
+        .clone()
+        .or_else(|| {
+            let s = a.source.as_deref()?;
+            Some(s.strip_prefix("github:").unwrap_or(s).to_string())
+        })
+        .map(|r| {
+            r.trim_start_matches("https://github.com/")
+                .trim_end_matches('/')
+                .to_string()
+        });
+    let asset = match &a.asset {
+        None => None,
+        Some(serde_json::Value::String(s)) => Some(Asset::Pattern(s.clone())),
+        Some(serde_json::Value::Object(m)) => Some(Asset::PerPlatform(
+            m.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                .collect(),
+        )),
+        Some(_) => return Err("`asset` is a regex or a table of regexes".into()),
+    };
+    let sha256 = match &a.sha256 {
+        None => None,
+        Some(serde_json::Value::String(s)) => Some(Checksum::Literal(s.clone())),
+        Some(v @ serde_json::Value::Object(_)) => Some(Checksum::Remote(remote(v, "sha256")?)),
+        Some(_) => return Err("`sha256` is a hash or `{ url, parse }`".into()),
+    };
+    let latest = a.latest.as_ref().map(|v| remote(v, "latest")).transpose()?;
+    let kind = match a.kind.as_deref() {
+        None => None,
+        Some("tar") => Some(Kind::Tar),
+        Some("tar.gz") => Some(Kind::TarGz),
+        Some("zip") => Some(Kind::Zip),
+        Some("binary") => Some(Kind::Binary),
+        Some("deb") => Some(Kind::Deb),
+        Some("vsix") => Some(Kind::Vsix),
+        Some(o) => return Err(format!("unknown `kind` `{o}`")),
+    };
+    let ex = a.extract.as_ref();
+    let mut bins = a.bins.clone();
+    if bins.is_empty() {
+        bins = pkg_bins.to_vec();
+    }
+    Ok(dots_providers::archive::ArchiveConfig {
+        url: a.url.clone(),
+        repo,
+        asset,
+        sha256,
+        latest,
+        strip: ex
+            .and_then(|e| e.get("strip")?.as_u64())
+            .map_or(0, |n| n as usize),
+        to: ex.and_then(|e| e.get("to")?.as_str()).map(String::from),
+        bins,
+        kind,
+    })
 }
 
 /// The lock's `[[content]]` item for the file a script package downloads.

@@ -81,7 +81,7 @@ the supervisor runs; a task starts once its wave's dependencies are merged.
 
 ## 7. v0.4: breadth
 
-- [ ] 7.1 (wave A) Implement `npm`, `archive` with its `github-release` alias (URL templates, asset regex and types, extraction, checksums, recorded hashes) and `mas`. Verify that the conformance suite passes, and the republished-asset scenario.
+- [x] 7.1 (wave A) Implement `npm`, `archive` with its `github-release` alias (URL templates, asset regex and types, extraction, checksums, recorded hashes) and `mas`. Verify that the conformance suite passes, and the republished-asset scenario.
 - [ ] 7.2 (wave B) Implement `browser-ext` (keys, external and policy methods, the shared policy file, installed and pending-restart state, the enable todo, latest-only versions). Verify every `browser-extensions` scenario against profile fixtures.
 - [ ] 7.3 (wave B) Implement `agent-skill` (agent targets, frontmatter overrides, patches, review, enforce by default). Verify every `agent-skill-packages` scenario.
 - [ ] 7.4 (wave B, with 7.3) Implement `dots skill install`. Verify the claude-only scenario.
