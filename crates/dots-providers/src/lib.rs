@@ -13,6 +13,7 @@ pub mod apt_repo;
 pub mod archive;
 pub mod brew;
 pub mod bundled;
+pub mod browser_ext;
 pub mod cargo;
 pub mod custom;
 pub mod fetch;
@@ -311,6 +312,15 @@ pub trait Provider: Send + Sync {
     /// shown in the plan. Asked only for installed packages the version rules leave alone, and
     /// must read local state only. Default: never.
     fn stale_reason(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
+        let _ = (ctx, spec);
+        None
+    }
+
+    /// `spec` is installed but does not show up yet: the program it lives in has to be
+    /// restarted first (a browser extension is picked up on the browser's next launch). The
+    /// reason is shown in `status` (`restart chrome`). Must read local state only. Default:
+    /// never.
+    fn pending_restart(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
         let _ = (ctx, spec);
         None
     }

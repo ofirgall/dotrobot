@@ -490,7 +490,7 @@ fn content_hash(files: &[(PathBuf, String)]) -> Result<String> {
 /// `DOTS_SYSTEM_TOOLS=<dir>` redirects the tools to `<dir>/<name>` (sandboxed runs and tests,
 /// the same switch the settings phase honors). Otherwise the known locations; `None` when the
 /// tool is not installed.
-fn tool(ctx: &Ctx, name: &str) -> Option<PathBuf> {
+pub(crate) fn tool(ctx: &Ctx, name: &str) -> Option<PathBuf> {
     if let Some(d) = ctx.env.get("DOTS_SYSTEM_TOOLS").filter(|v| !v.is_empty()) {
         return Some(Path::new(d).join(name));
     }
