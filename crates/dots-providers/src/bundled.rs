@@ -69,24 +69,41 @@ pub fn not_enabled_hint(id: &str) -> Option<String> {
     })
 }
 
+/// The keys of a provider definition (`[providers.<id>]` in `dots.toml`).
+pub const DEFINITION_KEYS: &[&str] = &[
+    "available",
+    "bootstrap",
+    "installed",
+    "version",
+    "install",
+    "upgrade",
+    "uninstall",
+    "latest",
+    "batch",
+    "shell",
+    "vars",
+    "review",
+    "lock",
+];
+
+/// The keys a package's `[providers.<id>]` block of a declarative provider takes: the common
+/// provider keys, `source` (what `{source}` stands for) and `version`.
+pub const PACKAGE_KEYS: &[&str] = &[
+    "name",
+    "id",
+    "bin",
+    "bins",
+    "shim",
+    "when",
+    "requires_sudo",
+    "source",
+    "version",
+];
+
 /// The definition keys of a table (a package's block may hold both a definition and its own
 /// `source`, `name`, ...).
 pub fn definition_keys(table: &Value) -> Value {
-    const KEYS: &[&str] = &[
-        "available",
-        "bootstrap",
-        "installed",
-        "version",
-        "install",
-        "upgrade",
-        "uninstall",
-        "latest",
-        "batch",
-        "shell",
-        "vars",
-        "review",
-        "lock",
-    ];
+    const KEYS: &[&str] = DEFINITION_KEYS;
     Value::Object(
         table
             .as_object()

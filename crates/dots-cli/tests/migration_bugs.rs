@@ -112,3 +112,44 @@ fn lint_and_plan_reject_a_missing_source() {
     let o = run(&b, &["plan", "--color", "never"]);
     assert!(o.stdout.contains(".aliases"), "{}{}", o.stdout, o.stderr);
 }
+
+/// Bug 49: declarative provider tables reject unknown keys like built-in ones do, listing the
+/// valid keys (`repo` is a common slip for `source`), in packages and in `dots.toml`.
+#[test]
+fn declarative_provider_tables_reject_unknown_keys() {
+    let b = sandbox(
+        &[("dash", "[providers.gh-ext]\nrepo = \"dlvhdr/gh-dash\"\n")],
+        "",
+    );
+    write(
+        &b.root.join("dots.toml"),
+        "schema = 1\nname = \"t\"\n[providers]\nuse = [\"gh-ext\"]\n",
+    );
+    let o = run(&b, &["lint", "--color", "never"]);
+    assert_eq!(o.code, 1, "{}{}", o.stdout, o.stderr);
+    assert!(o.stderr.contains("schema-unknown-key"), "{}", o.stderr);
+    assert!(o.stderr.contains("`repo`"), "{}", o.stderr);
+    assert!(
+        o.stderr.contains("source"),
+        "valid keys are listed: {}",
+        o.stderr
+    );
+    assert!(o.stderr.contains("package.toml:"), "{}", o.stderr);
+
+    // The right key passes.
+    write(
+        &b.root.join("packages/dash/package.toml"),
+        "schema = 1\nname = \"dash\"\n[providers.gh-ext]\nsource = \"dlvhdr/gh-dash\"\n",
+    );
+    let o = run(&b, &["lint", "--color", "never"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+
+    // An override table in dots.toml takes definition keys only.
+    write(
+        &b.root.join("dots.toml"),
+        "schema = 1\nname = \"t\"\n[providers]\nuse = [\"gh-ext\"]\n[providers.gh-ext]\nbatch = false\nrepo = \"x\"\n",
+    );
+    let o = run(&b, &["lint", "--color", "never"]);
+    assert_eq!(o.code, 1, "{}{}", o.stdout, o.stderr);
+    assert!(o.stderr.contains("dots.toml:7"), "{}", o.stderr);
+}

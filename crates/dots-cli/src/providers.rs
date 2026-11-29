@@ -696,6 +696,90 @@ pub fn custom_def(repo: &Repo, package: &str, id: &str) -> Option<CustomDef> {
     CustomDef::from_json(id, &table).ok()
 }
 
+/// Unknown keys in declarative provider tables: `[providers.<id>]` in `dots.toml` takes the
+/// definition keys, and a package's block of a declarative provider takes the common keys plus
+/// `source` and `version` (a definition it declares itself may also hold its own definition
+/// keys). Built-in provider tables are checked by the schema; this is the same
+/// `schema-unknown-key` for the ones the schema cannot know.
+pub fn declared_table_errors(repo: &Repo) -> Vec<dots_core::report::Diagnostic> {
+    use dots_core::report::{Diagnostic, Provenance};
+    use dots_providers::bundled;
+    let mut out = Vec::new();
+    let mut report = |file: String, line: Option<u32>, key: &str, valid: Vec<&str>, extra: &str| {
+        let mut v = valid;
+        v.sort_unstable();
+        v.dedup();
+        let l = line.unwrap_or(1).to_string();
+        let mut d = Diagnostic::from_code(
+            "schema-unknown-key",
+            &[("key", key), ("file", &file), ("line", &l)],
+        );
+        d.hint = format!("Valid keys here: {}.{extra}", v.join(", "));
+        out.push(d.with_provenance(Provenance {
+            source: "provider".into(),
+            file: Some(file),
+            line,
+            col: None,
+        }));
+    };
+    let manifest_file = repo.root.join("dots.toml").display().to_string();
+    for (id, table) in &repo.manifest.providers {
+        if id == "use" {
+            continue;
+        }
+        for k in table.as_object().into_iter().flat_map(|o| o.keys()) {
+            if !bundled::DEFINITION_KEYS.contains(&k.as_str()) {
+                let line = repo
+                    .manifest
+                    .spans
+                    .get(&format!("providers.{id}.{k}"))
+                    .map(|p| p.0);
+                report(
+                    manifest_file.clone(),
+                    line,
+                    k,
+                    bundled::DEFINITION_KEYS.to_vec(),
+                    " A package names what to install in its own `[providers.<id>]` block (`source = \"owner/repo\"`).",
+                );
+            }
+        }
+    }
+    let declared = |id: &str| {
+        repo.manifest.providers.contains_key(id)
+            || bundled::use_list(&repo.manifest.providers)
+                .iter()
+                .any(|u| u == id && bundled::is_bundled(u))
+            || repo
+                .packages
+                .values()
+                .any(|p| p.provider_defs.contains_key(id))
+    };
+    for (name, pkg) in &repo.packages {
+        let file = pkg.dir.join("package.toml").display().to_string();
+        for (id, cfg) in &pkg.providers {
+            let ProviderConfig::Custom { table, .. } = cfg else {
+                continue;
+            };
+            if !declared(id) {
+                continue;
+            }
+            for k in table.as_object().into_iter().flat_map(|o| o.keys()) {
+                if !bundled::PACKAGE_KEYS.contains(&k.as_str()) {
+                    let line = pkg.spans.get(&format!("providers.{id}.{k}")).map(|p| p.0);
+                    let extra = if matches!(k.as_str(), "repo" | "url" | "package" | "ext") {
+                        " `source` names what to install (`source = \"owner/repo\"`), `name` the provider's own name for it."
+                    } else {
+                        ""
+                    };
+                    report(file.clone(), line, k, bundled::PACKAGE_KEYS.to_vec(), extra);
+                }
+            }
+        }
+        let _ = name;
+    }
+    out
+}
+
 /// The path variables the providers of `package` fill for its files (`{plugin_config}` of a
 /// `herdr-plugin` package), each from its provider's `vars` command. A variable whose command
 /// fails (the plugin is not installed yet) is left out; a `dst` that needs it is then

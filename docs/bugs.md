@@ -240,3 +240,15 @@ an empty directory or a path listed in `.gitmodules`, the message says "src miss
 Tests: `dots-files/tests/files.rs::a_missing_source_is_an_error_and_a_missing_submodule_says_so`,
 `dots-cli/tests/migration_bugs.rs::lint_and_plan_reject_a_missing_source`. The `warny` lint fixture got the source file it
 named.
+
+### 49. A declarative or bundled provider table accepts unknown keys silently (real migration)
+
+**Fixed.** `[providers.gh-ext] repo = "dlvhdr/gh-dash"` was accepted and ignored (the install then ran with `{source}`
+falling back to the package name). `dots_cli::providers::declared_table_errors`, run when the repo loads, now reports
+`schema-unknown-key` with the file and line for: a package's block of a declarative or bundled provider (valid keys: `name`,
+`id`, `bin`, `bins`, `shim`, `when`, `requires_sudo`, `source`, `version`) and a `[providers.<id>]` table in `dots.toml`
+(valid keys: the definition keys, `available` ... `lock`). The hint lists the valid keys and, for `repo`, `url`, `package`
+or `ext`, says that `source` names what to install (gh-ext reads `{source}`, e.g. `owner/gh-name`; `name` is the native
+name). Tables of ids that are neither declared nor bundled are still skipped (they surface as unknown providers).
+
+Test: `dots-cli/tests/migration_bugs.rs::declarative_provider_tables_reject_unknown_keys`.

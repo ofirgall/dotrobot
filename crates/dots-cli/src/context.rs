@@ -172,6 +172,10 @@ pub fn load_repo(
     match Repo::load(&m.root) {
         Ok(l) => {
             m.warnings.extend(l.warnings);
+            let unknown = crate::providers::declared_table_errors(&l.value);
+            if !unknown.is_empty() {
+                return Err((unknown, m.warnings));
+            }
             // Platform tables and overrides, merged into the repo everything else reads.
             let (facts, extra) = (&m.facts, &m.machine.platform_extra);
             let chain_of =
