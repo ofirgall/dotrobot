@@ -135,3 +135,80 @@ bug 46. Only `inject` wrote through. (Settings merges are rendered files, so the
 
 Tests: `dots-files/tests/files.rs::inject_over_a_foreign_symlink_is_a_conflict_and_never_writes_through`,
 `inject_through_a_symlink_into_dots_state_is_not_a_conflict`, `copy_and_render_over_a_foreign_symlink_do_not_write_through`.
+
+### 49. `font` ignores fonts that are already in the font directory (v1 acceptance, Mac)
+
+`installed()` read only the ledger, so fonts copied there by hand were "missing" and the plan installed them again.
+
+**Fixed:** `installed()` also compares the package's local files (`src`) with the font directory by SHA-256; all present with
+identical bytes counts as installed (the engine adopts it like any install outside dots; nothing is written, and `remove`
+leaves files dots did not place). A file with different bytes, or a missing one, is not installed, and apply still refuses
+to overwrite a file dots did not place ("is not a font dots placed"). For an archive source (`url`, `source`+`asset`) the
+bytes are only known after the download, so those are compared at apply: identical files are taken over into the ledger
+without being rewritten (and without an `fc-cache` run when nothing was copied). `dots-cli` registers each font package's
+options with the provider so `installed()` knows what to look for.
+
+Tests (`dots-providers/tests/font.rs`): `identical_fonts_already_in_the_font_dir_count_as_installed`,
+`different_bytes_or_a_missing_file_is_not_installed_and_is_not_clobbered`,
+`apply_adopts_identical_files_into_the_ledger_without_rewriting_or_fc_cache`.
+
+Open question: a pre-existing archive-sourced font still plans an `install` (download) because `installed()` runs no network.
+
+### 50. `archive` refuses a pre-existing install: "already exists and dots did not create it" (v1 acceptance, Mac)
+
+**Fixed:** with no receipt, `installed()` reports `unknown` (a version nobody can read) when the target (`extract.to`, or
+the default owned directory) exists and holds every declared `bins` path (or is non-empty when none are declared). The
+engine then adopts it and does not install. A target that exists but is not recognisable still fails at apply, but `plan`
+now says so: the action line carries `[conflict: <dir> exists and dots did not create it; ...]`. Not applied for `.deb` /
+`.vsix` and when `extract.to` contains `{version}` / `{tag}` (the target is unknown without a version).
+
+Tests (`dots-providers/tests/archive.rs`): `an_install_outside_dots_with_the_expected_bins_is_adopted_not_refused`,
+`a_target_that_is_not_the_package_is_a_conflict_in_the_plan_and_in_apply`,
+`a_clean_target_plans_without_a_conflict_and_a_receipt_makes_it_ours`.
+
+Known leftover: an adopted install has no receipt, so no `~/.local/bin` links are made for it.
+
+### 51. `browser-ext` ignores extensions the browser profile already has (v1 acceptance, Mac)
+
+**Fixed:** `installed()` also asks the profiles (the package's `profiles`, else every profile, per the spec) of every
+browser the package targets on this machine: an entry in `Preferences` / `Secure Preferences`, or an `Extensions/<id>/`
+directory, counts as installed (version from the manifest or the directory name). It must be present in every target
+browser. A directory without a preferences entry is on disk but not `enabled`, so the "Enable <name>" manual action stays
+open. `method = "policy"` and `managed` packages are never satisfied by a hand install (the policy document is the point).
+
+Tests (`dots-providers/tests/browser_ext.rs`): `an_extension_the_profile_already_lists_counts_as_installed`,
+`an_extension_in_secure_preferences_or_the_extensions_dir_counts_too`,
+`an_extension_missing_from_a_target_browser_or_a_profile_is_not_installed`,
+`a_policy_package_is_not_satisfied_by_a_hand_install`.
+
+### 52. `[providers.archive] version` is accepted but never read (v1 acceptance)
+
+**Fixed:** `archive_config` passes it to `ArchiveConfig::version`: the release to install when the package itself names no
+version (the package's own `version` still wins). `latest()` reports it without a lookup, so changing it shows as an
+upgrade. Tests: `dots-providers/tests/archive.rs::the_version_key_is_what_gets_installed_and_what_latest_reports`.
+
+### 53. `font` ignores the wanted version; a url bump does not re-install (v1 acceptance)
+
+The archive download always resolved the latest release, `[providers.font]` had no `version`, and the ledger version was a
+content hash.
+
+**Fixed:** `[providers.font]` accepts `version` (the release; falls back to the package's `version`) and passes it through
+to the archive download, so a `{version}` url and a GitHub tag lookup use it. The ledger records the version and a
+fingerprint of the source (`url`, `source`, `asset`, `sha256`, `version`); `stale_reason` ("font source changed") makes a
+changed one show as an upgrade. A ledger written before the fingerprint existed is never stale.
+
+Tests (`dots-providers/tests/font.rs`):
+`a_changed_url_or_version_makes_an_installed_font_stale_and_the_version_reaches_the_download`,
+`downloads::the_version_key_selects_the_release_to_download`.
+
+### 54. Provider subprocesses do not see the `[env] vars` of active packages (v1 acceptance)
+
+`NPM_CONFIG_PREFIX` set by an `npm-prefix` package reached shells through env.sh but not `installed()`, `latest()` or the
+other planning queries: `with_env_path` only added `PATH`, and skipped a package that contributed only variables.
+
+**Fixed (general):** `with_env_path` folds every active package's `[env]` (path and vars, in package order, later packages
+winning) into the provider context's environment. The package value overrides the same variable in the real environment,
+as env.sh's `export` does in a shell; the apply phase already did the same for steps and hooks.
+
+Tests: `dots-cli/tests/provider_env.rs` (`a_vars_only_package_reaches_the_installed_query`,
+`the_package_value_wins_over_the_real_environment_like_env_sh_does`, `installs_see_the_variable_too`).

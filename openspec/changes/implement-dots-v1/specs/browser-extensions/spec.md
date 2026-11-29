@@ -33,7 +33,7 @@ Selecting `external` for Firefox SHALL be a resolve error that suggests `policy`
 - **THEN** one dots-owned policy file lists both, and policies dots does not own are left untouched
 
 ### Requirement: Installed and pending state
-dots SHALL read installed extensions from each profile's preferences (Chromium) or `extensions.json` (Firefox). Until the profile shows the extension, `apply` and `status` SHALL report `pending-restart`.
+dots SHALL read installed extensions from each profile's preferences (Chromium) or `extensions.json` (Firefox). Until the profile shows the extension, `apply` and `status` SHALL report `pending-restart`. An extension a profile already lists (in its preferences, or as an `Extensions/<id>` directory) in every targeted browser SHALL count as installed, except for `method = "policy"` and `managed` packages.
 
 #### Scenario: Before browser restart
 - **WHEN** apply has just written the external-extension file

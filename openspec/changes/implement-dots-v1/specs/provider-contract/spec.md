@@ -64,6 +64,8 @@ v1 SHALL ship these providers:
 - refuse a changed hash under the same tag;
 - choose the install step by asset type: archive, single binary, `.deb` (root) or `.vsix` (handed to `vscode-ext`);
 - extract into an owned user-level directory (`extract`), without sudo.
+- install the `version` of the table when the package names none;
+- adopt an install it did not make when the target directory holds every declared `bins` path (version unknown), and show a conflict in the plan when the target exists but is not recognisable.
 
 #### Scenario: Republished asset
 - **WHEN** a release asset for tag `v1.2` hashes differently from the hash in the lock
@@ -83,7 +85,7 @@ v1 SHALL ship these providers:
 - **THEN** it behaves exactly as `[providers.archive]` with the same keys
 
 ### Requirement: Fonts
-`font` SHALL install the font files (`files` globs inside an `archive` source, defaulting to `*.ttf` and `*.otf`) as owned files in the per-user font directory: `~/Library/Fonts` on macOS, `~/.local/share/fonts/dots/<pkg>/` on Linux, `%LOCALAPPDATA%\Microsoft\Windows\Fonts` on Windows. `installed()` SHALL read the ownership ledger and check that the files exist, without running any process. Linux SHALL run `fc-cache -f` once per run. Windows SHALL write owned `HKCU` Fonts registry values.
+`font` SHALL install the font files (`files` globs inside an `archive` source, defaulting to `*.ttf` and `*.otf`) as owned files in the per-user font directory: `~/Library/Fonts` on macOS, `~/.local/share/fonts/dots/<pkg>/` on Linux, `%LOCALAPPDATA%\Microsoft\Windows\Fonts` on Windows. `installed()` SHALL read the ownership ledger and check that the files exist, without running any process. Font files already in the font directory with the same bytes as the package's local files SHALL count as installed (adopted, not rewritten); a file with different bytes SHALL never be overwritten. An archive source is compared at apply, where identical files are taken over into the ledger. `[providers.font]` accepts `version`; a changed `url`, `asset` or `version` SHALL make the installed package stale (an upgrade). Linux SHALL run `fc-cache -f` once per run. Windows SHALL write owned `HKCU` Fonts registry values.
 
 #### Scenario: Font installed once per run fc-cache
 - **WHEN** three font packages are installed on Linux in one run

@@ -31,7 +31,7 @@ dots SHALL keep exactly one marked block, `# >>> dots env >>>` … `# <<< dots e
 - **THEN** the rc contains the block exactly once
 
 ### Requirement: Same env during runs
-Actions in a run SHALL see the environment that the packages installed earlier in the same run produced.
+Actions in a run SHALL see the environment that the packages installed earlier in the same run produced. Provider subprocesses (installed and latest queries, checks, installs, hooks) SHALL see the `vars` and `path` of every active package, and a package's variable SHALL take precedence over the same variable in the real environment, as in the generated env files.
 
 #### Scenario: Fresh tool on PATH
 - **WHEN** rustup is installed and a cargo package follows in the same run
