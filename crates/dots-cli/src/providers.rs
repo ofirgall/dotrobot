@@ -637,6 +637,74 @@ fn dependents_of(repo: &Repo, declaring: &str) -> Vec<String> {
         .collect()
 }
 
+/// The declaration of provider `id` as `package` sees it: one declared in a package it requires
+/// (or its own) first, else the repo's `[providers.<id>]` table or the bundled definition its
+/// `use` lists. `None` when there is no such declaration.
+pub fn custom_def(repo: &Repo, package: &str, id: &str) -> Option<CustomDef> {
+    use dots_providers::bundled;
+    let scoped = repo
+        .packages
+        .iter()
+        .filter(|(_, p)| p.provider_defs.contains_key(id))
+        .find(|(decl, _)| dependents_of(repo, decl).iter().any(|d| d == package));
+    let table = match scoped {
+        Some((_, p)) => Some(bundled::definition_keys(&p.provider_defs[id])),
+        None => bundled::effective(
+            id,
+            repo.manifest.providers.get(id),
+            &bundled::use_list(&repo.manifest.providers),
+        ),
+    }?;
+    CustomDef::from_json(id, &table).ok()
+}
+
+/// The path variables the providers of `package` fill for its files (`{plugin_config}` of a
+/// `herdr-plugin` package), each from its provider's `vars` command. A variable whose command
+/// fails (the plugin is not installed yet) is left out; a `dst` that needs it is then
+/// unresolved until it is.
+pub fn provider_vars(
+    repo: &Repo,
+    package: &str,
+    provider: &str,
+    facts: &Facts,
+    home: &Path,
+) -> std::collections::BTreeMap<String, String> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some(def) = custom_def(repo, package, provider) else {
+        return out;
+    };
+    if def.vars.is_empty() {
+        return out;
+    }
+    let Some(pkg) = repo.packages.get(package) else {
+        return out;
+    };
+    let cfg = pkg.providers.get(provider);
+    let native = cfg
+        .and_then(|c| c.common().name)
+        .unwrap_or_else(|| package.to_string());
+    let spec = dots_resolve::spec_for_in(&native, cfg, Some(&pkg.dir));
+    let ctx = Ctx {
+        home: home.to_path_buf(),
+        ..Ctx::default()
+    };
+    // Only the variables a file of the package names are worth a command.
+    let files = format!("{:?}", pkg.files);
+    let names: Vec<String> = def
+        .vars
+        .keys()
+        .filter(|k| files.contains(&format!("{{{k}}}")))
+        .cloned()
+        .collect();
+    let p = CustomProvider::new(def, facts);
+    for name in names {
+        if let Ok(Some(v)) = p.resolve_var(&ctx, &spec, &name) {
+            out.insert(name, v);
+        }
+    }
+    out
+}
+
 /// User-defined providers: the repo's `[providers.<id>]` tables, the bundled definitions its
 /// `[providers] use` lists (with the repo's table on top), and definitions a package declares
 /// in its own `package.toml` (visible to the package and its dependents only).

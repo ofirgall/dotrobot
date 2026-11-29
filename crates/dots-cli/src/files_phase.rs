@@ -28,6 +28,9 @@ enum Planned {
     File(Box<dots_files::FileStep>),
     /// The `[env]` files and the single rc inject, as one step.
     Env,
+    /// A file whose `dst` uses a variable its package's provider fills once the package is
+    /// installed (`{plugin_config}`): resolved again when its turn comes.
+    Deferred(String),
 }
 
 pub struct RepoFiles<'a> {
@@ -209,6 +212,28 @@ impl RepoFiles<'_> {
         for (name, in_scope) in scoped.chain(outside.into_iter().map(|n| (n, false))) {
             let Some(pkg) = self.rc.repo.packages.get(name) else {
                 continue;
+            };
+            // Variables the package's provider fills for its `dst`s (`{plugin_config}`).
+            let provider_ctx;
+            let ctx = match self.resolution.get(name).and_then(|r| r.chosen_provider()) {
+                Some(choice) => {
+                    let vars = crate::providers::provider_vars(
+                        &self.rc.repo,
+                        name,
+                        &choice.id,
+                        &self.rc.m.facts,
+                        &ctx.home,
+                    );
+                    if vars.is_empty() {
+                        ctx
+                    } else {
+                        let mut c = ctx.clone();
+                        c.vars.extend(vars);
+                        provider_ctx = c;
+                        &provider_ctx
+                    }
+                }
+                None => ctx,
             };
             let lookup = settings.lookup(name);
             let when = self.when_with(&lookup);
@@ -420,6 +445,45 @@ impl RepoFiles<'_> {
             .or_else(|| (self.rc.m.facts.os == "windows").then_some(Shell::PowerShell))
     }
 
+    /// Is `d` the failure of a `dst` that waits for a variable its package's provider fills?
+    fn waits_for_provider(&self, package: &str, d: &Diagnostic) -> bool {
+        let Some(var) = d
+            .message
+            .split("unknown name `")
+            .nth(1)
+            .and_then(|r| r.split('`').next())
+        else {
+            return false;
+        };
+        self.resolution
+            .get(package)
+            .and_then(|r| r.chosen_provider())
+            .and_then(|c| crate::providers::custom_def(&self.rc.repo, package, &c.id))
+            .is_some_and(|def| def.vars.contains_key(var))
+    }
+
+    /// Resolve a deferred package's files again (the provider's variables have values now) and
+    /// apply what is still to do.
+    fn apply_deferred(&self, package: &str, ctx: &FilesCtx) -> (bool, Option<String>) {
+        let r = self.resolved_files(&[package.to_string()], ctx);
+        if let Some((_, _, d)) = r.failures.first() {
+            return (false, Some(message(d)));
+        }
+        let mut last = (true, None);
+        for f in &r.files {
+            for step in dots_files::plan(std::slice::from_ref(f), ctx) {
+                if step.action == Action::Unchanged {
+                    continue;
+                }
+                last = result_of(dots_files::apply(&step, ctx));
+                if !last.0 {
+                    return last;
+                }
+            }
+        }
+        last
+    }
+
     fn env_ctx(&self, home: &Path) -> EnvCtx {
         let mut c = EnvCtx::new(home);
         c.vars = resolve_path_vars(&self.rc.repo.manifest.paths, self.rc.chain.levels());
@@ -549,6 +613,22 @@ impl FilesPhase for RepoFiles<'_> {
                     && s.action != Action::Remove
                     && s.error.is_none()
                     && is_dangling_link(&s.dst);
+                if s.action == Action::Failed
+                    && s.error
+                        .as_ref()
+                        .is_some_and(|d| self.waits_for_provider(&s.package, d))
+                {
+                    return FileStep {
+                        early: false,
+                        package: s.package.clone(),
+                        dst: tilde(&s.dst, req.home),
+                        kind: mode_word(s.mode).into(),
+                        detail: "resolved after install".into(),
+                        owned: false,
+                        action: "create".into(),
+                        payload: Payload::new(Planned::Deferred(s.package.clone())),
+                    };
+                }
                 FileStep {
                     early,
                     package: s.package.clone(),
@@ -584,25 +664,8 @@ impl FilesPhase for RepoFiles<'_> {
                     Ok(()) => (true, None),
                     Err(e) => (false, Some(e)),
                 },
-                Some(Planned::File(fs)) => {
-                    let out = dots_files::apply(fs, &ctx);
-                    match out.status {
-                        OutcomeStatus::Failed => (
-                            false,
-                            Some(
-                                out.error
-                                    .as_ref()
-                                    .map_or("file action failed".into(), message),
-                            ),
-                        ),
-                        OutcomeStatus::Skipped => (true, Some("left as is".to_string())),
-                        _ => (
-                            true,
-                            out.backup
-                                .map(|b| format!("existing file backed up to {}", b.display())),
-                        ),
-                    }
-                }
+                Some(Planned::File(fs)) => result_of(dots_files::apply(fs, &ctx)),
+                Some(Planned::Deferred(package)) => self.apply_deferred(package, &ctx),
             };
             done(FileStepResult {
                 step: s.clone(),
@@ -612,6 +675,26 @@ impl FilesPhase for RepoFiles<'_> {
             });
         }
         Ok(())
+    }
+}
+
+/// The outcome of one file action as `(ok, note)`.
+fn result_of(out: dots_files::FileOutcome) -> (bool, Option<String>) {
+    match out.status {
+        OutcomeStatus::Failed => (
+            false,
+            Some(
+                out.error
+                    .as_ref()
+                    .map_or("file action failed".into(), message),
+            ),
+        ),
+        OutcomeStatus::Skipped => (true, Some("left as is".to_string())),
+        _ => (
+            true,
+            out.backup
+                .map(|b| format!("existing file backed up to {}", b.display())),
+        ),
     }
 }
 

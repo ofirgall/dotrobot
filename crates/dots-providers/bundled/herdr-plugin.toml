@@ -3,7 +3,7 @@
 # a rev.
 available = "herdr --version"
 bootstrap = "herdr"
-installed = { cmd = "herdr plugin list --json", parse = "json:result.plugins[].{id: plugin_id, version: source.resolved_commit, source: source, enabled: enabled}" }
+installed = { cmd = "herdr plugin list --json", parse = "json:result.plugins[].{id: plugin_id, version: source.resolved_commit, source: source.resolved_commit, enabled: enabled}" }
 install   = { github = "herdr plugin install {source} {version:--ref } --yes", local = "herdr plugin link {source}" }
 # `--ref` moves a plugin to a rev; `herdr plugin update` only knows "latest".
 upgrade   = { github = "herdr plugin install {source} {version:--ref } --yes", local = "herdr plugin link {source}" }

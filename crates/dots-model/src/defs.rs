@@ -375,7 +375,8 @@ pub const REPO: Ty = Ty::Obj(&[
     ),
     ("paths", Ty::Map(&STR_OR_PLATFORM_MAP)),
     ("platforms", Ty::Map(&Ty::Table(&[("parent", Ty::Str)]))),
-    ("providers", Ty::Map(&Ty::Open)),
+    // `use = ["gh-ext", ...]` lists bundled definitions; every other key is a provider table.
+    ("providers", Ty::Map(&Ty::Alt(&[Ty::Open, STRS]))),
     ("provider", Ty::Map(&Ty::Open)),
     ("settings", SETTING_VALUES),
     ("upstream", Ty::List(&UPSTREAM)),
