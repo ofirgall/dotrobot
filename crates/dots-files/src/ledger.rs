@@ -32,6 +32,10 @@ pub struct Record {
     /// hardlink (files) or junction (directories). Absent in older ledgers: a symlink.
     #[serde(default, skip_serializing_if = "LinkKind::is_symlink")]
     pub link_kind: LinkKind,
+    /// The integrity policy in force when dots wrote it: `Some(true)` is `enforce`. Absent in
+    /// older ledgers (see [`crate::record_policy`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enforce: Option<bool>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

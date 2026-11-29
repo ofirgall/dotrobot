@@ -85,6 +85,19 @@ impl Policy {
 const SCRIPT_EXTS: &[&str] = &["sh", "bash", "zsh", "fish", "ps1", "bat", "cmd"];
 const CODE_DIRS: &[&str] = &["bin", "hooks", "skills", "scripts"];
 
+/// Does the path alone say "code": a `bin/`, `hooks/`, `scripts/` or `skills/` directory, a
+/// `SKILL.md`, or a shell extension?
+pub fn path_hints_code(p: &Path) -> bool {
+    p.components().any(|c| {
+        c.as_os_str()
+            .to_str()
+            .is_some_and(|c| CODE_DIRS.contains(&c))
+    }) || p.file_name().is_some_and(|n| n == "SKILL.md")
+        || p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| SCRIPT_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
 impl ResolvedFile {
     /// The policy in force: the package's explicit one, else `enforce` for scripts, hooks and
     /// skills and `warn` for everything else.
@@ -108,24 +121,12 @@ impl ResolvedFile {
             .src
             .as_deref()
             .or_else(|| self.layers.first().map(|l| l.path.as_path()));
-        let paths = [Some(self.dst.as_path()), src];
-        for p in paths.into_iter().flatten() {
-            if p.components().any(|c| {
-                c.as_os_str()
-                    .to_str()
-                    .is_some_and(|c| CODE_DIRS.contains(&c))
-            }) {
-                return true;
-            }
-            if p.file_name().is_some_and(|n| n == "SKILL.md") {
-                return true;
-            }
-            if p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| SCRIPT_EXTS.contains(&e.to_ascii_lowercase().as_str()))
-            {
-                return true;
-            }
+        if [Some(self.dst.as_path()), src]
+            .into_iter()
+            .flatten()
+            .any(path_hints_code)
+        {
+            return true;
         }
         src.is_some_and(|p| {
             #[cfg(unix)]

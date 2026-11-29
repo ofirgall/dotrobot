@@ -18,9 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dots_facts::Facts;
 pub use crate::verify::normalize_hash;
 use crate::verify::{DownloadCheck, hex_sha256, verify_download};
+use dots_facts::Facts;
 
 use crate::{
     Action, Availability, BinEntry, Caps, Cmd, Ctx, DEFAULT_TIMEOUT, Installed, Latest, Op, OpKind,
@@ -396,6 +396,24 @@ impl Drop for PrivateDir {
     }
 }
 
+/// The file name a `fetch` url is saved under.
+pub fn fetch_file_name(url: &str) -> String {
+    url.split(['?', '#'])
+        .next()
+        .and_then(|u| u.rsplit('/').next())
+        .filter(|n| !n.is_empty() && *n != "." && *n != "..")
+        .unwrap_or("installer")
+        .replace(['\\', ':'], "_")
+}
+
+/// Where the verified copy of a package's `fetch` file is kept (what `dots verify` rehashes).
+pub fn fetch_cache_path(cache_dir: &Path, pkg: &str, url: &str) -> PathBuf {
+    cache_dir
+        .join("fetch")
+        .join(pkg.replace(['/', '\\'], "_"))
+        .join(fetch_file_name(url))
+}
+
 pub struct ScriptProvider {
     pkg: String,
     cfg: ScriptConfig,
@@ -454,23 +472,13 @@ impl ScriptProvider {
             },
         )?
         .sha256;
-        let file = spec
-            .url
-            .split(['?', '#'])
-            .next()
-            .and_then(|u| u.rsplit('/').next())
-            .filter(|n| !n.is_empty() && *n != "." && *n != "..")
-            .unwrap_or("installer")
-            .replace(['\\', ':'], "_");
-        // The cache copy is for the user's reference only and is never what runs: it sits
-        // in a user-writable place, so it is written without following symlinks and the
-        // installer runs from a private copy below.
+        let file = fetch_file_name(&spec.url);
+        // The cache copy is for `dots verify` and the user's reference only and is never what
+        // runs: it sits in a user-writable place, so it is written without following
+        // symlinks and the installer runs from a private copy below.
         if !ctx.cache_dir.as_os_str().is_empty() {
-            let dir = ctx
-                .cache_dir
-                .join("fetch")
-                .join(self.pkg.replace(['/', '\\'], "_"));
-            let path = dir.join(&file);
+            let path = fetch_cache_path(&ctx.cache_dir, &self.pkg, &spec.url);
+            let dir = path.parent().unwrap_or(&ctx.cache_dir).to_path_buf();
             fs::create_dir_all(&dir)
                 .and_then(|()| {
                     if fs::symlink_metadata(&dir)?.is_dir() {

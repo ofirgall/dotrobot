@@ -127,12 +127,7 @@ pub fn build_step(file: &ResolvedFile, ctx: &FilesCtx) -> FileStep {
 }
 
 /// State of a destination that is a hardlink of `target` (see `LinkKind::Hardlink`).
-fn observe_hardlink(
-    step: &FileStep,
-    rec: &Record,
-    target: &Path,
-    ctx: &FilesCtx,
-) -> FileState {
+fn observe_hardlink(step: &FileStep, rec: &Record, target: &Path, ctx: &FilesCtx) -> FileState {
     let Some(h) = ctx.stats.hash(&step.dst) else {
         return FileState::Dangling;
     };
@@ -352,6 +347,38 @@ fn resolutions(step: &FileStep, state: FileState) -> (Option<String>, Vec<Resolu
             vec![],
         ),
         _ => (None, vec![]),
+    }
+}
+
+/// The policy a record was written under; older ledgers without one fall back to what the
+/// destination's path says.
+pub fn record_policy(rec: &Record) -> crate::model::Policy {
+    use crate::model::{Policy, path_hints_code};
+    match rec.enforce {
+        Some(true) => Policy::Enforce,
+        Some(false) => Policy::Warn,
+        None if path_hints_code(&rec.dst) => Policy::Enforce,
+        None => Policy::Warn,
+    }
+}
+
+/// The hash of what is on disk for `rec` right now, comparable with `rec.sha256`: the file's
+/// content for copy and render, the managed block for inject. `None` when it is gone (or the
+/// record has no content hash, as a link has not).
+pub fn deployed_hash(rec: &Record, stats: &crate::stamp::StatCache) -> Option<String> {
+    match rec.mode {
+        Mode::Copy | Mode::Render => stats.hash(&rec.dst),
+        Mode::Inject => {
+            let real = fs::canonicalize(&rec.dst).unwrap_or_else(|_| rec.dst.clone());
+            let text = fs::read_to_string(real).ok()?;
+            let block = extract_block(
+                &text,
+                rec.marker.as_deref().unwrap_or(""),
+                rec.comment.as_deref().unwrap_or("#"),
+            )?;
+            Some(sha256_hex(block.as_bytes()))
+        }
+        _ => None,
     }
 }
 

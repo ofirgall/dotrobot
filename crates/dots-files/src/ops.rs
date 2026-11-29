@@ -239,6 +239,7 @@ fn write(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
             marker: step.marker.clone(),
             comment: step.comment.clone(),
             link_kind,
+            enforce: Some(step.enforce),
         },
     );
     if let Err(e) = ledger.save(&ctx.state) {

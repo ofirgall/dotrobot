@@ -184,7 +184,10 @@ mod tests {
             locked: Some(HELLO),
             ..check()
         };
-        assert_eq!(verify_download(b"hello", &locked).unwrap().basis, Basis::Lock);
+        assert_eq!(
+            verify_download(b"hello", &locked).unwrap().basis,
+            Basis::Lock
+        );
         assert!(verify_download(b"hellO", &locked).is_err());
     }
 
@@ -195,7 +198,10 @@ mod tests {
             locked: Some(HELLO),
             ..check()
         };
-        assert_eq!(verify_download(b"hello", &both).unwrap().basis, Basis::Pinned);
+        assert_eq!(
+            verify_download(b"hello", &both).unwrap().basis,
+            Basis::Pinned
+        );
         let stale_lock = DownloadCheck {
             pinned: Some(HELLO),
             locked: Some(&"0".repeat(64)),
@@ -231,6 +237,9 @@ mod tests {
             parse_checksum_file(&format!("{HELLO} *a.tgz"), "a.tgz").as_deref(),
             Some(HELLO)
         );
-        assert_eq!(parse_checksum_file(HELLO, "anything").as_deref(), Some(HELLO));
+        assert_eq!(
+            parse_checksum_file(HELLO, "anything").as_deref(),
+            Some(HELLO)
+        );
     }
 }

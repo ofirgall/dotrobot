@@ -42,7 +42,13 @@ fn config_edited_by_its_app_is_modified_not_tampered() {
 #[test]
 fn hook_script_edited_by_hand_is_tampered_and_apply_restores_it() {
     let e = env();
-    let f = copy_file(&e, "hooks", "hooks/pre.sh", ".claude/hooks/pre.sh", "echo ok\n");
+    let f = copy_file(
+        &e,
+        "hooks",
+        "hooks/pre.sh",
+        ".claude/hooks/pre.sh",
+        "echo ok\n",
+    );
     assert_eq!(f.policy(), Policy::Enforce);
     let ctx = e.ctx("r1");
     apply_all(std::slice::from_ref(&f), &ctx);
@@ -94,7 +100,10 @@ fn defaults_enforce_scripts_hooks_and_skills_only() {
     );
     assert_eq!(policy("a/h", ".claude/hooks/h", "x\n"), Policy::Enforce);
     assert_eq!(policy("a/gitconfig", ".gitconfig", "x\n"), Policy::Warn);
-    assert_eq!(policy("a/tool", ".local/tool", "#!/bin/sh\n"), Policy::Enforce);
+    assert_eq!(
+        policy("a/tool", ".local/tool", "#!/bin/sh\n"),
+        Policy::Enforce
+    );
 }
 
 fn backdate(p: &std::path::Path) {
