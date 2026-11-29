@@ -5,7 +5,7 @@
 //! - `<!-- golden: <name> -->`: a v0.1 block. The harness builds the fixture for `<name>` (see
 //!   `fixture`), runs the block's `$ dots ...` command through the real binary in the plain
 //!   tier, and compares the output to the block.
-//! - `<!-- golden-skip: <name> | v0.x | <reason> -->`: a block of a later milestone. It is
+//! - `<!-- golden-skip: <name> | v1.1 | <reason> -->`: a block of a later milestone. It is
 //!   listed (and the test prints why), never silently ignored.
 //!
 //! A block with neither comment fails the test. A block that shows only `$` commands and no
@@ -257,8 +257,50 @@ fn config_set() -> Fx {
     fx
 }
 
+const RIPGREP_PKG: &str = "schema = 1\nname = \"ripgrep\"\n\n[[files]]\nsrc = \"ripgreprc\"            # packages/ripgrep/ripgreprc in the repo\ndst = \"~/.ripgreprc\"\n";
+
+/// `init`: an empty home, nothing created yet.
+fn init() -> Fx {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    Fx { _tmp: tmp, home }
+}
+
+/// `quickstart-*`: the repo the quick start builds by hand: one files-only package in one
+/// bundle that the machine selects. The package text is checked against the README.
+fn quickstart() -> Fx {
+    let readme =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md"))
+            .unwrap();
+    assert!(
+        readme.contains(RIPGREP_PKG),
+        "README's first package differs from the fixture"
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let root = home.join("dotfiles");
+    write(&root.join("dots.toml"), "schema = 1\nname = \"dotfiles\"\n");
+    write(&root.join("packages/ripgrep/package.toml"), RIPGREP_PKG);
+    write(&root.join("packages/ripgrep/ripgreprc"), "--smart-case\n");
+    write(
+        &root.join("bundles/base.toml"),
+        "schema = 1\npackages = [\"ripgrep\"]\n",
+    );
+    write(
+        &home.join(".config/dots/machine.toml"),
+        "schema = 1\nbundles = [\"base\"]\n",
+    );
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "init"]);
+    Fx { _tmp: tmp, home }
+}
+
 fn fixture(name: &str) -> Fx {
     match name {
+        "init" => init(),
+        "quickstart-plan" | "quickstart-apply" => quickstart(),
         "dashboard" => dashboard(),
         "config-set" => config_set(),
         // Trials need only a git repo with something applied.
@@ -331,7 +373,8 @@ fn readme_console_blocks_are_goldens_or_explicitly_skipped() {
             let name = f.next().unwrap();
             let milestone = f.next().unwrap_or("");
             assert!(
-                milestone.starts_with("v0.") && !milestone.starts_with("v0.1"),
+                milestone == "v1.1"
+                    || (milestone.starts_with("v0.") && !milestone.starts_with("v0.1")),
                 "{rest}"
             );
             skipped.push(format!("{name} ({milestone})"));
@@ -357,7 +400,11 @@ fn readme_console_blocks_are_goldens_or_explicitly_skipped() {
             .all(|l| l.starts_with("$ "))
         {
             for line in b.lines.iter().filter(|l| l.starts_with("$ ")) {
-                let args = command_args(line);
+                let mut args = command_args(line);
+                // The README shows the interactive form; the test has no terminal to confirm on.
+                if args[0] == "apply" {
+                    args.push("--yes".into());
+                }
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
                 let (code, stdout, stderr) = fx.run(&args);
                 assert_eq!(code, 0, "{name}: `{line}` exited {code}:\n{stdout}{stderr}");
@@ -394,12 +441,19 @@ fn readme_console_blocks_are_goldens_or_explicitly_skipped() {
     println!("README goldens passed: {passed:?}; skipped: {skipped:?}");
     assert_eq!(
         passed,
-        ["config-set", "try", "dashboard"],
+        [
+            "init",
+            "quickstart-plan",
+            "quickstart-apply",
+            "config-set",
+            "try",
+            "dashboard"
+        ],
         "the golden blocks changed: update this test"
     );
     assert_eq!(
         skipped,
-        ["add-bundle (v0.3)", "pull (v0.3)"],
+        ["add-bundle (v1.1)", "pull (v1.1)"],
         "the skipped blocks changed: update this test"
     );
 }
