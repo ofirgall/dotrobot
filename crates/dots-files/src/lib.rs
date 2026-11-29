@@ -48,7 +48,9 @@ pub use model::{
 pub use ops::{apply, plan, plan_removals};
 pub use pathvars::{expand_path, pick_platform, resolve_path_vars};
 pub use render::render_layers;
-pub use resolve::{detect_format, entry_dst, infer_comment, override_layer_rel, resolve_entry};
+pub use resolve::{
+    detect_format, entry_dst, infer_comment, lint_sources, override_layer_rel, resolve_entry,
+};
 pub use restore::{RestoreReport, list_runs, restore};
 pub use stamp::{Stamp, StatCache, stamp_of};
 pub use status::{deployed_hash, record_policy, status};

@@ -226,3 +226,17 @@ Tests: `dots-engine/src/plan.rs::latest_tests::only_git_sources_have_no_latest`,
 
 Not reproduced end to end: the report gave no repo, so the exact trigger (cache namesake vs. a `stale_reason` mismatch,
 which prints a note) was inferred from the code, not observed.
+
+### 48. `dots lint` and `dots plan` accept a `[[files]]` entry whose `src` is not in the package (real migration)
+
+**Fixed.** New error `file-source-missing`. `dots lint` (`dots_files::lint_sources`) reports every plain `src` and
+`layers` path that does not exist (`dir` entries and `auto` layers list no source; a `render` entry with a plain `src`
+may live in its `<src>.<platform>` siblings alone). `resolve_entry` fails the entry the same way, so `plan` and `apply`
+show a failed file step with the message instead of a link to nothing. When the nearest existing ancestor of the source is
+an empty directory or a path listed in `.gitmodules`, the message says "src missing; submodule not checked out?".
+`status` keeps showing an installed link whose source was deleted as `dangling` (doctor's error); any other such entry is
+`failed`. The spec is silent on a missing source; this follows the schema rule that lint rejects what apply cannot do.
+
+Tests: `dots-files/tests/files.rs::a_missing_source_is_an_error_and_a_missing_submodule_says_so`,
+`dots-cli/tests/migration_bugs.rs::lint_and_plan_reject_a_missing_source`. The `warny` lint fixture got the source file it
+named.

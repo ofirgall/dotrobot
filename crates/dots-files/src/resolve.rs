@@ -235,13 +235,21 @@ pub fn resolve_entry(
             Some(Layers::List(l)) => {
                 for item in l {
                     match item {
-                        Layer::Path(p) => layers.push(layer(src_path(pkg_dir, p, ctx), ctx)),
+                        Layer::Path(p) => {
+                            if let Some(d) = source_missing(package, pkg_dir, &ctx.root, p) {
+                                return Err(d);
+                            }
+                            layers.push(layer(src_path(pkg_dir, p, ctx), ctx))
+                        }
                         Layer::Conditional { src, when: w } => {
                             let keep = match w {
                                 Some(c) => when(c).map_err(|e| bad("layers", e))?,
                                 None => true,
                             };
                             if keep {
+                                if let Some(d) = source_missing(package, pkg_dir, &ctx.root, src) {
+                                    return Err(d);
+                                }
                                 layers.push(layer(src_path(pkg_dir, src, ctx), ctx));
                             }
                         }
@@ -253,6 +261,11 @@ pub fn resolve_entry(
                     .src
                     .as_deref()
                     .ok_or_else(|| bad("src", "render needs `src` or `layers`".into()))?;
+                if !has_sibling(pkg_dir, &ctx.root, s)
+                    && let Some(d) = source_missing(package, pkg_dir, &ctx.root, s)
+                {
+                    return Err(d);
+                }
                 let base = src_path(pkg_dir, s, ctx);
                 // `<src>.<platform>` siblings, general to specific.
                 let fname = base
@@ -279,6 +292,9 @@ pub fn resolve_entry(
                 ),
             )
         })?;
+        if let Some(d) = source_missing(package, pkg_dir, &ctx.root, s) {
+            return Err(d);
+        }
         src = Some(src_path(pkg_dir, s, ctx));
     }
 
@@ -337,4 +353,110 @@ pub fn resolve_entry(
         },
         integrity: None,
     }))
+}
+
+/// Why `src` is unusable: `Some` when it does not exist. A source under a submodule directory
+/// that is empty or listed in `.gitmodules` gets the submodule wording (an uninitialised
+/// submodule is an empty directory).
+fn missing_detail(src: &Path, root: &Path) -> Option<String> {
+    if src.symlink_metadata().is_ok() {
+        return None;
+    }
+    let mut anc = src.parent();
+    while let Some(a) = anc {
+        if a.is_dir() {
+            let empty = std::fs::read_dir(a).is_ok_and(|mut d| d.next().is_none());
+            let listed = std::fs::read_to_string(root.join(".gitmodules")).is_ok_and(|t| {
+                a.strip_prefix(root).is_ok_and(|rel| {
+                    let rel = dots_core::paths::slashed(rel);
+                    t.lines().any(|l| {
+                        l.trim()
+                            .strip_prefix("path")
+                            .and_then(|r| r.trim_start().strip_prefix('='))
+                            .is_some_and(|p| p.trim() == rel)
+                    })
+                })
+            });
+            if empty || listed {
+                return Some("does not exist (src missing; submodule not checked out?)".into());
+            }
+            break;
+        }
+        anc = a.parent();
+    }
+    Some("does not exist".into())
+}
+
+fn full_src(pkg_dir: &Path, root: &Path, s: &str) -> PathBuf {
+    match s.strip_prefix("//") {
+        Some(rest) => root.join(rest),
+        None => pkg_dir.join(s),
+    }
+}
+
+fn source_missing(package: &str, pkg_dir: &Path, root: &Path, s: &str) -> Option<Diagnostic> {
+    let detail = missing_detail(&full_src(pkg_dir, root, s), root)?;
+    let pkg_file = pkg_dir.join("package.toml").display().to_string();
+    Some(
+        Diagnostic::from_code(
+            "file-source-missing",
+            &[("src", s), ("file", &pkg_file), ("detail", &detail)],
+        )
+        .with_provenance(Provenance {
+            source: package.to_string(),
+            file: Some(pkg_file),
+            line: None,
+            col: None,
+        }),
+    )
+}
+
+/// Does any `<src>.<something>` platform sibling of a render source exist?
+fn has_sibling(pkg_dir: &Path, root: &Path, s: &str) -> bool {
+    let base = full_src(pkg_dir, root, s);
+    let (Some(dir), Some(name)) = (base.parent(), base.file_name()) else {
+        return false;
+    };
+    let prefix = format!("{}.", name.to_string_lossy());
+    std::fs::read_dir(dir).is_ok_and(|d| {
+        d.flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+    })
+}
+
+/// Lint one entry: every plain `src` and `layers` path must exist (a `render` entry with a
+/// plain `src` may live in its `<src>.<platform>` siblings alone). `dir` entries and `auto`
+/// layers have no listed source.
+pub fn lint_sources(
+    package: &str,
+    pkg_dir: &Path,
+    root: &Path,
+    entry: &FileEntry,
+) -> Vec<Diagnostic> {
+    let mut paths: Vec<&str> = Vec::new();
+    match &entry.layers {
+        Some(Layers::List(l)) => {
+            for item in l {
+                match item {
+                    Layer::Path(p) => paths.push(p),
+                    Layer::Conditional { src, .. } => paths.push(src),
+                }
+            }
+        }
+        Some(Layers::Auto { .. }) => {}
+        None => {
+            if entry.mode.as_deref() != Some("dir")
+                && let Some(s) = &entry.src
+            {
+                let render = matches!(entry.mode.as_deref(), Some("render" | "fragment"));
+                if !(render && has_sibling(pkg_dir, root, s)) {
+                    paths.push(s);
+                }
+            }
+        }
+    }
+    paths
+        .into_iter()
+        .filter_map(|s| source_missing(package, pkg_dir, root, s))
+        .collect()
 }

@@ -947,4 +947,45 @@ fn copy_and_render_over_a_foreign_symlink_do_not_write_through() {
         assert_eq!(apply(&steps[0], &ctx).status, OutcomeStatus::Applied);
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "old\n", "{name}");
     }
+/// Bug 48: a `src` that is not in the package directory is an error naming it (not a link to
+/// nothing); an empty directory (an uninitialised submodule) says so.
+#[test]
+fn a_missing_source_is_an_error_and_a_missing_submodule_says_so() {
+    let e = env();
+    let ctx = e.ctx("r");
+    let entry: FileEntry = serde_json::from_value(json!({
+        "dst": "~/.x", "src": "nope.conf", "mode": "link"
+    }))
+    .unwrap();
+    let pkg = e.root.join("pkg");
+    e.write("pkg/other.conf", "a\n");
+    let err = resolve_entry("pkg", &pkg, &entry, &ctx, &|_| Ok(true), &[]).unwrap_err();
+    assert_eq!(err.code, "file-source-missing");
+    assert!(err.message.contains("nope.conf"), "{}", err.message);
+    assert!(!err.message.contains("submodule"), "{}", err.message);
+    assert_eq!(lint_sources("pkg", &pkg, &e.root, &entry).len(), 1);
+
+    // The package is an empty submodule directory.
+    let sub = e.root.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    let entry: FileEntry = serde_json::from_value(json!({
+        "dst": "~/.y", "src": "cfg/y.conf", "mode": "copy"
+    }))
+    .unwrap();
+    let err = resolve_entry("sub", &sub, &entry, &ctx, &|_| Ok(true), &[]).unwrap_err();
+    assert!(
+        err.message.contains("submodule not checked out"),
+        "{}",
+        err.message
+    );
+    let lint = lint_sources("sub", &sub, &e.root, &entry);
+    assert_eq!(lint.len(), 1);
+    assert!(lint[0].message.contains("submodule not checked out"));
+
+    // Present sources and `dir` entries are fine.
+    e.write("pkg/ok.conf", "a\n");
+    let ok: FileEntry = serde_json::from_value(json!({ "dst": "~/.z", "src": "ok.conf" })).unwrap();
+    assert!(lint_sources("pkg", &pkg, &e.root, &ok).is_empty());
+    let dir: FileEntry = serde_json::from_value(json!({ "dst": "~/.d", "mode": "dir" })).unwrap();
+    assert!(lint_sources("pkg", &pkg, &e.root, &dir).is_empty());
 }

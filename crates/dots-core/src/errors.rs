@@ -541,6 +541,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         ["file", "line"]
     ),
     def!(
+        "file-source-missing",
+        "source `{src}` of a [[files]] entry in {file} {detail}",
+        "Create the source file, or fix `src` (paths are relative to the package directory; `//` starts at the repo root). A submodule needs `git submodule update --init`.",
+        ["file"]
+    ),
+    def!(
         "set-path-not-table",
         "`{path}` crosses `{at}`, which is {found}, not a table",
         "Fix the key path in `[[files.set]]`, or change the value it crosses.",

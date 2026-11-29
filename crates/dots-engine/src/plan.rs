@@ -1182,7 +1182,10 @@ mod latest_tests {
     /// not make it outdated); a registry crate and a local path crate keep theirs.
     #[test]
     fn only_git_sources_have_no_latest() {
-        assert!(latest_unknowable(&with("git", "https://github.com/o/herdr")));
+        assert!(latest_unknowable(&with(
+            "git",
+            "https://github.com/o/herdr"
+        )));
         assert!(!latest_unknowable(&Spec::new("herdr")));
         assert!(!latest_unknowable(&with("path", "crate")));
     }

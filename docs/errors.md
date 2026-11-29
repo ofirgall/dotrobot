@@ -496,6 +496,12 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Hint: Fix the syntax error at the reported position.
 - Provenance: `file`, `line`
 
+## `file-source-missing`
+
+- Message: source `{src}` of a [[files]] entry in {file} {detail}
+- Hint: Create the source file, or fix `src` (paths are relative to the package directory; `//` starts at the repo root). A submodule needs `git submodule update --init`.
+- Provenance: `file`
+
 ## `set-path-not-table`
 
 - Message: `{path}` crosses `{at}`, which is {found}, not a table

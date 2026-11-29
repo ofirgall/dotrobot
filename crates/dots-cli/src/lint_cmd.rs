@@ -21,6 +21,9 @@ pub fn run(ctx: &Context) -> Report {
             for pkg in rc.repo.packages.values() {
                 for entry in &pkg.files {
                     rep.errors.extend(dots_files::lint_layers(&pkg.dir, entry));
+                    rep.errors.extend(dots_files::lint_sources(
+                        &pkg.name, &pkg.dir, &rc.m.root, entry,
+                    ));
                 }
             }
             let mut warnings = rc.m.warnings.clone();

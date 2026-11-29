@@ -208,13 +208,27 @@ pub fn file_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
     let r = rf.resolved_files(&packages, &ctx);
     let mut items = Vec::new();
     for (package, entry, d) in &r.failures {
-        let name = match &entry.dst {
-            Some(dots_model::PlatformString::Plain(s)) => s.clone(),
+        let name = match (&entry.dst, dots_files::entry_dst(entry, &ctx)) {
+            (_, Some(p)) => tilde(&p, &dirs.home),
+            (Some(dots_model::PlatformString::Plain(s)), None) => s.clone(),
             _ => "(unresolved)".to_string(),
         };
-        let mut it = Item::new(Area::Files, &name, package, State::Failed);
+        // An installed link whose source was deleted is still a dangling link (doctor's error),
+        // not just a failed entry.
+        let dangling = d.code == "file-source-missing"
+            && dots_files::entry_dst(entry, &ctx)
+                .and_then(|p| p.symlink_metadata().ok())
+                .is_some_and(|m| m.file_type().is_symlink());
+        let state = if dangling {
+            State::Dangling
+        } else {
+            State::Failed
+        };
+        let mut it = Item::new(Area::Files, &name, package, state);
         it.detail = d.message.clone();
-        it.hints = if d.code == "setting-required" {
+        it.hints = if dangling {
+            vec!["dots roots".into()]
+        } else if d.code == "setting-required" {
             vec![d.hint.clone()]
         } else {
             vec![format!("dots lint  # then fix {package}")]
