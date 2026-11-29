@@ -1,0 +1,114 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: universal-apple-darwin
+            os: macos-latest
+            ext: tar.gz
+          - name: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            ext: tar.gz
+          - name: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            ext: tar.gz
+          - name: x86_64-pc-windows-msvc
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+
+      - name: Build (macOS universal)
+        if: matrix.name == 'universal-apple-darwin'
+        shell: bash
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release -p dots-cli --target aarch64-apple-darwin
+          cargo build --release -p dots-cli --target x86_64-apple-darwin
+          mkdir -p stage
+          lipo -create -output stage/dots \
+            target/aarch64-apple-darwin/release/dots \
+            target/x86_64-apple-darwin/release/dots
+
+      - name: Build (Linux musl, zigbuild)
+        if: contains(matrix.name, 'linux-musl')
+        shell: bash
+        run: |
+          pip3 install ziglang
+          cargo install cargo-zigbuild --locked
+          cargo zigbuild --release -p dots-cli --target ${{ matrix.target }}
+          mkdir -p stage
+          cp target/${{ matrix.target }}/release/dots stage/dots
+
+      - name: Build (Windows)
+        if: matrix.name == 'x86_64-pc-windows-msvc'
+        shell: bash
+        run: |
+          cargo build --release -p dots-cli --target ${{ matrix.target }}
+          mkdir -p stage
+          cp target/${{ matrix.target }}/release/dots.exe stage/dots.exe
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [ "${{ matrix.ext }}" = zip ]; then
+            (cd stage && 7z a -tzip "../dist/dots-${{ matrix.name }}.zip" dots.exe)
+          else
+            tar -czf "dist/dots-${{ matrix.name }}.tar.gz" -C stage dots
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dots-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum dots-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/* \
+            --repo "${{ github.repository }}" \
+            --title "${{ github.ref_name }}" \
+            --generate-notes
