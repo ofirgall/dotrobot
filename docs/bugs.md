@@ -327,3 +327,12 @@ goldens (and about ten CLI tests) run under `--home` and assert the plain `dots 
 the hints of `status` (`dots --home <dir> --machine-config <file> apply x`) worked but broke those goldens, so it was
 reverted. If wanted: carry the flags in one place (the report's hint rendering), and keep the README examples generated
 without `--home` so they stay plain. Until then, copy a hint together with the flags you passed.
+
+### 64. `npm` is "unavailable" on Linux when node comes from tj/n in a user prefix (v1 acceptance, docker)
+
+The author's `node` package installs Node with `n` into `~/.local/n` (no sudo). The npm provider resolves npm only from
+known locations (never `PATH`), and `~/.local/n/bin` was not one, so every npm package failed with "npm not found in its
+known locations" even after `node` installed in the same run.
+
+**Fixed:** `~/.local/n/bin/npm`, `~/n/bin/npm` and `$N_PREFIX/bin/npm` are known locations.
+Test: `dots-providers` `npm::tests::npm_from_n_user_prefix_is_found`.

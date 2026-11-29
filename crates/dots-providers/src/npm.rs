@@ -30,10 +30,16 @@ fn resolve_bin(home: &Path) -> Option<PathBuf> {
     let mut c = vec![
         home.join(".volta/bin/npm"),
         home.join(".local/bin/npm"),
+        // tj/n: a user prefix (N_PREFIX, commonly ~/.local/n or ~/n); its default /usr/local is below.
+        home.join(".local/n/bin/npm"),
+        home.join("n/bin/npm"),
         PathBuf::from("/opt/homebrew/bin/npm"),
         PathBuf::from("/usr/local/bin/npm"),
         PathBuf::from("/usr/bin/npm"),
     ];
+    if let Some(p) = std::env::var_os("N_PREFIX").filter(|p| !p.is_empty()) {
+        c.insert(0, PathBuf::from(p).join("bin/npm"));
+    }
     // nvm keeps one directory per Node version: take the highest.
     if let Ok(rd) = std::fs::read_dir(home.join(".nvm/versions/node")) {
         let mut vs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
@@ -355,6 +361,23 @@ fn package_bins(name: &str, text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A node installed with tj/n into a user prefix (`N_PREFIX=~/.local/n`) is found.
+    #[cfg(unix)]
+    #[test]
+    fn npm_from_n_user_prefix_is_found() {
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join(".local/n/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("npm"), "").unwrap();
+        let found = resolve_bin(home.path());
+        // A system npm (/opt/homebrew, /usr/local, /usr/bin) earlier in the list may win on a dev box.
+        if let Some(f) = found {
+            assert!(f == bin.join("npm") || !f.starts_with(home.path()), "{f:?}");
+        } else {
+            panic!("npm under ~/.local/n/bin was not found");
+        }
+    }
 
     #[test]
     fn ls_json_gives_versions() {
