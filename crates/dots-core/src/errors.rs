@@ -338,8 +338,8 @@ pub static REGISTRY: &[ErrorDef] = &[
     ),
     def!(
         "patch-does-not-apply",
-        "patch layer for `{dst}` no longer applies cleanly",
-        "Re-create the patch with `dots adopt {dst} --as-patch`.",
+        "patch layer `{patch}` for `{dst}` no longer applies: hunk {hunk} (line {line}): {detail}",
+        "Re-create the patch against the current source, or delete `{patch}`.",
         ["file"]
     ),
     def!(

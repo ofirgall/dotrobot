@@ -331,6 +331,7 @@ pub fn resolve_entry(
         comment,
         extras: Extras {
             set,
+            frontmatter: Default::default(),
             fragment,
             parts: Vec::new(),
         },

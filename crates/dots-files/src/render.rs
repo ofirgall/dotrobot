@@ -60,19 +60,43 @@ pub(crate) fn mismatch_diag(m: Mismatch, left: &Loaded, right: &Loaded) -> Diagn
 }
 
 fn load(file: &ResolvedFile, ctx: &FilesCtx, scope: &Scope) -> Result<Vec<Loaded>, Diagnostic> {
-    let mut out = Vec::new();
+    let mut out: Vec<Loaded> = Vec::new();
     for l in &file.layers {
         let path = l.path.display().to_string();
         if l.path.extension().is_some_and(|e| e == "patch") {
-            return Err(Diagnostic::from_code(
-                "layer-parse-error",
-                &[
-                    ("file", &path),
-                    ("line", "1"),
-                    ("format", "layer"),
-                    ("detail", "patch layers are not supported yet"),
-                ],
-            ));
+            // A patch applies to the layer before it, whole or not at all.
+            let diff = std::fs::read_to_string(&l.path).map_err(|e| {
+                Diagnostic::from_code(
+                    "file-unreadable",
+                    &[("file", &path), ("detail", &e.to_string())],
+                )
+                .with_provenance(prov(&path, None))
+            })?;
+            let dst = file.dst.display().to_string();
+            let fail = |hunk: usize, line: usize, what: &str| {
+                Diagnostic::from_code(
+                    "patch-does-not-apply",
+                    &[
+                        ("patch", &path),
+                        ("dst", &dst),
+                        ("hunk", &hunk.to_string()),
+                        ("line", &line.to_string()),
+                        ("detail", what),
+                    ],
+                )
+                .with_provenance(prov(&path, u32::try_from(line).ok()))
+            };
+            let Some(base) = out.last_mut() else {
+                return Err(fail(1, 1, "there is no layer before it to patch"));
+            };
+            base.text = crate::patch::apply(&base.text, &diff).map_err(|e| {
+                fail(
+                    e.hunk,
+                    e.line,
+                    "its context or removed lines no longer match the source",
+                )
+            })?;
+            continue;
         }
         let mut text = std::fs::read_to_string(&l.path).map_err(|e| {
             Diagnostic::from_code(
@@ -450,6 +474,12 @@ fn markdown(
     }
     let mut out = String::new();
     let fm_count = parts.iter().filter(|(f, _)| f.is_some()).count();
+    let overridden = !file.extras.frontmatter.is_empty();
+    if overridden {
+        let mut base = strip_deletes(fm.take().unwrap_or(Node::Table(Default::default())));
+        crate::frontmatter::apply(&mut base, &file.extras.frontmatter);
+        fm = Some(base);
+    }
     if !patches.is_empty() {
         // Patches address the frontmatter as `frontmatter.<key>`.
         let mut root = Node::Table(indexmap::IndexMap::from([(
@@ -466,6 +496,7 @@ fn markdown(
     }
     if let Some(n) = fm {
         let verbatim = patches.is_empty()
+            && !overridden
             && fm_count == 1
             && parts
                 .iter()

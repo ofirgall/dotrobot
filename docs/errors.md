@@ -304,8 +304,8 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 
 ## `patch-does-not-apply`
 
-- Message: patch layer for `{dst}` no longer applies cleanly
-- Hint: Re-create the patch with `dots adopt {dst} --as-patch`.
+- Message: patch layer `{patch}` for `{dst}` no longer applies: hunk {hunk} (line {line}): {detail}
+- Hint: Re-create the patch against the current source, or delete `{patch}`.
 - Provenance: `file`
 
 ## `method-unsupported`

@@ -150,6 +150,10 @@ impl ResolvedFile {
 pub struct Extras {
     /// `[[files.set]]`, applied after the merge in declaration order.
     pub set: Vec<SetPatch>,
+    /// Frontmatter overrides of a `markdown` file (an agent skill's `SKILL.md`): deep-merged
+    /// over the layers' frontmatter before `set`. A table whose keys are only `add`, `remove`
+    /// and `prepend` edits the list below it instead of replacing it.
+    pub frontmatter: serde_json::Map<String, serde_json::Value>,
     /// `Some(priority)` for one package's `mode = "fragment"` entry (it renders like a `render`
     /// entry but is meant to be composed with the others for the same `dst`).
     pub fragment: Option<i64>,
