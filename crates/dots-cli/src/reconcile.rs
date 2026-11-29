@@ -566,7 +566,8 @@ pub(crate) fn apply_inner(
     drop(progress);
     warnings.extend(providers::take_query_warnings());
     let mut hashes = crate::lock_cmd::first_use_hashes(&p.scripts, &p.rc.repo, &p.lock, &report);
-    if !a.dry_run && report.status == Status::Done {
+    // A `--files-only` run leaves the lock alone: it did not apply the packages.
+    if !a.dry_run && !a.common.files_only && report.status == Status::Done {
         hashes.extend(crate::integrity::source_rows(&p.rc.m.root, &p.rc.repo));
     }
     let written = match crate::lock_cmd::write_updates(
