@@ -9,7 +9,7 @@ Copy the skeleton below and fill it in.
 
 Branch `migrate-to-dots`, worktree `<path>`, cut from `<branch>@<short sha>` on <date>.
 Old setup: <dotbot | stow | scripts | ...>, wired in by <files>.
-Pre-migration tag: `before-dots`. Backups: `<path>-backup/` (see section 5).
+Pre-migration tag: `before-dots` (or the free name chosen, see section 1). Backups: `<path>-backup/` (see section 5).
 
 Status legend: `DONE` converted and planned; `OPEN` needs a decision or work; `DROP` deleted on purpose;
 `UNVERIFIED` converted but not planned on its own platform.
@@ -103,13 +103,15 @@ Do **not** start until the user says so. Repeat one block per machine, using the
 Common to every OS:
 
 - **Step 2 is mandatory.** Before the first real apply, every target dots will manage that is currently a symlink into the old repo (or sits under a symlinked directory, as stow's folding makes) is listed, recorded, and removed. Otherwise dots writes through the link and modifies the old repo's file; this is worst for `inject` targets such as `~/.zshrc`. The list is built from the new plan's `Files` section (the destinations) plus the old link record.
+- Hard-coded paths into the old repo (section 3 hits) require the repo at the same path, or fixes first.
+- A machine already managed by dots from another repo: do not `rm` its links; `dots use <root>`, compare with `dots diff`, keep the old root for rollback.
 - Deployed links will point into `~/.local/state/dots/active/...` (a symlink to the repo in use), not at the repo path. That is expected.
 
 ### Machine: <name> (macOS, profile `<profile>`)
 
 - [ ] **0. Prerequisites.** `dots --version`; `git -C <old> status` clean; branch merged or worktree path known: `<path>`.
 - [ ] **1. Back up.** Record the old commit (`git -C <old> rev-parse HEAD`). Re-run the link record so it is current:
-  `find "$HOME" -maxdepth 5 -type l -lname "*<old-name>*" -exec sh -c 'printf "%s -> %s\n" "$1" "$(readlink "$1")"' _ {} \; > <path>-backup/home-links-before.txt`
+  re-run the destination loop from phase 2 step 3 of the skill (`[ -L "$p" ]` plus `readlink` over every plan destination; no deep `find "$HOME"`), writing `<path>-backup/home-links-before.txt`,
   and `cp -p` each real file that will be replaced into `<path>-backup/home/`.
 - [ ] **2. List, record and remove old links** (before any apply). For every destination in the plan's Files section, and each of its parent directories up to `$HOME`:
   `for p in <dst>...; do while [ "$p" != "$HOME" ] && [ "$p" != / ]; do [ -L "$p" ] && printf '%s -> %s\n' "$p" "$(readlink "$p")"; p=$(dirname "$p"); done; done | sort -u | tee <path>-backup/links-to-remove.txt`
@@ -117,7 +119,7 @@ Common to every OS:
 - [ ] **3. Runtime-state moves** (only if section 1 lists a split directory): quit `<app>`, `<exact mv/rm commands>`, start it.
 - [ ] **4. Point at the new repo.** `~/.config/dots/machine.toml`: `root = "<path>"`, `profile = "<profile>"`.
 - [ ] **5. `dots plan`.** Expected: <n installs, n file changes>. No file should say it replaces a symlink into the old repo. Anything else: stop and ask.
-- [ ] **6. `dots apply`** (`--with-sudo` if the plan lists sudo steps; casks with `.pkg` installers ask for the password). Run id: `<run-id>`.
+- [ ] **6. `dots apply`** (`--with-sudo` if the plan lists sudo steps, including every `root = true` setting such as `universalaccess`: list them here: `<settings>`; casks with `.pkg` installers ask for the password). Run id: `<run-id>`.
 - [ ] **7. Verify.** `dots status` green; `dots todo` only the expected manual actions (grant Accessibility, Input Monitoring and similar in System Settings); `dots doctor`; open <apps>. Commit the first `dots.lock`.
 - [ ] **8. Roll back, if needed.** `dots restore <run-id>`; remove the links dots created; re-link from `home-links-before.txt` (recipe in section 5). Installed tools stay.
 
