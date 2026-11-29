@@ -1,0 +1,14 @@
+{
+  "exit-codes": {
+    "version": 1,
+    "shape": {
+      "Drift": {"required":true,"types":"exit-code","values":["2"]},
+      "Error": {"required":true,"types":"exit-code","values":["1"]},
+      "Interrupted": {"required":true,"types":"exit-code","values":["130"]},
+      "LockBusy": {"required":true,"types":"exit-code","values":["75"]},
+      "PlanNonEmpty": {"required":true,"types":"exit-code","values":["3"]},
+      "Success": {"required":true,"types":"exit-code","values":["0"]},
+      "Usage": {"required":true,"types":"exit-code","values":["64"]}
+    }
+  }
+}

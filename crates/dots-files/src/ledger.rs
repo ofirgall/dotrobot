@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::fsops::{LinkKind, atomic_write};
 use crate::model::Mode;
 
+/// Schema version of `<state>/files.json` (frozen by `dots-cli/tests/compat.rs`).
+pub const LEDGER_SCHEMA: u32 = 1;
+
 /// What dots wrote for one destination.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Record {
@@ -63,7 +66,7 @@ impl Ledger {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or(Ledger {
-                schema: 1,
+                schema: LEDGER_SCHEMA,
                 owned: BTreeMap::new(),
             })
     }

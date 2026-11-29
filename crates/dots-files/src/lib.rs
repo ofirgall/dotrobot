@@ -38,7 +38,7 @@ pub use fsops::{
     LinkKind, Stage, atomic_symlink, atomic_write, atomic_write_follow, atomic_write_hooked,
     make_link, refuse_symlinks, resolve_link, sha256_hex, symlinks_refused,
 };
-pub use ledger::{Ledger, Record};
+pub use ledger::{LEDGER_SCHEMA, Ledger, Record};
 pub use merge::{DELETE_MARKER, Node, Strategy};
 pub use model::{
     Action, BackupKind, CondEnv, Extras, FileOutcome, FileState, FileStatus, FileStep, FilesCtx,

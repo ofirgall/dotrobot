@@ -1,0 +1,92 @@
+{
+  "json:files.json": {
+    "version": 1,
+    "shape": {
+      "": {"required":true,"types":"object"},
+      "owned": {"required":true,"types":"object"},
+      "owned.*": {"types":"object"},
+      "owned.*.comment": {"required":true,"types":"null"},
+      "owned.*.created": {"required":true,"types":"boolean"},
+      "owned.*.created_parents": {"required":true,"types":"array"},
+      "owned.*.dst": {"required":true,"types":"string"},
+      "owned.*.enforce": {"required":true,"types":"boolean"},
+      "owned.*.gen_path": {"required":true,"types":"null"},
+      "owned.*.link_target": {"required":true,"types":"string"},
+      "owned.*.marker": {"required":true,"types":"null"},
+      "owned.*.mode": {"required":true,"types":"string"},
+      "owned.*.package": {"required":true,"types":"string"},
+      "owned.*.root_id": {"required":true,"types":"string"},
+      "owned.*.run_id": {"required":true,"types":"string"},
+      "owned.*.sha256": {"required":true,"types":"null"},
+      "schema": {"required":true,"types":"integer"}
+    }
+  },
+  "json:latest-cache": {
+    "version": 1,
+    "shape": {
+      "": {"required":true,"types":"object"},
+      "fetched": {"required":true,"types":"integer"},
+      "schema": {"required":true,"types":"integer"},
+      "versions": {"required":true,"types":"object"},
+      "versions.*": {"types":"string"}
+    }
+  },
+  "json:state.json": {
+    "version": 1,
+    "shape": {
+      "": {"required":true,"types":"object"},
+      "files": {"required":true,"types":"object"},
+      "files.*": {"types":"object"},
+      "files.*.kind": {"required":true,"types":"string"},
+      "files.*.package": {"required":true,"types":"string"},
+      "files.*.run": {"required":true,"types":"string"},
+      "files.*.ts": {"required":true,"types":"string"},
+      "packages": {"required":true,"types":"object"},
+      "packages.*": {"types":"object"},
+      "packages.*.name": {"required":true,"types":"string"},
+      "packages.*.provider": {"required":true,"types":"string"},
+      "packages.*.root": {"required":true,"types":"string"},
+      "packages.*.run": {"required":true,"types":"string"},
+      "packages.*.ts": {"required":true,"types":"string"},
+      "packages.*.version": {"required":true,"types":"string"},
+      "schema": {"required":true,"types":"integer"},
+      "todos": {"required":true,"types":"array"}
+    }
+  },
+  "jsonl:journal.jsonl": {
+    "version": 1,
+    "shape": {
+      "": {"required":true,"types":"object"},
+      "dots": {"required":true,"types":"string"},
+      "dur_ms": {"required":true,"types":"integer"},
+      "exit": {"required":true,"types":"integer"},
+      "from": {"required":true,"types":"null"},
+      "host": {"required":true,"types":"string"},
+      "log": {"required":true,"types":"null|string"},
+      "op": {"required":true,"types":"string"},
+      "pkg": {"required":true,"types":"string"},
+      "provider": {"required":true,"types":"null|string"},
+      "repo_dirty": {"required":true,"types":"boolean"},
+      "repo_rev": {"required":true,"types":"null"},
+      "root": {"required":true,"types":"string"},
+      "run": {"required":true,"types":"string"},
+      "to": {"required":true,"types":"string"},
+      "ts": {"required":true,"types":"string"},
+      "upstream_rev": {"required":true,"types":"null"}
+    }
+  },
+  "toml:dots.lock": {
+    "version": 1,
+    "shape": {
+      "": {"required":true,"types":"object"},
+      "pkg": {"required":true,"types":"array"},
+      "pkg[]": {"required":true,"types":"object"},
+      "pkg[].locked_at": {"required":true,"types":"string"},
+      "pkg[].name": {"required":true,"types":"string"},
+      "pkg[].platform": {"required":true,"types":"string"},
+      "pkg[].provider": {"required":true,"types":"string"},
+      "pkg[].version": {"required":true,"types":"string"},
+      "schema": {"required":true,"types":"integer"}
+    }
+  }
+}

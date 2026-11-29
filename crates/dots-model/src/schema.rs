@@ -45,6 +45,49 @@ pub enum Ty {
 }
 
 impl Ty {
+    /// The shape as plain JSON, for the compatibility snapshot: tables are objects, lists are
+    /// one-element arrays, `Map` is an object with the key `*`, scalars are type names.
+    pub(crate) fn shape(&self) -> serde_json::Value {
+        use serde_json::{Map, Value, json};
+        let fields = |fs: &[(&str, Ty)]| {
+            let mut m = Map::new();
+            for (k, t) in fs {
+                m.insert((*k).to_string(), t.shape());
+            }
+            m
+        };
+        match self {
+            Ty::Any => json!("any"),
+            Ty::Str => json!("string"),
+            Ty::Int => json!("integer"),
+            Ty::Bool => json!("boolean"),
+            Ty::Float => json!("number"),
+            Ty::Path => json!("path"),
+            Ty::Cmd => json!("cmd"),
+            Ty::DotsReq => json!("dots-req"),
+            Ty::VersionSpec => json!("version-spec"),
+            Ty::Enum(vs) => json!({ "enum": vs }),
+            Ty::List(t) => json!([t.shape()]),
+            Ty::ListEdit(t) => json!({ "list-or-edit": [t.shape()] }),
+            Ty::Table(fs) => Value::Object(fields(fs)),
+            Ty::Obj(fs) => {
+                let mut m = fields(fs);
+                m.insert("[platform.*]".into(), json!("partial-copy"));
+                Value::Object(m)
+            }
+            Ty::Map(t) => json!({ "*": t.shape() }),
+            Ty::Open => json!("open"),
+            Ty::Providers => json!("providers"),
+            Ty::Alt(alts) => {
+                let mut m = Map::new();
+                for (i, a) in alts.iter().enumerate() {
+                    m.insert(format!("alt{i}"), a.shape());
+                }
+                Value::Object(m)
+            }
+        }
+    }
+
     fn describe(&self) -> String {
         match self {
             Ty::Any => "any value".into(),

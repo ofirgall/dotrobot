@@ -1,5 +1,9 @@
 //! Process exit codes (cli-surface "Exit codes", design D3).
 
+/// Version of the exit-code table. Changing a code's number, or removing one, bumps it
+/// (frozen by `crates/dots-cli/tests/compat.rs`, see `docs/compatibility.md`).
+pub const EXIT_CODES_VERSION: u32 = 1;
+
 /// The only exit codes `dots` ever returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitCode {
