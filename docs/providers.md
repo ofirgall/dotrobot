@@ -241,8 +241,54 @@ a bare `{version}` without one is an error), `{bin}`, `{names}` (batch only), `{
 
 A plain command line becomes the action's argv; one using shell syntax runs as
 `/bin/sh -c <line>`. For the example above, a package declaring
-`[providers.go] source = "github.com/x/y"` plans `go install github.com/x/y@latest`. Custom
-providers have no `uninstall`, no pin and no `latest`; the plan says "cannot uninstall".
+`[providers.go] source = "github.com/x/y"` plans `go install github.com/x/y@latest`. Without an
+`uninstall` the plan says "cannot uninstall"; custom providers cannot pin.
+
+### Extensions
+
+- `upgrade`, `uninstall`, `latest`: like `install`. `upgrade` falls back to `install`; `latest`
+  prints the newest version (first word of its first line) of one package.
+- **Source-kind tables.** Any of `install`, `upgrade`, `uninstall` and `latest` may be a table keyed
+  by the kind of the package's `source`: `github` (a bare `owner/repo`), `local` (`local:~/p/x`),
+  `url` (http, https) or any `<kind>:` prefix; `default` catches the rest. In a table, `{source}` is
+  the source without its kind prefix.
+- **Placeholder filters.** `{source|repo}` (`owner/repo`, no subdir), `{name|base}` (last path
+  segment), `{name|strip:gh-}`, `{source|kind}`, `{source|path}` (`~` expanded). `{version:--ref }`
+  is the text and the version when a version is set (a block's `version` is a rev to pin to),
+  nothing otherwise.
+- **Projections.** `parse = "json:result.plugins[].{id: plugin_id, version: source.resolved_commit,
+  source: source.resolved_commit, enabled: enabled}"` reads several fields per item (`[]` flattens
+  an array). `id` is the native name. A disabled item is still installed.
+- **`vars`**: `vars.plugin_config = "herdr plugin config-dir {name}"` makes `{plugin_config}` usable
+  in the `dst` of the package's `[[files]]`; before the plugin exists the plan shows the file as
+  "resolved after install".
+- **`review = { manifest, commands }`**: the file in the plugin's source and the paths of the
+  commands in it (`build[].command`). `CustomProvider::review` reads it at the pinned rev before
+  anything is installed, and `scripts = "deny"` (`with_scripts_deny`) refuses a plugin that lists
+  any. Listing them in the `add`/`pull` review comes with sharing in v1.1.
+- **`lock = "pi"`**: instances sharing a lock never run at the same time.
+- **Package-scoped.** A package's own `[providers.<id>]` with `install` and `installed` defines a
+  provider seen by that package and by every package that requires it, and by no other.
+- A package's `id` (or `name`) is the native name: `id = "persiyanov.reviewr"` matches that id in
+  the listing.
+
+### Bundled definitions
+
+`gh-ext`, `herdr-plugin`, `pi-package`, `hyprpm` and `psmodule` ship in the binary
+(`crates/dots-providers/bundled/*.toml`). Enable them in `dots.toml`, and override single keys
+with a table of the same id:
+
+```toml
+[providers]
+use = ["gh-ext", "herdr-plugin"]
+
+[providers.gh-ext]                # optional: replaces just these keys
+upgrade = "gh extension upgrade --force {name|base|strip:gh-}"
+```
+
+A package naming a bundled provider that `use` does not list gets an "unknown provider" error that
+says so. A repo's own full `[providers.<id>]` definition of the same id (not listed in `use`)
+stays as it is.
 
 ## `npm`, `archive` and `mas`
 
