@@ -505,6 +505,7 @@ pub mod testing {
                     machine,
                     facts,
                     warnings: vec![],
+                    ident: crate::roots::RootIdent::main(),
                 },
                 repo,
                 chain,

@@ -55,5 +55,5 @@ fn smoke_golden_help() {
 
 #[test]
 fn golden_not_implemented_stub() {
-    golden().snapshot("roots-stub", &["roots"]);
+    golden().snapshot("sources-stub", &["sources"]);
 }

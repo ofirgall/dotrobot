@@ -308,12 +308,18 @@ pub enum Cmd {
         name: String,
         #[arg(long, value_name = "ref")]
         from: Option<String>,
+        /// What to do with packages the old root installed and this one does not declare
+        #[arg(long, value_name = "remove|keep|adopt")]
+        packages: Option<String>,
     },
     /// Switch the active root
     #[command(override_usage = "dots use <name|path|->")]
     Use {
         #[arg(value_name = "name|path|-", allow_hyphen_values = true)]
         root: String,
+        /// What to do with packages the old root installed and the new one does not declare
+        #[arg(long, value_name = "remove|keep|adopt")]
+        packages: Option<String>,
     },
     /// List known roots
     #[command(override_usage = "dots roots")]

@@ -261,6 +261,8 @@ fn fixture(name: &str) -> Fx {
     match name {
         "dashboard" => dashboard(),
         "config-set" => config_set(),
+        // Trials need only a git repo with something applied.
+        "try" => config_set(),
         other => panic!("README block `{other}` has no fixture in tests/readme.rs"),
     }
 }
@@ -392,7 +394,7 @@ fn readme_console_blocks_are_goldens_or_explicitly_skipped() {
     println!("README goldens passed: {passed:?}; skipped: {skipped:?}");
     assert_eq!(
         passed,
-        ["config-set", "dashboard"],
+        ["config-set", "try", "dashboard"],
         "the golden blocks changed: update this test"
     );
     assert_eq!(

@@ -1221,6 +1221,8 @@ dots try --finish               # back to previous root; offers: merge branch | 
 dots roots                      # list known roots, which one is active, dangling ones
 ```
 
+`use` and `try` take `--packages remove|keep|adopt` to answer the per-package question up front. Without it they ask on a terminal, and keep (the safe choice) everywhere else. A root is named by `main`, by its branch with `/` written as `-` (`try/zellij` is `try-zellij`; `zellij` and `try/zellij` find it too), or by a path. `state.json` holds the registry (`roots`, `previous_root`) and each installed package records the root it came from; the active root is only honoured when dots put it there, so a stray `<state>/active` never overrides machine.toml `root`.
+
 `--home <dir>` sandbox: `dots apply --root <wt> --home /tmp/fakehome --files-only` applies every file operation into a throwaway HOME. Use it to test rendering, merging and links without touching anything real. CI uses this too.
 
 ### 11.4 Invariants

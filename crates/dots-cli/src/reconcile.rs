@@ -126,7 +126,7 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
 pub(crate) fn journal_meta(rc: &RepoCtx) -> JournalMeta {
     JournalMeta {
         host: rc.m.facts.hostname.clone(),
-        root: "main".into(),
+        root: rc.m.ident.name.clone(),
         repo_rev: git(&rc.m.root, &["rev-parse", "--short=8", "HEAD"]),
         repo_dirty: git(&rc.m.root, &["status", "--porcelain"]).is_some_and(|s| !s.is_empty()),
         upstream_rev: None,
@@ -422,11 +422,23 @@ pub(crate) fn apply_inner(
     command: &str,
     planner: Option<Planner<'_>>,
 ) -> (Report, Vec<crate::lock_cmd::Written>) {
+    apply_inner_with(ctx, a, command, planner, None)
+}
+
+/// As [`apply_inner`], for a caller that already holds the run lock (`dots use` swaps the
+/// active root and reconciles under one lock).
+pub(crate) fn apply_inner_with(
+    ctx: &Context,
+    a: &ApplyArgs,
+    command: &str,
+    planner: Option<Planner<'_>>,
+    held: Option<&RunLock>,
+) -> (Report, Vec<crate::lock_cmd::Written>) {
     let none = |r: Report| (r, Vec::new());
     let run_id = new_run_id();
     let _ = ctx.dirs.ensure_all();
     // Only a real run takes the lock; `--dry-run` is `plan`.
-    let lock = if a.dry_run {
+    let acquired = if a.dry_run || held.is_some() {
         None
     } else {
         match RunLock::acquire(&ctx.dirs.run_lock()) {
@@ -441,12 +453,25 @@ pub(crate) fn apply_inner(
             }
         }
     };
+    let lock: Option<&RunLock> = if a.dry_run {
+        None
+    } else {
+        held.or(acquired.as_ref())
+    };
 
     let _working = working(ctx, "Reading your repo");
     let p = match prepare(ctx, a.root.as_deref(), &run_id) {
         Ok(p) => p,
         Err((e, w)) => return none(failure(command, ExitCode::Error, e, w)),
     };
+    // The active worktree was deleted: links made now would dangle too.
+    if !a.dry_run
+        && let Some(gone) = &p.rc.m.ident.missing
+    {
+        let state = dots_engine::State::load(&ctx.dirs.state_json()).0;
+        let d = crate::roots::missing_warning(&state, gone);
+        return none(failure(command, ExitCode::Error, vec![d], vec![]));
+    }
     dots_ui::phase::note("Working out what to change");
     let (errors, mut warnings) = split(&p.rc, &p.resolution);
     if !errors.is_empty() {
@@ -531,7 +556,7 @@ pub(crate) fn apply_inner(
         && !ctx.opts.json
         && std::io::stdin().is_terminal()
         && std::io::stderr().is_terminal();
-    let mode = match &lock {
+    let mode = match lock {
         Some(l) => Mode::Live(l),
         None => Mode::DryRun,
     };

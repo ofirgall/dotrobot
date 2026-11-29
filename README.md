@@ -160,6 +160,17 @@ macos-option-as-alt = true
 
 That's the whole template language. It lives in comments, so the file stays valid. If an app rewrites its own config, `dots adopt` pulls those edits back into your repo.
 
+## Try a change without risking your setup
+
+<!-- golden: try -->
+```console
+$ dots try zellij                  # a git worktree on branch try/zellij, active at once
+$ dots diff main..try-zellij       # what would change between the two, applying nothing
+$ dots use main                    # switch back; links only the trial had are removed
+```
+
+Your links go through one pointer, so switching roots is a single atomic swap: files the two roots share are never touched, and a root you delete by hand leaves `dots status` pointing at `dots use main`, not a mess of dangling links. Software a trial installed is not rolled back silently: when you leave, `dots` asks per package whether to **remove** it, **keep** it (it shows as an orphan, installed by that worktree) or **adopt** it into the root you are going to.
+
 ## One screen for the whole machine
 
 <!-- golden: dashboard -->
@@ -212,7 +223,7 @@ dots apply
 - [x] Architecture, terminal UX, agent skill
 - [x] **v0.1**: packages, bundles, brew/apt/cargo/uv, links and generated configs, `status`/`plan`/`apply`
 - [x] **v0.2**: overrides, settings, platform rules, lock file, manual steps (`dots todo`), services, Windows (winget, scripts)
-- [ ] **v0.3**: `add`/`search`/`pull`, worktree trials (`dots try`)
+- [ ] **v0.3**: `add`/`search`/`pull` (worktree trials with `dots try` are in)
 - [ ] Later: scoop, browser extensions, dotbot importer (`dots import`)
 
 Watch the repo to follow along, or open an issue to challenge the design while it's still cheap to change.

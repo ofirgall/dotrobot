@@ -175,6 +175,16 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
         Some(Cmd::Show { address, effective }) => crate::show::run(ctx, address, *effective),
         Some(Cmd::Override { action }) => crate::override_cmd::run(ctx, action),
         Some(Cmd::Skill { action }) => crate::skill_cmd::run(ctx, action),
+        Some(Cmd::Try {
+            name,
+            from,
+            packages,
+        }) => crate::worktrees::try_cmd(ctx, name, from.as_deref(), packages.as_deref()),
+        Some(Cmd::Use { root, packages }) => {
+            crate::worktrees::use_cmd(ctx, root, packages.as_deref())
+        }
+        Some(Cmd::Roots) => crate::worktrees::roots_cmd(ctx),
+        Some(Cmd::Diff { range }) => crate::worktrees::diff_cmd(ctx, range),
         _ => not_implemented(name, ctx),
     }
 }

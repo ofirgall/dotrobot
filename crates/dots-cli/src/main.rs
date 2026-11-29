@@ -26,6 +26,7 @@ mod providers;
 mod questions;
 mod reconcile;
 mod restore;
+mod roots;
 mod services_phase;
 mod settings_phase;
 mod show;
@@ -39,6 +40,7 @@ mod verify;
 mod views;
 mod why;
 mod wording;
+mod worktrees;
 
 fn main() {
     // Interrupt exits 130; `apply` turns the first one into "stop after the current action".

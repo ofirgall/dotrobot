@@ -132,7 +132,7 @@ fn bare_dots_behaves_like_status() {
 
 #[test]
 fn quiet_still_shows_errors_and_color_never_has_no_escapes() {
-    let out = golden().run(&["roots", "-q", "--color", "never"], &[]);
+    let out = golden().run(&["sources", "-q", "--color", "never"], &[]);
     assert!(out.stderr.contains("error[not-implemented]"));
     assert!(!out.stderr.contains('\x1b'));
 }
@@ -141,28 +141,28 @@ fn quiet_still_shows_errors_and_color_never_has_no_escapes() {
 fn color_always_emits_ansi_and_env_is_honored() {
     let g = golden();
     assert!(
-        g.run(&["roots", "--color", "always"], &[])
+        g.run(&["sources", "--color", "always"], &[])
             .stderr
             .contains('\x1b')
     );
     // NO_COLOR / DOTS_UI force plain unless a flag says otherwise.
     assert!(
-        !g.run(&["roots"], &[("NO_COLOR", "1"), ("FORCE_COLOR", "1")])
+        !g.run(&["sources"], &[("NO_COLOR", "1"), ("FORCE_COLOR", "1")])
             .stderr
             .contains('\x1b')
     );
     assert!(
-        g.run(&["roots"], &[("DOTS_UI", "rich")])
+        g.run(&["sources"], &[("DOTS_UI", "rich")])
             .stderr
             .contains('\x1b')
     );
     assert!(
-        !g.run(&["roots", "--color", "never"], &[("DOTS_UI", "rich")])
+        !g.run(&["sources", "--color", "never"], &[("DOTS_UI", "rich")])
             .stderr
             .contains('\x1b')
     );
     assert!(
-        g.run(&["roots"], &[("CLICOLOR_FORCE", "1")])
+        g.run(&["sources"], &[("CLICOLOR_FORCE", "1")])
             .stderr
             .contains('\x1b')
     );

@@ -19,6 +19,8 @@ pub struct MachineCtx {
     pub machine: MachineConfig,
     pub facts: Facts,
     pub warnings: Vec<Diagnostic>,
+    /// Which root this is: `main`, or a worktree dots switched to (see `roots`).
+    pub ident: crate::roots::RootIdent,
 }
 
 /// Machine plus repo plus the platform chain.
@@ -62,6 +64,15 @@ fn overrides(machine: &MachineConfig) -> FactOverrides {
     }
 }
 
+/// The main root: machine.toml `root`, else `~/dotfiles`. `dots use` switches away from it and
+/// back to it; it does not depend on which root is active.
+pub fn main_root(ctx: &Context) -> PathBuf {
+    let local = ctx.dirs.machine_toml(ctx.opts.machine_config.as_deref());
+    MachineConfig::local_root(&local)
+        .map(|r| expand_home(&r, &ctx.dirs.home))
+        .unwrap_or_else(|| ctx.dirs.home.join("dotfiles"))
+}
+
 /// Load the machine config and detect facts.
 ///
 /// The root is resolved first (flag, then `DOTS_ROOT`, then the local machine.toml `root`, then
@@ -75,15 +86,29 @@ pub fn load_machine(
     let mut facts = detect(&RealSources, &FactOverrides::default());
     let mut warnings = Vec::new();
 
+    let main = main_root(ctx);
+    let state = dots_engine::State::load(&ctx.dirs.state_json()).0;
+    let mut missing = None;
     let root = match root_override {
         Some(r) => r.to_path_buf(),
         None => match std::env::var("DOTS_ROOT").ok().filter(|v| !v.is_empty()) {
             Some(r) => expand_home(&r, &ctx.dirs.home),
-            None => MachineConfig::local_root(&local)
-                .map(|r| expand_home(&r, &ctx.dirs.home))
-                .unwrap_or_else(|| ctx.dirs.home.join("dotfiles")),
+            // The active root (`dots use`), when dots put it there.
+            None => match crate::roots::selected(&ctx.dirs, &state, &main) {
+                crate::roots::Selected::Use(p) => p,
+                crate::roots::Selected::Missing(p) => {
+                    missing = Some(p);
+                    main.clone()
+                }
+                crate::roots::Selected::Main => main.clone(),
+            },
         },
     };
+    let mut ident = crate::roots::identify(&state, &main, &root);
+    if let Some(gone) = missing {
+        warnings.push(crate::roots::missing_warning(&state, &gone));
+        ident.missing = Some(gone);
+    }
     let machine = load_machine_config(&root, &local, &facts.hostname, &mut warnings)?;
     let ov = overrides(&machine);
     if ov != FactOverrides::default() {
@@ -94,6 +119,7 @@ pub fn load_machine(
         machine,
         facts,
         warnings,
+        ident,
     })
 }
 

@@ -178,6 +178,7 @@ pub fn run_with(ctx: &Context, args: &Args, prompter: Option<&mut dyn Prompter>)
             machine: profile.clone(),
             facts: facts.clone(),
             warnings: Vec::new(),
+            ident: crate::roots::RootIdent::main(),
         };
         let chain_of = |man: &dots_model::RepoManifest| {
             let parents: BTreeMap<String, String> = man

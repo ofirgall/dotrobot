@@ -89,7 +89,7 @@ impl RepoFiles<'_> {
     /// The files context shared by `apply`, `plan` and `status`, so they cannot disagree.
     pub fn base_ctx(&self, home: &Path, state_dir: &Path, run_id: &str) -> FilesCtx {
         let rc = self.rc;
-        let mut c = FilesCtx::new(home, state_dir, &rc.m.root, "main", run_id);
+        let mut c = FilesCtx::new(home, state_dir, &rc.m.root, &rc.m.ident.id, run_id);
         c.chain = rc.chain.levels().to_vec();
         if matches!(rc.m.facts.os.as_str(), "macos" | "linux" | "windows") {
             c.os = rc.m.facts.os.clone();
