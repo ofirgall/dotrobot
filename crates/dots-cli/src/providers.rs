@@ -17,6 +17,7 @@ use dots_providers::custom::{CustomDef, CustomProvider};
 use dots_providers::git::GitProvider;
 use dots_providers::script::{ScriptConfig, ScriptEnv, ScriptProvider};
 use dots_providers::uv::UvProvider;
+use dots_providers::vscode_ext::VscodeExtProvider;
 use dots_providers::winget::WingetProvider;
 use dots_providers::{Ctx, Registry};
 use dots_resolve::InstalledMap;
@@ -195,6 +196,9 @@ pub fn shared_registry(ctx: &Ctx) -> Registry {
     }
     if enabled(ctx, "winget") {
         r.register(Box::new(WingetProvider::for_ctx(ctx)));
+    }
+    if enabled(ctx, "vscode-ext") {
+        r.register(Box::new(VscodeExtProvider::for_ctx(ctx)));
     }
     r
 }
@@ -400,9 +404,19 @@ pub fn registry_with_handles(
             ));
         }
     }
+    // One instance per editor fork (`bin = "cursor"`), cloned per package: clones share one read.
+    let mut forks = std::collections::BTreeMap::<String, VscodeExtProvider>::new();
     for (name, pkg) in &repo.packages {
         for cfg in pkg.providers.values() {
             match cfg {
+                ProviderConfig::VscodeExt(v) if enabled(ctx, "vscode-ext") => {
+                    if let Some(b) = v.bin.as_deref().filter(|b| *b != "code") {
+                        let fork = forks
+                            .entry(b.to_string())
+                            .or_insert_with(|| VscodeExtProvider::for_bin(ctx, b));
+                        reg.register_for(name, Box::new(fork.clone()));
+                    }
+                }
                 ProviderConfig::Script(s)
                     if enabled(ctx, "script")
                         && s.fetch.as_ref().is_some_and(|f| f.url.is_none()) =>
