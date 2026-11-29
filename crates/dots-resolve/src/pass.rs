@@ -1112,7 +1112,9 @@ impl<'a> Pass<'a> {
             else {
                 continue;
             };
-            let Some(choice) = packages[name].chosen_provider().filter(|c| c.id == "browser-ext")
+            let Some(choice) = packages[name]
+                .chosen_provider()
+                .filter(|c| c.id == "browser-ext")
             else {
                 continue;
             };
@@ -1129,7 +1131,11 @@ impl<'a> Pass<'a> {
             if let Some(v) = pkg.version.as_deref().filter(|v| *v != "latest") {
                 let d = Diagnostic::from_code(
                     "version-unsupported",
-                    &[("provider", "browser-ext"), ("version", v), ("package", name)],
+                    &[
+                        ("provider", "browser-ext"),
+                        ("version", v),
+                        ("package", name),
+                    ],
                 )
                 .with_provenance(at("version"));
                 self.error(d);

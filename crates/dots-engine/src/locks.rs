@@ -98,6 +98,11 @@ pub fn version_and_rev(
     installed: &Installed,
 ) -> (Option<String>, Option<String>) {
     let v = installed.version.clone();
+    // A version the provider cannot report yet (a browser extension before the browser has
+    // started) is never recorded: the row would read as a drift once the version is known.
+    if dots_lock::rules::version_unknown(&v) {
+        return (None, None);
+    }
     if spec.opts.contains_key("path") {
         let rev = v.split_once('+').map(|(_, r)| r.to_string());
         return (Some(v), rev);

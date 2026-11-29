@@ -611,6 +611,7 @@ pub(crate) fn apply_inner_with(
     let mut out = to_report(command, report, warnings, &backup_dir(ctx));
     if live {
         crate::todo::after_apply(ctx, &p.rc, &p.resolution, &p.installed, &pctx, &mut out);
+        crate::todo::pending_restart_note(&p.registry, &p.rc, &p.resolution, &pctx, &mut out);
     }
     (out, written)
 }

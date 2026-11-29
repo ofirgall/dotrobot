@@ -949,7 +949,7 @@ impl Provider for BrowserExtProvider {
                     .and_then(|s| s.version);
                 let version = seen
                     .or_else(|| (!e.version.is_empty()).then(|| e.version.clone()))
-                    .unwrap_or_else(|| "pending".into());
+                    .unwrap_or_else(|| "unknown".into());
                 (
                     name,
                     Installed {

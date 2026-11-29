@@ -204,6 +204,12 @@ fn load_packages(
         }
         pkg.manual = load_manual(&pkg.name, &dir, diags);
         pkg.dir = dir.clone();
+        // What providers attach (the browser-ext "Enable" step), unless a file already has the id.
+        for a in crate::manual::browser_ext_actions(&pkg, &dir) {
+            if !pkg.manual.iter().any(|m| m.id == a.id) {
+                pkg.manual.push(a);
+            }
+        }
         pkg.escape_hatch_paths = l.escape_hatch;
         pkg.spans = l.spans;
         keys.extend(l.platform_keys);

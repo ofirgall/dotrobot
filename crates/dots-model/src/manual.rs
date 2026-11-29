@@ -64,6 +64,18 @@ impl Requires {
     }
 }
 
+/// A check that dots answers itself instead of running a shell command: what a provider that
+/// attaches a manual action reads from the machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NativeCheck {
+    /// The extension `id` is installed and enabled in a profile of `browser`.
+    BrowserExtEnabled {
+        browser: String,
+        id: String,
+        profiles: Vec<String>,
+    },
+}
+
 /// One parsed manual action.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ManualAction {
@@ -76,6 +88,8 @@ pub struct ManualAction {
     pub after: After,
     /// A shell command; exit 0 means the step is done.
     pub check: Option<String>,
+    /// The check of an action a provider attached (never set by a `manual/*.md` file).
+    pub native: Option<NativeCheck>,
     /// The shell `check` runs in: `bash`, `sh` or `pwsh`. Default: `/bin/sh` on unix,
     /// PowerShell on Windows.
     pub shell: Option<String>,
@@ -91,10 +105,77 @@ pub struct ManualAction {
 }
 
 impl ManualAction {
+    /// Does the action close by itself: a `check` command or a native check?
+    pub fn has_check(&self) -> bool {
+        self.check.is_some() || self.native.is_some()
+    }
+
     /// `<pkg>/<id>`.
     pub fn full_id(&self) -> String {
         format!("{}/{}", self.package, self.id)
     }
+}
+
+/// The "Enable <name> in <browser>" actions of a package with a `browser-ext` table: Chromium
+/// installs an extension from an external-extension file disabled, and the user has to turn it
+/// on. Its check reads the profile, so the todo closes itself. The `policy` method needs no
+/// click (the extension is force-installed), nor does Firefox.
+pub fn browser_ext_actions(pkg: &crate::types::Package, dir: &Path) -> Vec<ManualAction> {
+    let Some(crate::types::ProviderConfig::BrowserExt(c)) = pkg.providers.get("browser-ext") else {
+        return Vec::new();
+    };
+    if c.method.as_deref() == Some("policy") {
+        return Vec::new();
+    }
+    // (key, display name, extensions page).
+    const CHROMIUM: [(&str, &str, &str); 4] = [
+        ("chrome", "Chrome", "chrome://extensions"),
+        ("brave", "Brave", "brave://extensions"),
+        ("edge", "Edge", "edge://extensions"),
+        ("chromium", "Chromium", "chrome://extensions"),
+    ];
+    let own = |b: &str| match b {
+        "chrome" => &c.chrome,
+        "brave" => &c.brave,
+        "edge" => &c.edge,
+        _ => &c.chromium,
+    };
+    let mut out = Vec::new();
+    for (key, shown, page) in CHROMIUM {
+        if !c.browsers.is_empty() && !c.browsers.iter().any(|b| b == key) {
+            continue;
+        }
+        // A Chromium-family browser without its own id reuses the Chrome one.
+        let Some(id) = own(key).as_ref().or(c.chrome.as_ref()) else {
+            continue;
+        };
+        let action_id = format!("enable-{key}");
+        out.push(ManualAction {
+            package: pkg.name.clone(),
+            id: action_id.clone(),
+            title: format!("Enable {} in {shown}", pkg.name),
+            when: None,
+            after: After::Install,
+            check: None,
+            native: Some(NativeCheck::BrowserExtEnabled {
+                browser: key.to_string(),
+                id: id.clone(),
+                profiles: c.profiles.clone(),
+            }),
+            shell: None,
+            requires: Vec::new(),
+            revision: 1,
+            interactive: false,
+            body: format!(
+                "{shown} installs `{}` disabled the first time it sees it. Restart {shown}, \
+                 open `{page}` and turn the extension on. This step closes by itself once the \
+                 profile shows it enabled.\n",
+                pkg.name
+            ),
+            path: dir.join("manual").join(format!("{action_id}.md")),
+        });
+    }
+    out
 }
 
 #[derive(Debug, Deserialize)]
@@ -214,6 +295,7 @@ pub fn parse(
         when: front.when,
         after,
         check: front.check,
+        native: None,
         shell: front.shell,
         requires,
         revision,

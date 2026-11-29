@@ -519,6 +519,16 @@ fn package_items(l: &Loaded, dirs: &Dirs, all: bool) -> Vec<Item> {
             it.state = State::Outdated;
             it.hints = vec![format!("dots upgrade {name}")];
         }
+        // Installed by writing a file the browser reads on its next start: not there yet.
+        if it.state == State::Ok
+            && let Some(why) = l
+                .registry
+                .get_for(&choice.id, name)
+                .and_then(|p| p.pending_restart(&l.pctx, &spec))
+        {
+            it.state = State::PendingRestart;
+            it.detail = why;
+        }
         if it.state == State::Ok && it.detail.is_empty() && rules::version_unknown(&inst.version) {
             it.detail = "installed version unknown".into();
         }

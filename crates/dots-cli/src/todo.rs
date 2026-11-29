@@ -85,6 +85,11 @@ pub fn entries<'a>(
             if a.when.as_deref().is_some_and(|w| !condition_holds(rc, w)) {
                 continue;
             }
+            if let Some(n) = &a.native
+                && !native_applies(n)
+            {
+                continue;
+            }
             out.push(Entry {
                 action: a,
                 status: state.manual_status(&a.full_id(), a.revision),
@@ -98,9 +103,53 @@ fn entries_of<'a>(l: &'a Loaded, state: &State) -> Vec<Entry<'a>> {
     entries(&l.rc, &l.resolution, &l.installed, state)
 }
 
+/// The provider context a native check reads the machine with. Like the provider's own
+/// context it is the PROCESS environment, not the `--home` sandbox: a browser's profiles are
+/// the program's data (see `providers::exec_ctx`), not a destination dots writes.
+fn native_ctx() -> Ctx {
+    let mut env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    if cfg!(windows)
+        && !env.contains_key("HOME")
+        && let Some(p) = env.get("USERPROFILE").cloned()
+    {
+        env.insert("HOME".into(), p);
+    }
+    let home = env
+        .get("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    Ctx {
+        home,
+        env,
+        ..Ctx::default()
+    }
+}
+
+/// Answer a [`dots_model::NativeCheck`] from the machine: no process is run.
+fn native_check(check: &dots_model::NativeCheck) -> bool {
+    let dots_model::NativeCheck::BrowserExtEnabled {
+        browser,
+        id,
+        profiles,
+    } = check;
+    let ctx = native_ctx();
+    dots_providers::browser_ext::BrowserExtProvider::for_ctx(&ctx)
+        .enabled(&ctx, browser, id, profiles)
+}
+
+/// A native action only exists where its program does: no "Enable in Brave" without Brave.
+fn native_applies(check: &dots_model::NativeCheck) -> bool {
+    let dots_model::NativeCheck::BrowserExtEnabled { browser, .. } = check;
+    let ctx = native_ctx();
+    dots_providers::browser_ext::BrowserExtProvider::for_ctx(&ctx).browser_present(&ctx, browser)
+}
+
 /// Run `check` the way a hook runs: `/bin/sh -c` in the package directory, stdin closed, output
 /// dropped, killed after [`CHECK_TIMEOUT`]. Exit 0 is "done".
 pub fn run_check(action: &ManualAction, env: &std::collections::BTreeMap<String, String>) -> bool {
+    if let Some(native) = &action.native {
+        return native_check(native);
+    }
     let Some(check) = &action.check else {
         return false;
     };
@@ -168,7 +217,7 @@ pub fn check_all(
     let mut out = Checked::default();
     for e in entries {
         let a = e.action;
-        if a.check.is_none() {
+        if !a.has_check() {
             continue;
         }
         let id = a.full_id();
@@ -312,6 +361,41 @@ pub fn pending_for(
         .collect()
 }
 
+/// End of `apply`: the packages that are installed but need their program restarted before they
+/// show up (a browser extension is picked up on the browser's next launch), as a note.
+pub fn pending_restart_note(
+    registry: &dots_providers::Registry,
+    rc: &RepoCtx,
+    resolution: &Resolution,
+    pctx: &Ctx,
+    report: &mut Report,
+) {
+    let mut lines: Vec<String> = Vec::new();
+    for res in resolution.active() {
+        let Some(c) = res.chosen_provider() else {
+            continue;
+        };
+        let pkg = rc.repo.packages.get(&res.name);
+        let spec = dots_resolve::spec_for_in(
+            &c.native_name,
+            pkg.and_then(|p| p.providers.get(&c.id)),
+            pkg.map(|p| p.dir.as_path()),
+        );
+        if let Some(why) = registry
+            .get_for(&c.id, &res.name)
+            .and_then(|p| p.pending_restart(pctx, &spec))
+        {
+            lines.push(format!("{} ({why})", res.name));
+        }
+    }
+    if !lines.is_empty() {
+        report.push(Block::callout(format!(
+            "pending-restart: {}; they install on the next launch",
+            lines.join(", ")
+        )));
+    }
+}
+
 /// End of `apply`: run the checks of what is pending, record what passed, and say what is left.
 /// Called with the run lock still held by the caller's scope (the engine has finished).
 pub fn after_apply(
@@ -438,7 +522,7 @@ fn action_json(a: &ManualAction, status: ManualStatus, state: &State) -> Value {
         "status": status.word(),
         "revision": a.revision,
         "after": a.after.word(),
-        "check": a.check.is_some(),
+        "check": a.has_check(),
         "requires": a.requires.iter().map(Requires::badge).collect::<Vec<_>>(),
         "interactive": a.interactive,
         "at": rec.map(|r| r.at.clone()),
@@ -547,7 +631,7 @@ fn show(ctx: &Context, id: &str) -> Report {
     if !b.is_empty() {
         facts.push(("requires".into(), Cell::muted(b)));
     }
-    if a.check.is_some() {
+    if a.has_check() {
         facts.push((
             "check".into(),
             Cell::muted("run by `dots todo check` and at the end of `apply`"),
@@ -560,7 +644,7 @@ fn show(ctx: &Context, id: &str) -> Report {
     });
     if status == ManualStatus::Pending {
         report.push(Block::hint(format!("dots todo done {}", a.full_id())));
-        if a.check.is_some() {
+        if a.has_check() {
             report.push(Block::hint("dots todo check"));
         }
     }
@@ -640,7 +724,7 @@ fn check(ctx: &Context) -> Report {
     if !checked.closed.is_empty() || !checked.reopened.is_empty() {
         let _ = state.save(&path);
     }
-    let with_check = es.iter().filter(|e| e.action.check.is_some()).count();
+    let with_check = es.iter().filter(|e| e.action.has_check()).count();
     let data = json!({
         "checked": with_check,
         "closed": checked.closed,

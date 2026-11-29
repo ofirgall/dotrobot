@@ -462,7 +462,7 @@ fn status_is_pending_restart_until_the_profile_shows_the_extension() {
     let s = spec("vimium", &[("chrome", VIMIUM)]);
     install(&p, &ctx, s.clone());
     let installed = p.installed(&ctx).unwrap();
-    assert_eq!(installed["vimium"].version, "pending");
+    assert_eq!(installed["vimium"].version, "unknown");
     assert_eq!(
         p.pending_restart(&ctx, &s).as_deref(),
         Some("restart chrome")

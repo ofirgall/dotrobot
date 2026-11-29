@@ -25,9 +25,15 @@ fn codes(version: &str, providers: &str) -> Vec<String> {
     write(
         root,
         "packages/vimium/package.toml",
-        &format!("schema = 1\nname = \"vimium\"\n{version}\n[providers.browser-ext]\n{providers}\n"),
+        &format!(
+            "schema = 1\nname = \"vimium\"\n{version}\n[providers.browser-ext]\n{providers}\n"
+        ),
     );
-    write(root, "bundles/web.toml", "schema = 1\npackages = [\"vimium\"]\n");
+    write(
+        root,
+        "bundles/web.toml",
+        "schema = 1\npackages = [\"vimium\"]\n",
+    );
     let repo = Repo::load(root)
         .unwrap_or_else(|e| panic!("{:#?}", e.errors))
         .value;
