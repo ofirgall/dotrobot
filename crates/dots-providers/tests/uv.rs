@@ -689,9 +689,13 @@ fn venv_kind_uses_scripts_python_and_powershell_on_windows() {
 /// The git a path source runs, in the provider's lookup order (a brew git comes before the
 /// system one), so the faked `git` matches it on any Mac.
 fn host_git() -> String {
-    ["/opt/homebrew/bin/git", "/usr/local/bin/git", "/usr/bin/git"]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).is_file())
-        .unwrap_or("/usr/bin/git")
-        .to_string()
+    [
+        "/opt/homebrew/bin/git",
+        "/usr/local/bin/git",
+        "/usr/bin/git",
+    ]
+    .into_iter()
+    .find(|p| std::path::Path::new(p).is_file())
+    .unwrap_or("/usr/bin/git")
+    .to_string()
 }

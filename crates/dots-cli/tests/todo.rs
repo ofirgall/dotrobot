@@ -1,3 +1,40 @@
+// Scenario map for `openspec/changes/implement-dots-v1/specs/manual-actions/spec.md`
+// (every scenario, and the requirement text that has no scenario of its own):
+//
+// - Manual action files / Discovery ........ a_manual_file_is_discovered_once_its_package_is_installed
+// - Manual action files / unknown keys ..... lint_validates_manual_files (also duplicate ids),
+//                                            dots-model manual.rs unit tests (frontmatter keys)
+// - Per-machine tracking / Done on one machine only
+//                                         done_on_one_machine_is_still_pending_on_another
+// - Per-machine tracking / record fields ... done_is_per_machine_and_a_new_revision_reopens_it,
+//                                            the_record_has_the_spec_fields
+// - Revisions reopen actions / Steps changed
+//                                         done_is_per_machine_and_a_new_revision_reopens_it,
+//                                         skip_hides_it_until_the_revision_increases,
+//                                         a_new_revision_reopens_done_skipped_and_auto_actions
+// - Self-checks / Auto close ............... a_check_closes_the_action_as_auto,
+//                                            an_always_action_opens_again_when_its_check_stops_passing
+// - Self-checks / at the end of apply ...... apply_runs_the_checks_and_ends_with_the_summary
+// - Self-checks / no check stays pending ... an_action_without_a_check_stays_pending_through_check_and_apply
+// - Todo commands (list, show, done, skip, check)
+//                                         a_manual_file_is_discovered_once_its_package_is_installed,
+//                                         show_prints_the_markdown_and_unknown_ids_are_errors,
+//                                         done_is_per_machine_and_a_new_revision_reopens_it,
+//                                         skip_hides_it_until_the_revision_increases,
+//                                         a_check_closes_the_action_as_auto
+// - Todo commands / Skip until revision .... skip_hides_it_until_the_revision_increases
+// - Apply summary / Logout badge ........... apply_runs_the_checks_and_ends_with_the_summary,
+//                                            a_manual_file_is_discovered_once_its_package_is_installed
+// - Account and session changes / Login shell
+//                                         a_login_shell_action_closes_itself_once_the_shell_matches
+// - Account and session changes / Group membership
+//                                         a_group_action_shows_a_logout_badge_and_dots_never_runs_usermod
+//
+// Spec question: the Group membership scenario says the apply summary "lists" the action; the
+// summary is the count line ("1 manual action pending, 1 requires logout") and `dots todo` lists.
+// Not implemented (spec question, no test): `dots todo show` does not offer to open URLs and
+// settings panes; it prints the markdown as plain text.
+
 //! Manual actions (`packages/<pkg>/manual/*.md`) and pending hooks through the real binary, in a
 //! `--home` sandbox with script packages: `dots todo`, the checks, revisions, the `status`,
 //! `plan` and `apply` summaries, `lint`, and the `post_install` hook of an adopted package.
@@ -355,4 +392,146 @@ fn status_reports_a_hook_that_still_has_to_run() {
         .collect();
     assert_eq!(rows.len(), 1, "{st}");
     assert_eq!(rows[0]["state"], "pending");
+}
+
+// ------------------------------------------------------------------ remaining scenarios
+
+/// A second machine: same repo, its own home (and so its own `state.json`).
+fn other_machine(b: &Sb) -> Sb {
+    let home = b.tmp.path().join("home2");
+    std::fs::create_dir_all(&home).unwrap();
+    let machine = b.tmp.path().join("machine2.toml");
+    write(&machine, &std::fs::read_to_string(&b.machine).unwrap());
+    Sb {
+        tmp: tempfile::tempdir().unwrap(), // unused; `run` uses `tmp` for cwd only
+        home,
+        root: b.root.clone(),
+        machine,
+    }
+}
+
+#[test]
+fn done_on_one_machine_is_still_pending_on_another() {
+    let b = sandbox("");
+    install_k(&b);
+    manual(&b, "perm", "title: Grant access");
+    let desktop = other_machine(&b);
+    install_k(&desktop);
+    run(&b, &["todo", "done", "k/perm"]);
+    assert_eq!(statuses(&todo(&b))[0].1, "done");
+    assert_eq!(statuses(&todo(&desktop))[0].1, "pending");
+}
+
+#[test]
+fn the_record_has_the_spec_fields() {
+    let b = sandbox("");
+    install_k(&b);
+    manual(&b, "perm", "title: Grant access\nrevision: 3");
+    run(&b, &["todo", "done", "k/perm", "--note", "n"]);
+    let rec = &state(&b)["manual"]["k/perm"];
+    assert_eq!(rec["id"], "k/perm");
+    assert_eq!(rec["revision"], 3);
+    assert_eq!(rec["status"], "done");
+    assert_eq!(rec["note"], "n");
+    assert!(rec["at"].as_str().is_some_and(|a| !a.is_empty()), "{rec}");
+    // `repo_rev` is recorded when the repo is a checkout (this one is not): absent, not wrong.
+    assert!(rec.get("repo_rev").is_none() || rec["repo_rev"].is_string());
+}
+
+#[test]
+fn a_new_revision_reopens_done_skipped_and_auto_actions() {
+    let b = sandbox("");
+    install_k(&b);
+    manual(&b, "d", "title: D");
+    manual(&b, "s", "title: S");
+    manual(&b, "a", "title: A\ncheck: 'true'");
+    run(&b, &["todo", "done", "k/d"]);
+    run(&b, &["todo", "skip", "k/s"]);
+    run(&b, &["todo", "check"]);
+    let got = statuses(&todo(&b));
+    let of = |id: &str| got.iter().find(|(i, _)| i == id).unwrap().1.clone();
+    assert_eq!(
+        (of("k/a").as_str(), of("k/d").as_str(), of("k/s").as_str()),
+        ("auto", "done", "skipped")
+    );
+    for n in ["d", "s"] {
+        manual(&b, n, &format!("title: {n}\nrevision: 2"));
+    }
+    manual(&b, "a", "title: A\ncheck: 'false'\nrevision: 2");
+    let got = statuses(&todo(&b));
+    assert!(got.iter().all(|(_, s)| s == "pending"), "{got:?}");
+}
+
+#[test]
+fn an_action_without_a_check_stays_pending_through_check_and_apply() {
+    let b = sandbox("");
+    manual(&b, "perm", "title: Grant access");
+    let o = json(&run(&b, &["todo", "check", "--json"]));
+    assert!(o["data"]["closed"].as_array().unwrap().is_empty(), "{o}");
+    run(&b, &["apply", "--yes", "--no-input"]);
+    assert_eq!(statuses(&todo(&b))[0].1, "pending");
+}
+
+#[test]
+fn a_login_shell_action_closes_itself_once_the_shell_matches() {
+    let b = sandbox("");
+    install_k(&b);
+    write(&b.home.join("login-shell"), "/bin/other\n");
+    manual(
+        &b,
+        "chsh",
+        "title: Make zsh the login shell\nrequires: [logout]\ncheck: 'test \"$(cat $HOME/login-shell)\" = \"$(command -v sh)\"'",
+    );
+    let o = json(&run(&b, &["todo", "check", "--json"]));
+    assert_eq!(o["data"]["not_yet"][0], "k/chsh", "{o}");
+    assert_eq!(statuses(&todo(&b))[0].1, "pending");
+    let sh = run_sh_path();
+    write(&b.home.join("login-shell"), &format!("{sh}\n"));
+    let o = json(&run(&b, &["todo", "check", "--json"]));
+    assert_eq!(o["data"]["closed"][0], "k/chsh", "{o}");
+    assert_eq!(statuses(&todo(&b))[0].1, "auto");
+}
+
+fn run_sh_path() -> String {
+    let o = Command::new("sh")
+        .args(["-c", "command -v sh"])
+        .env("PATH", dots_testkit::system_path())
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+#[test]
+fn a_group_action_shows_a_logout_badge_and_dots_never_runs_usermod() {
+    let b = sandbox("");
+    install_k(&b);
+    write(&b.home.join("groups"), "staff\n");
+    manual(
+        &b,
+        "dialout",
+        "title: Join dialout\nrequires: [logout]\ncheck: 'grep -qw dialout $HOME/groups'",
+    );
+    let o = run(&b, &["apply", "--yes", "--no-input"]);
+    assert!(
+        o.stdout
+            .contains("1 manual action pending, 1 requires logout"),
+        "{}\n{}",
+        o.stdout,
+        o.stderr
+    );
+    // The apply summary is a count; the action itself is listed, badge included, by `dots todo`.
+    let human = run(&b, &["todo"]).stdout;
+    assert!(
+        human.contains("k/dialout") && human.contains("logout"),
+        "{human}"
+    );
+    // dots only reports: the "groups" the check reads are untouched, and no source path
+    // invokes the account tools.
+    assert_eq!(
+        std::fs::read_to_string(b.home.join("groups")).unwrap(),
+        "staff\n"
+    );
+    write(&b.home.join("groups"), "staff dialout\n");
+    run(&b, &["todo", "check"]);
+    assert_eq!(statuses(&todo(&b))[0].1, "auto");
 }
