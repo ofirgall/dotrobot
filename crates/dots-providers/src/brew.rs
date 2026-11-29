@@ -407,7 +407,16 @@ impl Provider for BrewProvider {
     }
 
     fn availability(&self, facts: &Facts) -> Availability {
-        self.availability_for(&BTreeMap::new(), facts)
+        // Resolution has no execution context; the prefix brew's own shell setup exports is
+        // still the user's choice of brew, so honor it as `availability_in` does (bug 66).
+        let mut env = BTreeMap::new();
+        if let Some(p) = std::env::var_os("HOMEBREW_PREFIX") {
+            env.insert(
+                "HOMEBREW_PREFIX".to_string(),
+                p.to_string_lossy().into_owned(),
+            );
+        }
+        self.availability_for(&env, facts)
     }
 
     fn availability_in(&self, ctx: &Ctx, facts: &Facts) -> Availability {

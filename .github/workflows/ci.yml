@@ -21,5 +21,13 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      # The completion tests drive real zsh and fish; they skip when a shell is absent, so
+      # install both to keep them running.
+      - name: Install zsh and fish (linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsh fish
+      - name: Install fish (macos)
+        if: runner.os == 'macOS'
+        run: brew install fish
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast

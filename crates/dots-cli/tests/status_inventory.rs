@@ -262,10 +262,10 @@ fn a_healthy_machine_collapses_to_one_line_and_exits_0() {
     // bare `dots` is the same screen (its badge reads `dots`, not `dots status`)
     let bare = run(&b, &[]);
     assert_eq!(bare.code, 0);
-    assert_eq!(
-        bare.stdout.replacen(" dots\n", " dots status\n", 1),
-        o.stdout
-    );
+    // (the badge is the first word; whether the context follows it on the same line or wraps
+    // under it depends on the width of the temp path and hostname, so only the badge is edited)
+    let rest = bare.stdout.strip_prefix(" dots").expect("badge first");
+    assert_eq!(format!(" dots status{rest}"), o.stdout);
 }
 
 #[test]

@@ -339,13 +339,14 @@ fn join_group(_child: &std::process::Child, _cmd: &Cmd) -> Group {}
 fn kill_tree(child: &std::process::Child, cmd: &Cmd, group: &Group) {
     #[cfg(unix)]
     if own_group(cmd) {
-        let _ = Command::new("/bin/sh")
-            .arg("-c")
-            .arg(format!("kill -KILL -- -{}", child.id()))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        // The syscall, not `sh -c "kill -KILL -- -<pid>"`: dash (Debian, Ubuntu) rejects `--`
+        // after a signal name, so the shell form killed nothing there (bug 65).
+        if let Some(pid) = i32::try_from(child.id())
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        }
     }
     // Windows has no process groups to signal: `taskkill /T` walks the child's process tree
     // (children carry their parent's pid), `/F` forces it.

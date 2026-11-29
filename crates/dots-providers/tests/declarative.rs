@@ -53,7 +53,13 @@ fn line(a: &[dots_providers::Action]) -> String {
 
 /// The command a shell line runs as: the platform shell, its flags, the line.
 fn sh(line: &'static str) -> Vec<&'static str> {
-    let (shell, flags) = dots_providers::script::platform_shell();
+    sh_in(None, line)
+}
+
+/// Like [`sh`] for a definition with `shell = <kind>`: where that shell lives depends on the
+/// machine (a CI runner has `pwsh`, a laptop may not), so ask the lookup the provider uses.
+fn sh_in(kind: Option<&str>, line: &'static str) -> Vec<&'static str> {
+    let (shell, flags) = dots_providers::script::shell_command(kind);
     let shell: &'static str = Box::leak(shell.to_string_lossy().into_owned().into_boxed_str());
     let mut v = vec![shell];
     v.extend(flags.iter().copied());
@@ -496,7 +502,8 @@ fn a_bundled_id_not_in_use_is_a_plain_table() {
 fn bundled_definitions_read_their_recorded_listings() {
     let read = |id: &str, cmd: &'static str, file: &str| {
         let r = Arc::new(RecordingRunner::new());
-        r.on(&sh(cmd), Output::ok(&fixture(file)));
+        let kind = (id == "psmodule").then_some("pwsh");
+        r.on(&sh_in(kind, cmd), Output::ok(&fixture(file)));
         bundled_provider(id, None).installed(&ctx_with(&r)).unwrap()
     };
     let gh = read("gh-ext", "gh extension list", "gh-list.txt");

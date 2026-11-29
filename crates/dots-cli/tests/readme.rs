@@ -99,11 +99,30 @@ struct Fx {
 }
 
 impl Fx {
+    /// `PATH` for the binary: the system tools, preceded on unix by a `hostname` that prints a
+    /// short fixed name. A CI runner's real hostname is long enough to wrap the context line
+    /// (the dashboard header), which the README block shows on one line.
+    fn path(&self) -> String {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let shim = self._tmp.path().join("shim");
+            let script = shim.join("hostname");
+            if !script.exists() {
+                write(&script, "#!/bin/sh\necho work-mbp\n");
+                std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            format!("{}:{}", shim.display(), dots_testkit::system_path())
+        }
+        #[cfg(not(unix))]
+        dots_testkit::system_path()
+    }
+
     fn run(&self, args: &[&str]) -> (i32, String, String) {
         let o = Command::new(env!("CARGO_BIN_EXE_dots"))
             .env_clear()
             .envs(dots_testkit::system_env())
-            .env("PATH", dots_testkit::system_path())
+            .env("PATH", self.path())
             .env("SHELL", "/bin/zsh")
             .env("COLUMNS", "120")
             .env("DOTS_PROVIDERS", "script")

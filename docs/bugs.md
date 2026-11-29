@@ -336,3 +336,25 @@ known locations" even after `node` installed in the same run.
 
 **Fixed:** `~/.local/n/bin/npm`, `~/n/bin/npm` and `$N_PREFIX/bin/npm` are known locations.
 Test: `dots-providers` `npm::tests::npm_from_n_user_prefix_is_found`.
+
+### 65. A command timeout does not kill the command's process tree on Debian and Ubuntu (first CI run)
+
+The runner killed a timed-out command's process group with `sh -c "kill -KILL -- -<pid>"`. On Debian and Ubuntu `/bin/sh` is
+dash, whose `kill` builtin rejects `--` after a signal name ("Illegal number: -"), so nothing was killed: a hung script's
+background child kept the output pipes open and the timeout took as long as the child (30 s for `sleep 30 &`), turning
+`timeout` and the query timeouts into no-ops there. macOS `/bin/sh` accepts the form, so it only showed on the Linux runner.
+
+**Fixed:** the group is killed with the `kill(2)` syscall (`rustix::process::kill_process_group`), no shell involved.
+Tests (failed on Linux before): `dots-providers` `runner::tests::a_timeout_still_kills_a_detached_tree`, `script`
+`hung_script_is_killed_with_its_children_and_reported_as_timeout`, `a_hung_version_is_unknown_with_a_warning_not_an_error`,
+`dots-cli` `query_timeout` `a_hung_version_is_a_warning_and_the_plan_succeeds`.
+
+### 66. Resolution ignores `HOMEBREW_PREFIX` while listing honors it (first CI run, Linux)
+
+A brew in a custom prefix, named only by `HOMEBREW_PREFIX`, was found when reading what is installed but not when resolving
+which provider can install a package: resolution asks `availability(facts)`, which has no execution context and looked only
+at the built-in candidate paths. Result: "no provider can satisfy `jq`" (brew "needs bootstrap") next to a working brew
+listing. It hid on machines that also have brew in a standard path.
+
+**Fixed:** `BrewProvider::availability` reads `HOMEBREW_PREFIX` from the process environment, like `availability_in`.
+Test: `dots-cli` `migrate` `a_brew_dependency_is_not_an_orphan` (failed on Linux, which has no standard brew).

@@ -11,8 +11,7 @@ use dots_facts::Facts;
 use dots_providers::brew::{self, BrewProvider};
 #[cfg_attr(not(unix), allow(unused_imports))] // used by unix-only tests
 use dots_providers::{
-    Availability, Cmd, Ctx, Installed, Op, OpKind, Output, Provider, RealRunner, Result, Runner,
-    Spec,
+    Availability, Cmd, Ctx, Installed, Op, OpKind, Output, Provider, Result, Runner, Spec,
 };
 use dots_testkit::{ConformanceFixture, RecordingRunner, conformance_test};
 
@@ -517,7 +516,10 @@ fn bins_and_owner_of_use_one_query_and_the_filesystem() {
     let tmp = tempfile::tempdir().unwrap();
     let (p, rec, ctx, b) = scripted(tmp.path());
     let prefix = tmp.path().join("prefix");
-    let json = INSTALLED.replace("/opt/homebrew", &prefix.to_string_lossy());
+    // A cask whose app is missing is not installed (bug 40), so give the fixture its apps
+    // instead of relying on the real /Applications.
+    let json = with_apps(tmp.path(), &["AeroSpace", "OrbStack"])
+        .replace("/opt/homebrew", &prefix.to_string_lossy());
     rec.on(&[&b, "info", "--json=v2", "--installed"], Output::ok(&json));
 
     let bat_bin = prefix.join("Cellar/bat/0.26.1/bin");
@@ -646,7 +648,7 @@ fn real_brew_read_only() {
         return;
     };
     assert!(bin_path.ends_with("bin/brew"));
-    let rec = Arc::new(RecordingRunner::wrapping(Arc::new(RealRunner)));
+    let rec = Arc::new(RecordingRunner::wrapping(Arc::new(dots_providers::RealRunner)));
     ctx.runner = rec.clone();
     let m = p.installed(&ctx).expect("brew info --json=v2 --installed");
     assert_eq!(rec.count(), 1);
