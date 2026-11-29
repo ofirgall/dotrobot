@@ -1,0 +1,6 @@
+Installed packages:
+
+  npm:@scope/pi-skills
+    /home/u/.pi/npm/pi-skills
+  git:github.com/o/r
+    /home/u/.pi/git/r

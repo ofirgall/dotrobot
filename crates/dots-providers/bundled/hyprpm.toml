@@ -1,0 +1,9 @@
+# Hyprland plugin repositories (Linux): `source` is the repo url.
+available = "hyprpm --version"
+bootstrap = "hyprland"
+installed = { cmd = "hyprpm list", parse = 'regex:Repository (?P<name>\S+)' }
+install   = "hyprpm add {source}"
+upgrade   = "hyprpm update"
+uninstall = "hyprpm remove {name}"
+batch     = false
+lock      = "hyprpm"

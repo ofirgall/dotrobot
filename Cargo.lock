@@ -444,6 +444,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror",
+ "toml_edit",
  "windows-sys",
  "zip",
 ]

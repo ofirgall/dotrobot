@@ -1,0 +1,20 @@
+# herdr plugins: one package per plugin. `id` (the package block's, else its `name`) is the
+# `plugin_id` the list prints; `source` is `owner/repo[/subdir]` or `local:<path>`; `version` is
+# a rev.
+available = "herdr --version"
+bootstrap = "herdr"
+installed = { cmd = "herdr plugin list --json", parse = "json:result.plugins[].{id: plugin_id, version: source.resolved_commit, source: source, enabled: enabled}" }
+install   = { github = "herdr plugin install {source} {version:--ref } --yes", local = "herdr plugin link {source}" }
+# `--ref` moves a plugin to a rev; `herdr plugin update` only knows "latest".
+upgrade   = { github = "herdr plugin install {source} {version:--ref } --yes", local = "herdr plugin link {source}" }
+uninstall = { github = "herdr plugin uninstall {name}", local = "herdr plugin unlink {name}" }
+latest    = { github = "git ls-remote https://github.com/{source|repo} HEAD" }
+batch     = false
+
+[vars]
+# `dst = "{plugin_config}/config.sh"` in the plugin's package.
+plugin_config = "herdr plugin config-dir {name}"
+
+[review]
+manifest = "herdr-plugin.toml"
+commands = ["build[].command", "startup[].command", "events[].command"]

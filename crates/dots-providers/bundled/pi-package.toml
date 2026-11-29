@@ -1,0 +1,10 @@
+# pi packages (`npm:<pkg>` or `git:<repo>`): the package name is the spec pi lists.
+available = "pi --version"
+bootstrap = "pi"
+installed = { cmd = "pi list", parse = 'regex:^\s+(?P<name>(?:npm|git):\S+)\s*$' }
+install   = "pi install {name}"
+upgrade   = "pi update {name}"
+uninstall = "pi remove {name}"
+batch     = false
+# `pi install` rewrites one settings file: concurrent calls lose entries.
+lock      = "pi"

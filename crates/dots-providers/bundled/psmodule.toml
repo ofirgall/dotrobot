@@ -1,0 +1,10 @@
+# PowerShell Gallery modules.
+shell     = "pwsh"
+available = "pwsh -NoProfile -Command exit"
+bootstrap = "pwsh"
+installed = { cmd = "Get-InstalledModule | ForEach-Object { [pscustomobject]@{ name = $_.Name; version = [string]$_.Version } } | ConvertTo-Json -AsArray", parse = "json:" }
+install   = "Install-Module -Name {name} -Scope CurrentUser -Force -AcceptLicense {version:-RequiredVersion }"
+upgrade   = "Update-Module -Name {name} -Force"
+uninstall = "Uninstall-Module -Name {name} -AllVersions -Force"
+latest    = "(Find-Module -Name {name}).Version.ToString()"
+batch     = false

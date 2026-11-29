@@ -12,6 +12,7 @@ pub mod apt;
 pub mod apt_repo;
 pub mod archive;
 pub mod brew;
+pub mod bundled;
 pub mod cargo;
 pub mod custom;
 pub mod fetch;

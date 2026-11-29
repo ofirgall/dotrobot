@@ -1,0 +1,10 @@
+# GitHub CLI extensions: one package per extension, `source = "owner/gh-name"`.
+available = "gh --version"
+bootstrap = "gh"
+# NAME<TAB>REPO<TAB>VERSION: the repo is the native name.
+installed = { cmd = "gh extension list", parse = 'regex:^[^\t]+\t(?P<name>[^\t]+)\t(?P<version>\S+)' }
+install   = "gh extension install {source}"
+upgrade   = "gh extension upgrade {name|base|strip:gh-}"
+uninstall = "gh extension remove {name|base|strip:gh-}"
+latest    = "gh api repos/{source|repo}/releases/latest --jq .tag_name"
+batch     = false

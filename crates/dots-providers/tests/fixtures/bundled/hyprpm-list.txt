@@ -1,0 +1,3 @@
+ → Repository hyprland-plugins (by hyprwm)
+  │ Plugin hyprbars
+  └─ enabled: true

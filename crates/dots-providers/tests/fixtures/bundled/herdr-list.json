@@ -1,0 +1,12 @@
+{
+  "result": {
+    "plugins": [
+      { "plugin_id": "persiyanov.reviewr", "enabled": true,
+        "source": { "kind": "github", "repo": "ofirgall/herdr-reviewr", "resolved_commit": "9f3c2a1d0e8b7c6a5d4e3f2a1b0c9d8e7f6a5b4c" } },
+      { "plugin_id": "herdr-notify", "enabled": false,
+        "source": { "kind": "github", "repo": "ofirgall/herdr-notify", "resolved_commit": "1111111111111111111111111111111111111111" } },
+      { "plugin_id": "extrakto-herdr", "enabled": true,
+        "source": { "kind": "local", "path": "/home/u/herdr-plugins/extrakto-herdr" } }
+    ]
+  }
+}
