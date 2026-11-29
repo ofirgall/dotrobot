@@ -253,6 +253,21 @@ name). Tables of ids that are neither declared nor bundled are still skipped (th
 
 Test: `dots-cli/tests/migration_bugs.rs::declarative_provider_tables_reject_unknown_keys`.
 
+### 50. cargo packages from `--git` or `--path` show `0.9.5 -> latest` as an upgrade on every plan (real migration)
+
+**Fixed.** A git source has no registry to ask for a "latest", yet the name-keyed latest cache and the offer sources
+answered for it (a crates.io namesake, or an entry from before the package moved to git). `dots_engine::latest_unknowable`
+(git source without `path`) now makes `status`, `outdated` and both offer sources (`CachedOffers`, `LiveOffers`) ignore any
+latest for such a spec. A git source goes stale only through `stale_reason` (the pinned `rev` or url moved, provider-contract
+"Cargo and uv path and git sources"); a `path` source keeps its working-tree version (crate version plus repo rev), which
+the spec says makes it outdated when the directory changes.
+
+Tests: `dots-engine/src/plan.rs::latest_tests::only_git_sources_have_no_latest`,
+`dots-cli/src/providers.rs::git_offer_tests::a_git_spec_is_offered_nothing_from_the_cache`.
+
+Not reproduced end to end: the report gave no repo, so the exact trigger (cache namesake vs. a `stale_reason` mismatch,
+which prints a note) was inferred from the code, not observed.
+
 ### 51. `AppleSymbolicHotKeys.<n>` dict values report a change although they match (real migration)
 
 **Fixed, cause inferred.** The comparison kept the number kind at every depth, so a dict that a plist stores with `<real>`
@@ -318,3 +333,12 @@ bundle is an `address-invalid` error naming the two spellings. `dots why` strips
 fail as before. Not changed: `plan` and `apply` already took `pkg:<name>`, `bundle:<name>` and bare names.
 
 Test: `dots-cli/tests/migration_bugs.rs::show_and_why_accept_bare_and_prefixed_package_names`.
+
+### 56. Status hints such as `dots apply <pkg>` do not carry `--home` / `--machine-config` (real migration)
+
+**Not changed (open).** The spec does not say hints repeat the global flags, and doing it is not cheap: every hint is a
+literal `dots ...` string in `status.rs`, `doctor.rs`, `outdated.rs`, `todo.rs` and the plan views, and the README and status
+goldens (and about ten CLI tests) run under `--home` and assert the plain `dots apply <pkg>` form. A prototype that rewrote
+the hints of `status` (`dots --home <dir> --machine-config <file> apply x`) worked but broke those goldens, so it was
+reverted. If wanted: carry the flags in one place (the report's hint rendering), and keep the README examples generated
+without `--home` so they stay plain. Until then, copy a hint together with the flags you passed.
