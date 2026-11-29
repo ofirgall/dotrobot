@@ -60,6 +60,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "why",
     "lint",
     "restore",
+    "log",
     "plan",
     "apply",
     "init",

@@ -9,6 +9,7 @@ mod context;
 mod doctor;
 mod files_phase;
 mod handlers;
+mod history;
 mod hooks_phase;
 mod init;
 mod inspect;

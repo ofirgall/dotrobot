@@ -15,6 +15,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: {detail}
 - Hint: Run `{help}` to see the accepted arguments.
 
+## `bad-duration`
+
+- Message: `{value}` is not a duration
+- Hint: Use a number and a unit: `90m`, `12h`, `30d` or `2w`.
+
 ## `confirmation-required`
 
 - Message: confirmation required: pass --yes

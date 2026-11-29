@@ -31,6 +31,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "bad-duration",
+        "`{value}` is not a duration",
+        "Use a number and a unit: `90m`, `12h`, `30d` or `2w`.",
+        []
+    ),
+    def!(
         "confirmation-required",
         "confirmation required: pass --yes",
         "Re-run with `--yes` to accept, or run interactively.",

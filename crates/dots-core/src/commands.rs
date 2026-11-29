@@ -95,6 +95,7 @@ pub fn schema_for(command: &str) -> Value {
         "outdated" => outdated_data_schema(),
         "bins" => bins_data_schema(),
         "which" => which_data_schema(),
+        "log" => log_data_schema(),
         "doctor" => doctor_data_schema(),
         "config" => config_data_schema(),
         "questions" => questions_data_schema(),
@@ -1033,6 +1034,54 @@ fn bins_data_schema() -> Value {
                     "unmanaged": { "type": "integer", "minimum": 0 },
                     "unknown": { "type": "integer", "minimum": 0 },
                     "shadowed": { "type": "integer", "minimum": 0 }
+                }
+            }
+        }
+    })
+}
+
+/// `dots log` data: the merged timeline, newest first. Journal rows carry `run`, `exit`, `host`;
+/// commit rows carry `commit`, `subject`, `author` and the dots trailers.
+fn log_data_schema() -> Value {
+    let s_null = || json!({ "type": ["string", "null"] });
+    json!({
+        "type": "object",
+        "required": ["package", "since", "host", "entries"],
+        "properties": {
+            "package": { "type": ["string", "null"] },
+            "since": { "type": ["string", "null"] },
+            "host": { "type": ["string", "null"] },
+            "entries": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["kind", "ts", "op", "pkg", "provider", "from", "to", "root",
+                                 "rev", "machine", "run", "exit", "commit", "subject", "author"],
+                    "properties": {
+                        "kind": { "enum": ["journal", "commit"] },
+                        "ts": { "type": "string" },
+                        "op": { "type": "string" },
+                        "pkg": s_null(),
+                        "provider": s_null(),
+                        "from": s_null(),
+                        "to": s_null(),
+                        "root": s_null(),
+                        "rev": s_null(),
+                        "machine": { "type": "string" },
+                        "run": s_null(),
+                        "exit": { "type": ["integer", "null"] },
+                        "commit": s_null(),
+                        "subject": s_null(),
+                        "author": s_null(),
+                        "trailers": {
+                            "type": "object",
+                            "properties": {
+                                "op": s_null(),
+                                "packages": { "type": "array", "items": { "type": "string" } },
+                                "origin": s_null()
+                            }
+                        }
+                    }
                 }
             }
         }

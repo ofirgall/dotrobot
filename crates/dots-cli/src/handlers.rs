@@ -64,6 +64,9 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             },
         ),
         Some(Cmd::Restore { run_id }) => crate::restore::run(ctx, run_id),
+        Some(Cmd::Log { pkg, since, host }) => {
+            crate::history::run(ctx, pkg.as_deref(), since.as_deref(), host.as_deref())
+        }
         Some(Cmd::Lint) => crate::lint_cmd::run(ctx),
         Some(Cmd::Lock { .. }) => crate::lock_cmd::run(ctx),
         Some(Cmd::Upgrade {
