@@ -438,12 +438,14 @@ fn package_items(l: &Loaded, dirs: &Dirs, all: bool) -> Vec<Item> {
                 dots_engine::ShimState::Dangling => Some((d, "points at nothing")),
                 dots_engine::ShimState::Occupied => Some((d, "is occupied by a real file")),
             });
-        let latest = cached_latest(&cache, &choice.id, &choice.native_name);
-        it.latest = latest.map(str::to_string);
         // The same question `apply` asks (offers are not read here: they only name what a step
         // installs), so a drift shown here is one that `dots apply <pkg>` acts on.
         let spec =
             dots_resolve::spec_for_in(&choice.native_name, cfg, pkg.map(|p| p.dir.as_path()));
+        // A git source has no registry to ask: never outdated on a cached "latest".
+        let latest = cached_latest(&cache, &choice.id, &choice.native_name)
+            .filter(|_| !dots_engine::latest_unknowable(&spec));
+        it.latest = latest.map(str::to_string);
         let exact = l
             .registry
             .get_for(&choice.id, name)

@@ -37,7 +37,7 @@ pub use phases::{
     ServicesPhase, ServicesRequest, SettingStep, SettingStepResult, SettingsPhase, SettingsRequest,
 };
 pub use plan::{
-    Batch, Inputs, PkgStep, Plan, Scope, StepKind, SudoItem, Switch, decide_package, plan, select,
+    Batch, Inputs, PkgStep, Plan, Scope, StepKind, SudoItem, Switch, decide_package, latest_unknowable, plan, select,
     sudo_reason,
 };
 pub use render::{plan_json, plan_text};

@@ -581,6 +581,13 @@ fn plan_hooks(inp: &Inputs<'_>, plan: &Plan) -> Vec<HookStep> {
 }
 
 /// A package built from a git or local source takes its version from the source.
+/// A crate or tool built from a git url: there is no registry to ask for a "latest", so it is
+/// never outdated on that account (a moved `rev` pin is caught by `stale_reason`). A local
+/// `path` source reports its own working-tree version instead.
+pub fn latest_unknowable(spec: &dots_providers::Spec) -> bool {
+    spec.opts.contains_key("git") && !spec.opts.contains_key("path")
+}
+
 fn is_source_bound(spec: &dots_providers::Spec) -> bool {
     spec.opts.contains_key("git") || spec.opts.contains_key("path")
 }
@@ -1157,5 +1164,26 @@ pub(crate) fn relative(base: &Path, p: &Path) -> String {
             .collect::<Vec<_>>()
             .join("/"),
         Err(_) => p.to_string_lossy().into_owned(),
+    }
+}
+
+#[cfg(test)]
+mod latest_tests {
+    use super::latest_unknowable;
+    use dots_providers::Spec;
+
+    fn with(k: &str, v: &str) -> Spec {
+        let mut s = Spec::new("herdr");
+        s.opts.insert(k.into(), v.into());
+        s
+    }
+
+    /// Bug 50: a git source has no "latest" (a crates.io namesake or a stale cache entry must
+    /// not make it outdated); a registry crate and a local path crate keep theirs.
+    #[test]
+    fn only_git_sources_have_no_latest() {
+        assert!(latest_unknowable(&with("git", "https://github.com/o/herdr")));
+        assert!(!latest_unknowable(&Spec::new("herdr")));
+        assert!(!latest_unknowable(&with("path", "crate")));
     }
 }

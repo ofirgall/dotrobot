@@ -160,7 +160,8 @@ pub fn run(ctx: &Context, pkgs: &[String], force: bool) -> Report {
                 .packages
                 .get(&r.package)
                 .and_then(|p| p.version.clone());
-        let latest = cached_latest(&cached, &r.provider, &r.spec.name);
+        let latest = cached_latest(&cached, &r.provider, &r.spec.name)
+            .filter(|_| !dots_engine::latest_unknowable(&r.spec));
         let state = match latest {
             None => {
                 unknown.push(r.package.clone());

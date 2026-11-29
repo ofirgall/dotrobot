@@ -212,3 +212,17 @@ as env.sh's `export` does in a shell; the apply phase already did the same for s
 
 Tests: `dots-cli/tests/provider_env.rs` (`a_vars_only_package_reaches_the_installed_query`,
 `the_package_value_wins_over_the_real_environment_like_env_sh_does`, `installs_see_the_variable_too`).
+### 50. cargo packages from `--git` or `--path` show `0.9.5 -> latest` as an upgrade on every plan (real migration)
+
+**Fixed.** A git source has no registry to ask for a "latest", yet the name-keyed latest cache and the offer sources
+answered for it (a crates.io namesake, or an entry from before the package moved to git). `dots_engine::latest_unknowable`
+(git source without `path`) now makes `status`, `outdated` and both offer sources (`CachedOffers`, `LiveOffers`) ignore any
+latest for such a spec. A git source goes stale only through `stale_reason` (the pinned `rev` or url moved, provider-contract
+"Cargo and uv path and git sources"); a `path` source keeps its working-tree version (crate version plus repo rev), which
+the spec says makes it outdated when the directory changes.
+
+Tests: `dots-engine/src/plan.rs::latest_tests::only_git_sources_have_no_latest`,
+`dots-cli/src/providers.rs::git_offer_tests::a_git_spec_is_offered_nothing_from_the_cache`.
+
+Not reproduced end to end: the report gave no repo, so the exact trigger (cache namesake vs. a `stale_reason` mismatch,
+which prints a note) was inferred from the code, not observed.

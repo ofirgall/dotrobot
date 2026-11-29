@@ -1094,6 +1094,9 @@ impl dots_resolve::OfferSource for LiveOffers<'_> {
         native: &str,
         spec: &dots_providers::Spec,
     ) -> Option<String> {
+        if dots_engine::latest_unknowable(spec) {
+            return None;
+        }
         let key = (provider.to_string(), native.to_string());
         if let Some(v) = self.seen.borrow().get(&key) {
             return v.clone();
@@ -1152,9 +1155,41 @@ impl dots_resolve::OfferSource for CachedOffers {
         provider: &str,
         _: &str,
         native: &str,
-        _: &dots_providers::Spec,
+        spec: &dots_providers::Spec,
     ) -> Option<String> {
+        if dots_engine::latest_unknowable(spec) {
+            return None;
+        }
         crate::inspect::cached_latest(&self.cache, provider, native).map(str::to_string)
+    }
+}
+
+#[cfg(test)]
+mod git_offer_tests {
+    use super::*;
+    use dots_resolve::OfferSource;
+
+    /// Bug 50: a cached latest for the name never becomes an offer for a git-sourced spec.
+    #[test]
+    fn a_git_spec_is_offered_nothing_from_the_cache() {
+        let tmp = tempfile::tempdir().unwrap();
+        let latest = tmp.path().join("latest");
+        std::fs::create_dir_all(&latest).unwrap();
+        std::fs::write(
+            latest.join("cargo.json"),
+            r#"{"schema":1,"fetched":4102444800,"versions":{"herdr":"9.9.9"}}"#,
+        )
+        .unwrap();
+        let offers = CachedOffers::new(tmp.path());
+        let plain = dots_providers::Spec::new("herdr");
+        assert_eq!(
+            offers.offered("cargo", "herdr", "herdr", &plain).as_deref(),
+            Some("9.9.9")
+        );
+        let mut git = plain.clone();
+        git.opts
+            .insert("git".into(), "https://github.com/o/herdr".into());
+        assert_eq!(offers.offered("cargo", "herdr", "herdr", &git), None);
     }
 }
 
