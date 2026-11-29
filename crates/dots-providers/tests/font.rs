@@ -438,6 +438,36 @@ mod downloads {
         assert!(!ctx.cache_dir.join("fonts/0xproto-nerd-font.tmp").exists());
     }
 
+    /// `[providers.font] version` selects the release (not the latest) and is recorded.
+    #[test]
+    fn the_version_key_selects_the_release_to_download() {
+        let sb = Sandbox::new();
+        let archive = nerd_archive();
+        let net = FakeNet::default();
+        {
+            let mut m = net.0.lock().unwrap();
+            m.insert(
+                "https://api.github.com/repos/ryanoasis/nerd-fonts/releases/tags/v3.3.0".into(),
+                br#"{"tag_name":"v3.3.0","assets":[{"name":"0xProto.tar.xz","browser_download_url":"https://gh.test/old.tar.xz"}]}"#.to_vec(),
+            );
+            m.insert("https://gh.test/old.tar.xz".into(), archive);
+        }
+        let mut ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+        ctx.fetcher = Arc::new(net);
+        let dl = ArchiveFontDownloads::new().with_os("macos");
+        let p = FontProvider::new()
+            .with_os("macos")
+            .with_archive(Box::new(dl.clone()));
+        let spec = nerd_spec().opt("version", "3.3.0");
+        let r = run_ops(&p, &ctx, &[install(spec, None)]);
+        assert!(r[0].as_ref().unwrap().success, "{r:?}");
+        assert_eq!(dl.fetched()["0xproto-nerd-font"].tag, "v3.3.0");
+        assert_eq!(
+            p.installed(&ctx).unwrap()["0xproto-nerd-font"].version,
+            "3.3.0"
+        );
+    }
+
     /// The same tag with different bytes than the lock recorded is refused, and nothing is placed.
     #[test]
     fn a_republished_font_archive_is_refused() {
@@ -495,4 +525,139 @@ mod downloads {
                 .is_file()
         );
     }
+}
+
+// ---- fonts already on disk, and a changed source
+
+fn preplace(sb: &Sandbox, f: &str, text: &str) {
+    write(&sb.home().join("Library/Fonts").join(f), text);
+}
+
+fn opts_of(spec: &Spec) -> Vec<(&str, &str)> {
+    spec.opts
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect()
+}
+
+#[test]
+fn identical_fonts_already_in_the_font_dir_count_as_installed() {
+    let sb = Sandbox::new();
+    let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+    let spec = sb.pkg("hand", &["H-Regular.ttf", "H-Bold.ttf"]);
+    // Copied there by hand, same bytes.
+    preplace(&sb, "H-Regular.ttf", "hand/H-Regular.ttf");
+    preplace(&sb, "H-Bold.ttf", "hand/H-Bold.ttf");
+    let p = FontProvider::new()
+        .with_os("macos")
+        .package("hand", &opts_of(&spec));
+    assert!(p.installed(&ctx).unwrap().contains_key("hand"));
+    // Asking wrote nothing.
+    assert!(!sb.root.path().join("state/fonts.json").exists());
+}
+
+#[test]
+fn different_bytes_or_a_missing_file_is_not_installed_and_is_not_clobbered() {
+    let sb = Sandbox::new();
+    let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+    let spec = sb.pkg("mine", &["M-Regular.ttf", "M-Bold.ttf"]);
+    let p = FontProvider::new()
+        .with_os("macos")
+        .package("mine", &opts_of(&spec));
+    preplace(&sb, "M-Regular.ttf", "mine/M-Regular.ttf");
+    // The second file is missing: not installed.
+    assert!(!p.installed(&ctx).unwrap().contains_key("mine"));
+    // Present but different bytes: not installed either, and apply keeps the user's file.
+    preplace(&sb, "M-Bold.ttf", "a bold the user made");
+    assert!(!p.installed(&ctx).unwrap().contains_key("mine"));
+    let r = run_ops(&p, &ctx, &[install(spec, None)]);
+    let err = r[0].as_ref().unwrap_err().to_string();
+    assert!(err.contains("is not a font dots placed"), "{err}");
+    assert_eq!(
+        std::fs::read_to_string(sb.home().join("Library/Fonts/M-Bold.ttf")).unwrap(),
+        "a bold the user made"
+    );
+}
+
+#[test]
+fn apply_adopts_identical_files_into_the_ledger_without_rewriting_or_fc_cache() {
+    let sb = Sandbox::new();
+    let runner = Arc::new(RecordingRunner::new());
+    let ctx = sb.ctx(runner.clone());
+    let spec = sb.pkg("lin", &["L.ttf"]);
+    // The file is already there with the same bytes (ledger lost).
+    write(
+        &sb.home().join(".local/share/fonts/dots/lin/L.ttf"),
+        "lin/L.ttf",
+    );
+    let p = FontProvider::new().with_os("linux");
+    let r = run_ops(&p, &ctx, &[install(spec, None)]);
+    assert!(r[0].as_ref().unwrap().success);
+    assert!(p.installed(&ctx).unwrap().contains_key("lin"));
+    assert!(
+        runner.lines().iter().all(|l| !l.contains("fc-cache")),
+        "nothing was copied, so no cache refresh"
+    );
+}
+
+#[derive(Debug, Default)]
+struct VersionedArchive(Mutex<Vec<Option<String>>>);
+
+#[derive(Debug)]
+struct Shared(Arc<VersionedArchive>);
+
+impl ArchiveFonts for Shared {
+    fn fetch(&self, _ctx: &Ctx, spec: &Spec, dest: &Path) -> Result<()> {
+        self.0
+            .0
+            .lock()
+            .unwrap()
+            .push(spec.get("version").map(str::to_string));
+        write(&dest.join("Z.ttf"), spec.get("url").unwrap_or(""));
+        Ok(())
+    }
+}
+
+#[test]
+fn a_changed_url_or_version_makes_an_installed_font_stale_and_the_version_reaches_the_download() {
+    let sb = Sandbox::new();
+    let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+    let seen = Arc::new(VersionedArchive::default());
+    let p = FontProvider::new()
+        .with_os("macos")
+        .with_archive(Box::new(Shared(seen.clone())));
+    let v1 = Spec::new("z")
+        .opt("url", "https://example.com/{version}/z.zip")
+        .opt("version", "1.0");
+    for r in run_ops(&p, &ctx, &[install(v1.clone(), None)]) {
+        r.unwrap();
+    }
+    assert_eq!(
+        seen.0.lock().unwrap().clone(),
+        vec![Some("1.0".to_string())]
+    );
+    assert_eq!(p.installed(&ctx).unwrap()["z"].version, "1.0");
+    assert_eq!(p.stale_reason(&ctx, &v1), None);
+    // The version key moved.
+    let v2 = Spec::new("z")
+        .opt("url", "https://example.com/{version}/z.zip")
+        .opt("version", "2.0");
+    assert_eq!(
+        p.stale_reason(&ctx, &v2).as_deref(),
+        Some("font source changed")
+    );
+    // So did the url.
+    let moved = Spec::new("z")
+        .opt("url", "https://example.org/z.zip")
+        .opt("version", "1.0");
+    assert!(p.stale_reason(&ctx, &moved).is_some());
+    // The package's own version is passed through when the table has none.
+    let bare = Spec::new("y").opt("url", "https://example.com/y.zip");
+    for r in run_ops(&p, &ctx, &[install(bare, Some("3.1"))]) {
+        r.unwrap();
+    }
+    assert_eq!(
+        seen.0.lock().unwrap().last().unwrap().as_deref(),
+        Some("3.1")
+    );
 }

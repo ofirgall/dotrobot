@@ -861,3 +861,103 @@ fn a_broken_xz_is_an_error() {
 
 #[allow(dead_code)]
 fn _unused(_: &Path, _: Output) {}
+
+// ------------------------------------------------------------------ pre-existing installs, `version`
+
+fn to_cfg(to: &str) -> ArchiveConfig {
+    ArchiveConfig {
+        url: Some("https://dl.test/tool-{version}.tar.gz".into()),
+        strip: 1,
+        to: Some(to.into()),
+        bins: vec!["bin/tool".into()],
+        ..ArchiveConfig::default()
+    }
+}
+
+#[test]
+fn an_install_outside_dots_with_the_expected_bins_is_adopted_not_refused() {
+    let e = Env::new();
+    let dest = e.home.join("tools/tool");
+    std::fs::create_dir_all(dest.join("bin")).unwrap();
+    std::fs::write(dest.join("bin/tool"), "#!/bin/sh\n").unwrap();
+    let p = e.provider("archive", to_cfg("{home}/tools/tool"));
+    let inst = p.installed(&e.ctx).unwrap();
+    assert_eq!(inst["tool"].version, "unknown");
+    assert_eq!(inst["tool"].source.as_deref(), Some(dest.to_str().unwrap()));
+    // Asking changed nothing and downloaded nothing.
+    assert!(e.net.requests().is_empty());
+    assert!(dest.join("bin/tool").is_file());
+}
+
+#[test]
+fn a_target_that_is_not_the_package_is_a_conflict_in_the_plan_and_in_apply() {
+    let e = Env::new();
+    let dest = e.home.join("tools/tool");
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::write(dest.join("README"), "somebody else\n").unwrap();
+    let p = e.provider("archive", to_cfg("{home}/tools/tool"));
+    // Not recognisable: the declared bin is missing.
+    assert!(p.installed(&e.ctx).unwrap().is_empty());
+    let plan = p.plan(&[op(OpKind::Install, Some("1.0.0"))]).unwrap();
+    let line = plan[0].argv.join(" ");
+    assert!(
+        line.contains("[conflict:") && line.contains("dots did not create it"),
+        "{line}"
+    );
+    e.net.serve(
+        "https://dl.test/tool-1.0.0.tar.gz",
+        tar_gz(&[("t/bin/tool", "x")]),
+    );
+    let err = p.exec(&e.ctx, &plan[0]).unwrap_err().to_string();
+    assert!(
+        err.contains("already exists and dots did not create it"),
+        "{err}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dest.join("README")).unwrap(),
+        "somebody else\n"
+    );
+}
+
+#[test]
+fn a_clean_target_plans_without_a_conflict_and_a_receipt_makes_it_ours() {
+    let e = Env::new();
+    let p = e.provider("archive", to_cfg("{home}/tools/tool"));
+    let plan = p.plan(&[op(OpKind::Install, Some("1.0.0"))]).unwrap();
+    assert!(!plan[0].argv.join(" ").contains("conflict"));
+    e.net.serve(
+        "https://dl.test/tool-1.0.0.tar.gz",
+        tar_gz(&[("t/bin/tool", "x")]),
+    );
+    e.run(&p, OpKind::Install, Some("1.0.0")).unwrap();
+    // Installed by dots: its version is known, and the next plan is no conflict.
+    assert_eq!(p.installed(&e.ctx).unwrap()["tool"].version, "1.0.0");
+    let again = p.plan(&[op(OpKind::Upgrade, Some("1.1.0"))]).unwrap();
+    assert!(!again[0].argv.join(" ").contains("conflict"));
+}
+
+#[test]
+fn the_version_key_is_what_gets_installed_and_what_latest_reports() {
+    let e = Env::new();
+    let mut cfg = to_cfg("{home}/tools/tool");
+    cfg.version = Some("v2.5.0".into());
+    let p = e.provider("archive", cfg);
+    e.net.serve(
+        "https://dl.test/tool-2.5.0.tar.gz",
+        tar_gz(&[("t/bin/tool", "x")]),
+    );
+    // The plan shows the pinned release, and latest() answers it without any lookup.
+    let plan = p.plan(&[op(OpKind::Install, None)]).unwrap();
+    assert!(plan[0].argv.join(" ").contains("tool-2.5.0.tar.gz"));
+    let latest = p.latest(&e.ctx, &[Spec::new("tool")]).unwrap();
+    assert_eq!(latest["tool"].version, "2.5.0");
+    e.run(&p, OpKind::Install, None).unwrap();
+    assert_eq!(p.installed(&e.ctx).unwrap()["tool"].version, "2.5.0");
+    // The package's own version still wins over the table's.
+    e.net.serve(
+        "https://dl.test/tool-3.0.0.tar.gz",
+        tar_gz(&[("t/bin/tool", "y")]),
+    );
+    e.run(&p, OpKind::Upgrade, Some("3.0.0")).unwrap();
+    assert_eq!(p.installed(&e.ctx).unwrap()["tool"].version, "3.0.0");
+}

@@ -165,6 +165,7 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
                 ("source", &c.source),
                 ("asset", &c.asset),
                 ("sha256", &c.sha256),
+                ("version", &c.version),
             ] {
                 if let Some(v) = v {
                     s = s.opt(k, v);

@@ -96,6 +96,9 @@ pub struct ArchiveConfig {
     pub kind: Option<Kind>,
     /// The editor CLI that installs a `.vsix` asset (`code`, `cursor`, `codium`, ...).
     pub editor_bin: Option<String>,
+    /// `version` of the table: the release to install when the package itself names none. It
+    /// is what `latest()` reports, so changing it shows as an upgrade.
+    pub version: Option<String>,
 }
 
 /// What the lock remembers of an earlier download: the version (tag) and the hash it had.
@@ -217,6 +220,45 @@ impl ArchiveProvider {
             .to_ascii_lowercase()
             .replace("\\.", ".");
         kind_of_name(&n)
+    }
+
+    /// The version to install: the package's own, else the table's `version`, else the latest.
+    fn wanted_version<'a>(&'a self, op_version: Option<&'a str>) -> Option<&'a str> {
+        op_version.or(self.cfg.version.as_deref())
+    }
+
+    /// An install of this package that dots did not make: no receipt, but the target
+    /// directory holds the files the package would put there (every declared `bin`, or, with
+    /// none declared, anything at all). Its version cannot be told. `None` when the target
+    /// cannot be known without a version (`{version}` in `extract.to`), for a `.deb` and for a
+    /// `.vsix`.
+    fn preexisting_dest(&self) -> Option<PathBuf> {
+        if matches!(self.static_kind(), Some(Kind::Deb | Kind::Vsix)) {
+            return None;
+        }
+        if self
+            .cfg
+            .to
+            .as_deref()
+            .is_some_and(|t| t.contains("{version") || t.contains("{tag"))
+        {
+            return None;
+        }
+        let v = self.vars(&self.home, "", "");
+        let dest = self.dest(&self.home, &v).ok()?;
+        let has_files = fs::read_dir(&dest).is_ok_and(|mut d| d.next().is_some());
+        let bins_ok = self.cfg.bins.iter().all(|b| dest.join(b).is_file());
+        (has_files && bins_ok).then_some(dest)
+    }
+
+    /// The target exists, was not made by dots (no receipt for it) and is not recognisable as
+    /// this package: installing would have to replace somebody else's directory.
+    fn conflicting_dest(&self, dest: &Path) -> bool {
+        let non_empty = fs::read_dir(dest).is_ok_and(|mut d| d.next().is_some());
+        let owned = self
+            .read_receipt()
+            .is_some_and(|r| r.dest.as_deref() == Some(dest));
+        non_empty && !owned
     }
 
     fn is_deb(&self) -> bool {
@@ -600,7 +642,7 @@ impl ArchiveProvider {
     }
 
     fn install(&self, ctx: &Ctx, action: &Action) -> Result<Outcome> {
-        let version = action.ops.first().and_then(|o| o.version.as_deref());
+        let version = self.wanted_version(action.ops.first().and_then(|o| o.version.as_deref()));
         let mut log = format!("# {} {}\n", self.pkg, version.unwrap_or("latest"));
         let res = self.resolve(ctx, version)?;
         log.push_str(&format!("# download {}\n", res.url));
@@ -866,6 +908,20 @@ impl Provider for ArchiveProvider {
 
     fn installed(&self, _ctx: &Ctx) -> Result<BTreeMap<String, Installed>> {
         let mut map = BTreeMap::new();
+        if self.read_receipt().is_none()
+            && let Some(dest) = self.preexisting_dest()
+        {
+            // Installed outside dots (a manual `tar xf`, an older tool): adopted as it is, with
+            // a version nobody can read. Nothing is written; `remove` will not touch it.
+            map.insert(
+                self.pkg.clone(),
+                Installed {
+                    version: "unknown".into(),
+                    pinned: false,
+                    source: Some(dest.to_string_lossy().into_owned()),
+                },
+            );
+        }
         if let Some(r) = self.read_receipt() {
             // A directory someone deleted is not installed.
             if r.dest.as_ref().is_none_or(|d| d.exists()) {
@@ -884,7 +940,22 @@ impl Provider for ArchiveProvider {
 
     fn latest(&self, ctx: &Ctx, specs: &[Spec]) -> Result<BTreeMap<String, Latest>> {
         let mut map = BTreeMap::new();
-        if ctx.offline || specs.is_empty() {
+        if specs.is_empty() {
+            return Ok(map);
+        }
+        // A `version` in the table is the release this package wants; no lookup needed.
+        if let Some(v) = &self.cfg.version {
+            for s in specs {
+                map.insert(
+                    s.name.clone(),
+                    Latest {
+                        version: norm_version(v).to_string(),
+                    },
+                );
+            }
+            return Ok(map);
+        }
+        if ctx.offline {
             return Ok(map);
         }
         let latest = if let Some(repo) = &self.cfg.repo {
@@ -966,7 +1037,7 @@ impl Provider for ArchiveProvider {
                     OpKind::Install | OpKind::Upgrade => {
                         // The plan shows the template with this version filled in; the exact
                         // release is chosen when the step runs.
-                        let version = op.version.as_deref().map(norm_version);
+                        let version = self.wanted_version(op.version.as_deref()).map(norm_version);
                         let v = self.vars(
                             &home,
                             version.unwrap_or("<latest>"),
@@ -975,7 +1046,11 @@ impl Provider for ArchiveProvider {
                         let src = match (&self.cfg.url, &self.cfg.repo) {
                             (Some(u), _) => expand(u, &v, true).unwrap_or_else(|_| u.clone()),
                             (None, Some(r)) => {
-                                format!("github:{r}@{}", op.version.as_deref().unwrap_or("latest"))
+                                format!(
+                                    "github:{r}@{}",
+                                    self.wanted_version(op.version.as_deref())
+                                        .unwrap_or("latest")
+                                )
                             }
                             _ => String::new(),
                         };
@@ -983,10 +1058,21 @@ impl Provider for ArchiveProvider {
                             .dest(&home, &v)
                             .map(|d| d.to_string_lossy().into_owned())
                             .unwrap_or_else(|_| "?".into());
-                        (
-                            vec!["archive".into(), "install".into(), src, "->".into(), to],
-                            false,
-                        )
+                        let mut argv = vec![
+                            "archive".into(),
+                            "install".into(),
+                            src,
+                            "->".into(),
+                            to.clone(),
+                        ];
+                        // Not something apply can do: say so now instead of failing then.
+                        if self.conflicting_dest(Path::new(&to)) {
+                            argv.push(format!(
+                                "[conflict: {to} exists and dots did not create it; move it away \
+                                 or change `extract.to`]"
+                            ));
+                        }
+                        (argv, false)
                     }
                 };
                 Ok(Action {
@@ -1081,6 +1167,7 @@ impl ArchiveConfig {
             repo,
             asset: get("asset").map(Asset::Pattern),
             sha256: get("sha256").map(Checksum::Literal),
+            version: get("version").filter(|v| !v.is_empty()),
             ..ArchiveConfig::default()
         }
     }
@@ -1092,7 +1179,7 @@ impl ArchiveProvider {
     /// name. For callers that use an archive as raw material (`font`). The result is what to
     /// record in `dots.lock`.
     pub fn fetch_into(&self, ctx: &Ctx, dest: &Path) -> Result<Fetched> {
-        let res = self.resolve(ctx, None)?;
+        let res = self.resolve(ctx, self.wanted_version(None))?;
         let bytes = ctx.fetcher.fetch(&res.url)?;
         let sha = self.verify(&res, &bytes)?;
         let kind = match self.cfg.kind {

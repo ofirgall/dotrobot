@@ -463,6 +463,7 @@ provider_struct!(Font {
     source: Option<String>,
     asset: Option<String>,
     sha256: Option<String>,
+    version: Option<String>,
 });
 provider_struct!(AgentSkill {
     src: Option<String>,

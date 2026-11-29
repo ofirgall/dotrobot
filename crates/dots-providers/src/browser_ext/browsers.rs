@@ -361,7 +361,12 @@ fn seen_chromium(profile: &Path, id: &str) -> Option<Seen> {
             enabled: state_on && !reasons,
         });
     }
-    None
+    // Unpacked copies without an entry in the preferences (Brave, a profile whose preferences
+    // were rewritten): the extension is on disk, but nothing says it is enabled.
+    newest_installed_dir(&profile.join("Extensions").join(id)).map(|v| Seen {
+        version: Some(v),
+        enabled: false,
+    })
 }
 
 /// `Extensions/<id>/<version>_<n>`: the version of the newest unpacked copy.

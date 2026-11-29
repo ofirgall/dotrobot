@@ -898,6 +898,56 @@ fn write_log(ctx: &Ctx, action: &Action, text: &str) -> Option<PathBuf> {
     Some(p)
 }
 
+impl BrowserExtProvider {
+    /// The packages dots wrote (the ledger) whose files are still in place.
+    fn installed_by_dots(&self, ctx: &Ctx, m: &Machine) -> Result<BTreeMap<String, Installed>> {
+        Ok(Self::read_ledger(ctx)?
+            .into_iter()
+            .filter(|(_, e)| {
+                !e.writes.is_empty() && e.writes.iter().all(|w| self.write_in_place(w))
+            })
+            .map(|(name, e)| {
+                let seen = e
+                    .writes
+                    .iter()
+                    .find_map(|w| browsers::seen(m, &w.browser, &w.id, &e.profiles))
+                    .and_then(|s| s.version);
+                let version = seen
+                    .or_else(|| (!e.version.is_empty()).then(|| e.version.clone()))
+                    .unwrap_or_else(|| "unknown".into());
+                (
+                    name,
+                    Installed {
+                        version,
+                        pinned: false,
+                        source: None,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    /// `spec`'s extension is listed by the profiles of every browser it targets here (and
+    /// there is at least one), though dots did not install it. Never for `policy` or `managed`.
+    fn in_profiles(&self, m: &Machine, spec: &Spec) -> Option<Installed> {
+        if self.method(spec) != "external" || self.opt(spec, "managed").is_some() {
+            return None;
+        }
+        let profiles = self.list(spec, "profiles");
+        let targets = self.targets(m, spec, &mut String::new()).ok()?;
+        let mut version: Option<String> = None;
+        for t in &targets {
+            let s = browsers::seen(m, t.browser, &t.id, &profiles)?;
+            version = version.max(s.version);
+        }
+        Some(Installed {
+            version: version.unwrap_or_else(|| "unknown".into()),
+            pinned: false,
+            source: None,
+        })
+    }
+}
+
 impl Provider for BrowserExtProvider {
     fn id(&self) -> &'static str {
         "browser-ext"
@@ -936,30 +986,19 @@ impl Provider for BrowserExtProvider {
 
     fn installed(&self, ctx: &Ctx) -> Result<BTreeMap<String, Installed>> {
         let m = self.machine(ctx);
-        Ok(Self::read_ledger(ctx)?
-            .into_iter()
-            .filter(|(_, e)| {
-                !e.writes.is_empty() && e.writes.iter().all(|w| self.write_in_place(w))
-            })
-            .map(|(name, e)| {
-                let seen = e
-                    .writes
-                    .iter()
-                    .find_map(|w| browsers::seen(&m, &w.browser, &w.id, &e.profiles))
-                    .and_then(|s| s.version);
-                let version = seen
-                    .or_else(|| (!e.version.is_empty()).then(|| e.version.clone()))
-                    .unwrap_or_else(|| "unknown".into());
-                (
-                    name,
-                    Installed {
-                        version,
-                        pinned: false,
-                        source: None,
-                    },
-                )
-            })
-            .collect())
+        let mut out = self.installed_by_dots(ctx, &m)?;
+        // An extension the browser already has (installed from the store by hand): installed.
+        // Only for plain `external` packages: `policy` and `managed` write a policy document
+        // that the user's own install does not provide.
+        for name in self.packages.keys() {
+            if out.contains_key(name) {
+                continue;
+            }
+            if let Some(i) = self.in_profiles(&m, &Spec::new(name)) {
+                out.insert(name.clone(), i);
+            }
+        }
+        Ok(out)
     }
 
     fn latest(&self, ctx: &Ctx, specs: &[Spec]) -> Result<BTreeMap<String, Latest>> {

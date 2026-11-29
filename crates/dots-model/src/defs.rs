@@ -128,7 +128,8 @@ const FONT: Ty = provider!(
     ("url", Ty::Str),
     ("source", Ty::Str),
     ("asset", Ty::Str),
-    ("sha256", Ty::Str)
+    ("sha256", Ty::Str),
+    ("version", Ty::Str)
 );
 const AGENT_SKILL: Ty = provider!(
     ("src", Ty::Path),

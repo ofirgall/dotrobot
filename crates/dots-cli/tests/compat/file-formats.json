@@ -594,6 +594,7 @@
       "source": {"types":"string"},
       "src": {"types":"path"},
       "url": {"types":"string"},
+      "version": {"types":"string"},
       "when": {"types":"string"}
     }
   },

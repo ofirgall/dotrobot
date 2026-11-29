@@ -204,6 +204,35 @@ impl FontProvider {
         font_dir(self.os(), home, env, pkg)
     }
 
+    /// The spec as the package declares it: `spec` plus the options registered with
+    /// [`FontProvider::package`].
+    fn full_spec(&self, spec: &Spec) -> Spec {
+        let mut s = spec.clone();
+        for (k, v) in self.packages.get(&spec.name).into_iter().flatten() {
+            if s.get(k).is_none() {
+                s = s.opt(k, v);
+            }
+        }
+        s
+    }
+
+    /// The package's local font files (`src`) are all in the font directory with identical
+    /// bytes. Returns the content hash. `None` for an archive source (nothing to compare
+    /// against without downloading), a missing file or different bytes.
+    fn on_disk(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
+        self.opt(spec, "src")?;
+        let spec = self.full_spec(spec);
+        let (files, _g) = self.sources(ctx, &spec).ok()?;
+        let dir = self.dir_for(&ctx.home, &ctx.env, &spec.name);
+        for (src, fname) in &files {
+            let dst = dir.join(fname);
+            if !dst.is_file() || sha256_file(&dst).ok()? != sha256_file(src).ok()? {
+                return None;
+            }
+        }
+        content_hash(&files).ok()
+    }
+
     /// The font files a spec resolves to: (source file, destination file name).
     fn sources(&self, ctx: &Ctx, spec: &Spec) -> Result<(Sources, Option<TempGuard>)> {
         let files = list_opt(self.opt(spec, "files"))
@@ -402,6 +431,9 @@ struct Entry {
     files: Vec<PathBuf>,
     /// Registry value names written (Windows).
     registry: Vec<String>,
+    /// What the files were made from (`source_key`): a changed url, asset or `version` makes
+    /// the package stale. Empty in a ledger written before this was recorded: never stale.
+    source: String,
 }
 
 fn ledger_path(ctx: &Ctx) -> PathBuf {
@@ -433,6 +465,7 @@ fn read_ledger(ctx: &Ctx) -> Result<BTreeMap<String, Entry>> {
                 hash: e["hash"].as_str().unwrap_or_default().to_string(),
                 files: strs("files").into_iter().map(PathBuf::from).collect(),
                 registry: strs("registry"),
+                source: e["source"].as_str().unwrap_or_default().to_string(),
             },
         );
     }
@@ -454,6 +487,7 @@ fn write_ledger(ctx: &Ctx, ledger: &BTreeMap<String, Entry>) -> Result<()> {
                     "hash": e.hash,
                     "files": e.files.iter().map(|f| f.to_string_lossy()).collect::<Vec<_>>(),
                     "registry": e.registry,
+                    "source": e.source,
                 }),
             )
         })
@@ -462,6 +496,16 @@ fn write_ledger(ctx: &Ctx, ledger: &BTreeMap<String, Entry>) -> Result<()> {
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, text + "\n").map_err(io_err(&tmp))?;
     std::fs::rename(&tmp, &path).map_err(io_err(&path))
+}
+
+/// The part of a package's declaration that decides which bytes it installs, for archive
+/// sources (`url`, `source`, `asset`, `sha256`, `version`). A bump of any of them changes it.
+fn source_key(spec: &Spec) -> String {
+    ["url", "source", "asset", "sha256", "version"]
+        .iter()
+        .filter_map(|k| spec.get(k).map(|v| format!("{k}={v}")))
+        .collect::<Vec<_>>()
+        .join(";")
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -581,7 +625,7 @@ impl Provider for FontProvider {
     }
 
     fn installed(&self, ctx: &Ctx) -> Result<BTreeMap<String, Installed>> {
-        Ok(read_ledger(ctx)?
+        let mut out: BTreeMap<String, Installed> = read_ledger(ctx)?
             .into_iter()
             .filter(|(_, e)| !e.files.is_empty() && e.files.iter().all(|f| f.is_file()))
             .map(|(name, e)| {
@@ -598,7 +642,28 @@ impl Provider for FontProvider {
                     },
                 )
             })
-            .collect())
+            .collect();
+        // Fonts already in the font directory with the bytes the package ships (an earlier
+        // manual install): installed, and left as they are. Only packages with local files
+        // (`src`) can be compared without a download; an archive source is compared when
+        // it is installed, and its identical files are taken over then.
+        for name in self.packages.keys() {
+            if out.contains_key(name) {
+                continue;
+            }
+            let spec = Spec::new(name);
+            if let Some(hash) = self.on_disk(ctx, &spec) {
+                out.insert(
+                    name.clone(),
+                    Installed {
+                        version: hash[..12].to_string(),
+                        pinned: false,
+                        source: None,
+                    },
+                );
+            }
+        }
+        Ok(out)
     }
 
     fn latest(&self, _ctx: &Ctx, _specs: &[Spec]) -> Result<BTreeMap<String, Latest>> {
@@ -652,11 +717,11 @@ impl Provider for FontProvider {
             let name = &op.spec.name;
             log.push_str(&format!("== {} {name}\n", verb(op.kind)));
             let res = match op.kind {
-                OpKind::Remove => self.remove(ctx, &mut ledger, name, &mut log),
+                OpKind::Remove => self.remove(ctx, &mut ledger, name, &mut log).map(|()| true),
                 _ => self.place(ctx, &mut ledger, op, &mut log),
             };
             match res {
-                Ok(()) => changed = true,
+                Ok(c) => changed |= c,
                 Err(e) => {
                     integrity |= matches!(
                         e,
@@ -695,7 +760,14 @@ impl Provider for FontProvider {
     }
 
     fn stale_reason(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
-        self.opt(spec, "src")?;
+        if self.opt(spec, "src").is_none() {
+            // An archive source: what it was installed from is what the ledger remembers.
+            let ledger = read_ledger(ctx).ok()?;
+            let entry = ledger.get(&spec.name)?;
+            let spec = self.full_spec(spec);
+            return (!entry.source.is_empty() && entry.source != source_key(&spec))
+                .then(|| "font source changed".to_string());
+        }
         let ledger = read_ledger(ctx).ok()?;
         let entry = ledger.get(&spec.name)?;
         let (files, _g) = self.sources(ctx, spec).ok()?;
@@ -757,28 +829,44 @@ impl FontProvider {
         ledger: &mut BTreeMap<String, Entry>,
         op: &Op,
         log: &mut String,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let name = &op.spec.name;
-        let (files, _guard) = self.sources(ctx, &op.spec)?;
+        // The release to download: the `version` key, else the package's own version.
+        let mut spec = op.spec.clone();
+        if spec.get("version").is_none()
+            && let Some(v) = &op.version
+        {
+            spec = spec.opt("version", v);
+        }
+        let (files, _guard) = self.sources(ctx, &spec)?;
         let hash = content_hash(&files)?;
         let dir = self.dir_for(&ctx.home, &ctx.env, name);
         std::fs::create_dir_all(&dir).map_err(io_err(&dir))?;
         let old = ledger.get(name).cloned().unwrap_or_default();
         let mut placed: Vec<PathBuf> = Vec::new();
+        let mut copied = false;
         for (src, fname) in &files {
             let dst = dir.join(fname);
             let owned = old.files.contains(&dst)
                 || ledger
                     .iter()
                     .any(|(n, e)| n != name && e.files.contains(&dst));
-            if dst.exists() && !owned && sha256_file(&dst)? != sha256_file(src)? {
+            let identical = dst.is_file() && sha256_file(&dst)? == sha256_file(src)?;
+            if dst.exists() && !owned && !identical {
                 return Err(ProviderError::Other(format!(
                     "{} exists and is not a font dots placed; move it away first",
                     dst.display()
                 )));
             }
-            std::fs::copy(src, &dst).map_err(io_err(&dst))?;
-            log.push_str(&format!("placed {}\n", dst.display()));
+            if identical {
+                // Already there with these bytes (placed before, or by hand): taken over into
+                // the ledger, not written again.
+                log.push_str(&format!("already in place {}\n", dst.display()));
+            } else {
+                std::fs::copy(src, &dst).map_err(io_err(&dst))?;
+                copied = true;
+                log.push_str(&format!("placed {}\n", dst.display()));
+            }
             placed.push(dst);
         }
         let mut registry: Vec<String> = Vec::new();
@@ -817,7 +905,10 @@ impl FontProvider {
         for n in old.registry.iter().filter(|n| !registry.contains(n)) {
             run_tool(ctx, "reg", &["delete", REG_KEY, "/v", n, "/f"], log);
         }
-        let version = op.version.clone().unwrap_or_else(|| hash[..12].to_string());
+        let version = spec
+            .get("version")
+            .map(str::to_string)
+            .unwrap_or_else(|| hash[..12].to_string());
         ledger.insert(
             name.clone(),
             Entry {
@@ -825,9 +916,10 @@ impl FontProvider {
                 hash,
                 files: placed,
                 registry,
+                source: source_key(&spec),
             },
         );
-        Ok(())
+        Ok(copied)
     }
 
     fn remove(

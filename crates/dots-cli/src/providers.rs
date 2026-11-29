@@ -118,7 +118,9 @@ pub fn with_env_path(mut pctx: Ctx, rc: &crate::context::RepoCtx, dirs: &Dirs) -
         .active()
         .filter_map(|p| {
             let e = &rc.repo.packages.get(&p.name)?.env;
-            (!e.path.is_empty()).then(|| dots_env::Contribution::new(p.name.clone(), e.clone()))
+            // A package that only sets variables (an `npm-prefix` package) counts too.
+            (!e.path.is_empty() || !e.vars.is_empty())
+                .then(|| dots_env::Contribution::new(p.name.clone(), e.clone()))
         })
         .collect();
     if contribs.is_empty() {
@@ -132,9 +134,9 @@ pub fn with_env_path(mut pctx: Ctx, rc: &crate::context::RepoCtx, dirs: &Dirs) -
         .get("PATH")
         .map(std::ffi::OsString::from)
         .or_else(|| std::env::var_os("PATH"));
-    if let Some(path) = overlay.runner_env(base.as_deref()).remove("PATH") {
-        pctx.env.insert("PATH".into(), path);
-    }
+    // The variables too, expanded and over the inherited environment: the shell sources
+    // env.sh after the real environment is set, so a package's `export` wins there as here.
+    pctx.env.extend(overlay.runner_env(base.as_deref()));
     pctx
 }
 
@@ -436,9 +438,40 @@ pub fn registry_with_handles(
             }
         }
         handles.2 = dl.clone();
-        reg.register(Box::new(
-            dots_providers::font::FontProvider::new().with_archive(Box::new(dl)),
-        ));
+        let mut fonts = dots_providers::font::FontProvider::new().with_archive(Box::new(dl));
+        // Each font package's options, so `installed()` can recognise fonts that are already
+        // in the font directory.
+        for (name, pkg) in &repo.packages {
+            if let Some(cfg @ ProviderConfig::Font(_)) = pkg.providers.get("font") {
+                let native = cfg.common().name.clone().unwrap_or_else(|| name.clone());
+                let spec = dots_resolve::spec_for_in(&native, Some(cfg), Some(&pkg.dir));
+                let opts: Vec<(&str, &str)> = spec
+                    .opts
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
+                fonts = fonts.package(&native, &opts);
+            }
+        }
+        reg.register(Box::new(fonts));
+    }
+    if enabled(ctx, "browser-ext") {
+        // Each package's options, so `installed()` can recognise an extension that the
+        // browser's profile already has.
+        let mut b = dots_providers::browser_ext::BrowserExtProvider::for_ctx(ctx);
+        for (name, pkg) in &repo.packages {
+            if let Some(cfg @ ProviderConfig::BrowserExt(_)) = pkg.providers.get("browser-ext") {
+                let native = cfg.common().name.clone().unwrap_or_else(|| name.clone());
+                let spec = dots_resolve::spec_for_in(&native, Some(cfg), Some(&pkg.dir));
+                let opts: Vec<(&str, &str)> = spec
+                    .opts
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
+                b = b.package(&native, &opts);
+            }
+        }
+        reg.register(Box::new(b));
     }
     register_custom(&mut reg, ctx, facts, repo);
     // One instance per editor fork (`bin = "cursor"`), cloned per package: clones share one read.
@@ -842,6 +875,7 @@ fn archive_config(
         bins,
         kind,
         editor_bin: a.bin.clone(),
+        version: a.version.clone().filter(|v| !v.is_empty()),
     })
 }
 

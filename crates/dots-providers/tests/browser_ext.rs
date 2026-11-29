@@ -750,3 +750,88 @@ conformance_test!(browser_ext_conforms, {
     }
     (p, fx)
 });
+
+// ------------------------------------------------------------------ installed by hand
+
+fn registered(sb: &Sandbox, opts: &[(&str, &str)]) -> BrowserExtProvider {
+    sb.provider("macos").package("vimium", opts)
+}
+
+#[test]
+fn an_extension_the_profile_already_lists_counts_as_installed() {
+    let sb = Sandbox::new();
+    chromium_profile(&mac_chrome(&sb), "Default", VIMIUM, 1, "2.1.2");
+    let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+    let p = registered(&sb, &[("chrome", VIMIUM)]);
+    let got = p.installed(&ctx).unwrap();
+    assert_eq!(got["vimium"].version, "2.1.2");
+    // Nothing was written: not the ledger, not an external-extension file.
+    assert!(!sb.root.path().join("state/browser-ext.json").exists());
+    assert!(
+        !mac_chrome(&sb)
+            .join("External Extensions")
+            .join(format!("{VIMIUM}.json"))
+            .exists()
+    );
+}
+
+#[test]
+fn an_extension_in_secure_preferences_or_the_extensions_dir_counts_too() {
+    let sb = Sandbox::new();
+    let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+    // Secure Preferences only, in a second profile.
+    empty_chromium_profile(&mac_chrome(&sb));
+    write(
+        &mac_chrome(&sb).join("Profile 1/Secure Preferences"),
+        &json!({"extensions": {"settings": {VIMIUM: {"state": 1, "manifest": {"version": "1.0"}}}}})
+            .to_string(),
+    );
+    let p = registered(&sb, &[("chrome", VIMIUM)]);
+    assert_eq!(p.installed(&ctx).unwrap()["vimium"].version, "1.0");
+
+    // An unpacked copy in `Extensions/<id>` and no entry at all (Brave).
+    let sb = Sandbox::new();
+    let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+    empty_chromium_profile(&mac_brave(&sb));
+    std::fs::create_dir_all(
+        mac_brave(&sb)
+            .join("Default/Extensions")
+            .join(VIMIUM)
+            .join("2.0.0_0"),
+    )
+    .unwrap();
+    let p = registered(&sb, &[("chrome", VIMIUM), ("browsers", "brave")]);
+    assert_eq!(p.installed(&ctx).unwrap()["vimium"].version, "2.0.0");
+    // On disk is not enabled: the manual action stays open.
+    assert!(!p.enabled(&ctx, "brave", VIMIUM, &[]));
+}
+
+#[test]
+fn an_extension_missing_from_a_target_browser_or_a_profile_is_not_installed() {
+    let sb = Sandbox::new();
+    let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+    // In Chrome, but Brave (also a target) has none.
+    chromium_profile(&mac_chrome(&sb), "Default", VIMIUM, 1, "2.1.2");
+    empty_chromium_profile(&mac_brave(&sb));
+    let both = format!("chrome{SEP}brave");
+    let p = registered(&sb, &[("chrome", VIMIUM), ("browsers", &both)]);
+    assert!(p.installed(&ctx).unwrap().is_empty());
+    // Listed in a profile the package does not name.
+    let sb2 = Sandbox::new();
+    let ctx2 = sb2.ctx(Arc::new(RecordingRunner::new()));
+    empty_chromium_profile(&mac_chrome(&sb2));
+    chromium_profile(&mac_chrome(&sb2), "Profile 2", VIMIUM, 1, "2.1.2");
+    let p = registered(&sb2, &[("chrome", VIMIUM), ("profiles", "Default")]);
+    assert!(p.installed(&ctx2).unwrap().is_empty());
+    let p = registered(&sb2, &[("chrome", VIMIUM), ("profiles", "Profile 2")]);
+    assert!(p.installed(&ctx2).unwrap().contains_key("vimium"));
+}
+
+#[test]
+fn a_policy_package_is_not_satisfied_by_a_hand_install() {
+    let sb = Sandbox::new();
+    chromium_profile(&mac_chrome(&sb), "Default", VIMIUM, 1, "2.1.2");
+    let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+    let p = registered(&sb, &[("chrome", VIMIUM), ("method", "policy")]);
+    assert!(p.installed(&ctx).unwrap().is_empty());
+}
