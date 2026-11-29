@@ -11,8 +11,8 @@ mod sources;
 
 pub use chain::Chain;
 pub use cond::{
-    CondError, Condition, EvalCtx, MapSettings, NoSettings, References, SettingLookup, SettingRef,
-    compare_versions,
+    CondError, Condition, EvalCtx, Key, Lit, MapSettings, NoSettings, Node, Op, References,
+    SettingLookup, SettingRef, compare_versions,
 };
 pub use facts::{
     FACT_NAMES, FactOverrides, Facts, Source, Value, detect, parse_os_release, suggest,

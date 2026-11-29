@@ -1160,13 +1160,16 @@ fn summary(l: &Loaded, dirs: &Dirs, snap: &Snapshot, all: bool) -> Report {
             .collect();
         counts.insert(a.key().into(), Value::Object(m));
     }
-    let data = json!({
+    let mut data = json!({
         "view": if all { "all" } else { "summary" },
         "header": header_json,
         "attention": attention,
         "counts": counts,
         "items": visible.iter().map(|i| i.to_json()).collect::<Vec<_>>(),
     });
+    if all {
+        data["bundles"] = json!(crate::inventory::bundles(&l.rc, &state_lookup(snap)));
+    }
     let mut report = Report::ok("status", data);
 
     let healthy = |a: Area| {
@@ -1235,6 +1238,16 @@ fn summary(l: &Loaded, dirs: &Dirs, snap: &Snapshot, all: bool) -> Report {
 }
 
 // ---------------------------------------------------------------- deep view
+
+/// The state word `status` shows for a package (`n/a` for one this machine does not know).
+fn state_lookup(snap: &Snapshot) -> impl Fn(&str) -> State + '_ {
+    move |name| {
+        snap.items
+            .iter()
+            .find(|i| i.package == name && matches!(i.area, Area::Packages | Area::Git))
+            .map_or(State::NotApplicable, |i| i.state)
+    }
+}
 
 fn list_files(dir: &Path, base: &Path, out: &mut Vec<String>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
@@ -1327,6 +1340,10 @@ fn deep(l: &Loaded, dirs: &Dirs, snap: &Snapshot, name: &str) -> Result<Report, 
             .or(r.inclusions.first())
     });
 
+    let depends = crate::inventory::depends_on(&l.rc, name, &state_lookup(snap));
+    let needed_by = crate::inventory::needed_by(&l.rc, name);
+    let conds = crate::inventory::conditions(&l.rc, name);
+
     let data = json!({
         "view": "package",
         "header": header_json,
@@ -1348,6 +1365,9 @@ fn deep(l: &Loaded, dirs: &Dirs, snap: &Snapshot, name: &str) -> Result<Report, 
             "latest": main.and_then(|i| i.latest.clone()),
         },
         "inclusion": bundle.map(|i| i.display()),
+        "depends_on": depends,
+        "needed_by": needed_by,
+        "conditions": conds,
         "files": files.iter().map(|i| i.to_json()).collect::<Vec<_>>(),
         "todos": todos.iter().map(|i| i.to_json()).collect::<Vec<_>>(),
         "env": {
@@ -1429,6 +1449,74 @@ fn deep(l: &Loaded, dirs: &Dirs, snap: &Snapshot, name: &str) -> Result<Report, 
     report.push(Block::Section(
         Section::new("Version").block(Block::Facts(facts)),
     ));
+
+    if !depends.is_empty() {
+        let mut t = Table::new().styled_column("needs", 2, Style::Muted);
+        for d in &depends {
+            let state = state_lookup(snap)(d["name"].as_str().unwrap_or_default());
+            let need = d["constraint"].as_str().unwrap_or("any version");
+            let note = match d["condition"].as_object() {
+                Some(c) if c["applies"] == json!(false) => {
+                    format!("{need} ({})", c["text"].as_str().unwrap_or_default())
+                }
+                _ => need.to_string(),
+            };
+            t.push(
+                Row::new(state, d["name"].as_str().unwrap_or_default().to_string())
+                    .cell(Cell::muted(note)),
+            );
+        }
+        report.push(Block::Section(Section::new("Depends on").block(t)));
+    }
+    let needing = needed_by["packages"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let listing = needed_by["bundles"].as_array().cloned().unwrap_or_default();
+    if !needing.is_empty() || !listing.is_empty() {
+        let mut f: Vec<(String, Cell)> = Vec::new();
+        for p in &needing {
+            let by = p["name"].as_str().unwrap_or_default().to_string();
+            f.push((
+                by,
+                Cell::muted(match p["constraint"].as_str() {
+                    Some(c) => format!("requires it {c}"),
+                    None => "requires it".to_string(),
+                }),
+            ));
+        }
+        for b in &listing {
+            f.push((
+                b["name"].as_str().unwrap_or_default().to_string(),
+                Cell::muted("bundle lists it"),
+            ));
+        }
+        report.push(Block::Section(
+            Section::new("Needed by").block(Block::Facts(f)),
+        ));
+    }
+    if !conds.is_empty() {
+        let f: Vec<(String, Cell)> = conds
+            .iter()
+            .map(|c| {
+                let holds = c["applies"] == json!(true);
+                let text = c["text"].as_str().unwrap_or_default();
+                (
+                    c["from"].as_str().unwrap_or_default().to_string(),
+                    Cell::tone(
+                        format!(
+                            "{text}: {}",
+                            if holds { "applies here" } else { "not here" }
+                        ),
+                        if holds { Tone::Ok } else { Tone::Warn },
+                    ),
+                )
+            })
+            .collect();
+        report.push(Block::Section(
+            Section::new("Conditions").block(Block::Facts(f)),
+        ));
+    }
 
     if !files.is_empty() {
         let mut t = table_for(Area::Files);

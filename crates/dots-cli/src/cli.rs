@@ -521,6 +521,8 @@ pub enum TodoAction {
     },
     /// Skip a manual action
     Skip { id: String },
+    /// Make a done, skipped or closed manual action pending again
+    Reopen { id: String },
     /// Re-run the automatic checks
     Check,
 }

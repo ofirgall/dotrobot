@@ -455,6 +455,7 @@ pub fn run(ctx: &Context, action: Option<&TodoAction>) -> Report {
         Some(TodoAction::Show { id }) => show(ctx, id),
         Some(TodoAction::Done { id, note }) => close(ctx, id, ManualStatus::Done, note.clone()),
         Some(TodoAction::Skip { id }) => close(ctx, id, ManualStatus::Skipped, None),
+        Some(TodoAction::Reopen { id }) => close(ctx, id, ManualStatus::Pending, None),
         Some(TodoAction::Check) => check(ctx),
     }
 }
@@ -527,6 +528,7 @@ fn action_json(a: &ManualAction, status: ManualStatus, state: &State) -> Value {
         "interactive": a.interactive,
         "at": rec.map(|r| r.at.clone()),
         "note": rec.and_then(|r| r.note.clone()),
+        "body": a.body,
     })
 }
 
@@ -620,7 +622,6 @@ fn show(ctx: &Context, id: &str) -> Report {
     let (state, _) = State::load(&ctx.dirs.state_json());
     let status = state.manual_status(&a.full_id(), a.revision);
     let mut report = Report::ok("todo", action_json(a, status, &state));
-    report.data["body"] = json!(a.body);
     let tone = match status {
         ManualStatus::Pending => Tone::Warn,
         _ => Tone::Ok,
@@ -671,6 +672,13 @@ fn close(ctx: &Context, id: &str, status: ManualStatus, note: Option<String>) ->
     let path = ctx.dirs.state_json();
     let (mut state, _) = State::load(&path);
     let full = a.full_id();
+    // Reopening what is already pending changes nothing, not even the state file.
+    if status == ManualStatus::Pending
+        && state.manual_status(&full, a.revision) == ManualStatus::Pending
+    {
+        return Report::ok("todo", action_json(a, status, &state))
+            .with_headline(Tone::Ok, format!("{full} is already pending"));
+    }
     let rev = git_info(&rc.m.root).commit;
     state.close_manual(
         &full,
@@ -693,9 +701,14 @@ fn close(ctx: &Context, id: &str, status: ManualStatus, note: Option<String>) ->
     let data = action_json(a, status, &state);
     let (word, tail) = match status {
         ManualStatus::Skipped => ("skipped", " (it comes back when its revision increases)"),
+        ManualStatus::Pending => ("pending again", ""),
         _ => ("done", ""),
     };
-    Report::ok("todo", data).with_headline(Tone::Ok, format!("{full} marked {word}{tail}"))
+    let line = match status {
+        ManualStatus::Pending => format!("{full} is {word}"),
+        _ => format!("{full} marked {word}{tail}"),
+    };
+    Report::ok("todo", data).with_headline(Tone::Ok, line)
 }
 
 fn check(ctx: &Context) -> Report {

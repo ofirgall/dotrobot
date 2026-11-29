@@ -129,6 +129,7 @@ dots todo                          # pending actions, with requires badges
 dots todo show <pkg>/<id>          # the markdown, plain text
 dots todo done <pkg>/<id> [--note <text>]
 dots todo skip <pkg>/<id>          # not listed again until its revision increases
+dots todo reopen <pkg>/<id>        # pending again on this machine (no-op if it already is)
 dots todo check                    # run the checks, close what passes
 ```
 

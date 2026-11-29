@@ -207,13 +207,16 @@ fn facts(ctx: &Context) -> Report {
     let mut warnings = m.warnings.clone();
     // Platform parents live in the effective repo (overrides can declare `[platforms]`); a
     // missing or broken repo only costs those.
-    let chain = match crate::context::load_repo(ctx, None) {
-        Ok(rc) => rc.chain,
+    let (chain, skipped) = match crate::context::load_repo(ctx, None) {
+        Ok(rc) => {
+            let skipped = crate::inventory::skipped(&rc);
+            (rc.chain, skipped)
+        }
         Err((errors, _)) => {
             if m.root.join("dots.toml").is_file() {
                 warnings.extend(errors.into_iter().take(1));
             }
-            crate::context::build_chain(&m, None)
+            (crate::context::build_chain(&m, None), Vec::new())
         }
     };
     let f = &m.facts;
@@ -235,6 +238,7 @@ fn facts(ctx: &Context) -> Report {
             "platform_chain": chain.levels(),
             "arch": chain.arch(),
             "tags": tags,
+            "skipped": skipped,
         }),
     );
     report.warnings = warnings;

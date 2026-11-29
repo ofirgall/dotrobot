@@ -42,6 +42,32 @@
           },
           "type": "array"
         },
+        "skipped": {
+          "description": "The bundles and packages the repo defines that do not apply on this machine, with the plain-language reason.",
+          "items": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "bundle",
+                  "package"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "tags": {
           "items": {
             "type": "string"
@@ -53,7 +79,8 @@
         "facts",
         "platform_chain",
         "arch",
-        "tags"
+        "tags",
+        "skipped"
       ],
       "type": "object"
     },
