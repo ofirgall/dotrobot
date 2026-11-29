@@ -1,0 +1,119 @@
+# dots bug log
+
+Bugs found while migrating real dotfiles repos to dots (Mac, Ubuntu, Windows). Numbering is stable; a bug is
+**fixed** (with the test that proves it), **open**, **obsolete**, or not a dots bug (**dotfiles**, **not reproduced**).
+Task 6.13 of `openspec/changes/implement-dots-v1/tasks.md` triaged 9-21 and fixed 40, 46 and 47.
+
+Test locations: `crates/<crate>/tests/<file>.rs::<test>`.
+
+## 1-8 (fixed in the v02b image)
+
+1. [hooks] never executed. Fixed: `dots-cli/tests/migration_bugs.rs::a_post_files_hook_runs_with_the_script_environment_and_a_dry_run_does_not`.
+2. provider `shim` key parsed but never creates the shim. Fixed: `migration_bugs.rs::a_provider_shim_is_created_and_status_notices_when_it_goes_missing`.
+3. needs_root script check runs as `sudo -c <text>` and always fails. Fixed (see also 19).
+4. dir under packages/ without package.toml is fatal for every command. Fixed: `migration_bugs.rs::a_directory_without_package_toml_only_warns`.
+5. package with no providers/bin/files gets installed via every provider. Fixed.
+6. uv rejects kind = "venv". Fixed.
+7. apt batches run concurrently with scripts, dpkg lock races. Fixed.
+8. `--home <scratch>` changes HOME for provider queries. Fixed.
+
+## 9-21: triage (task 6.13)
+
+Every one of 9-21 was already fixed in the code; none is open. Verdicts and proving tests:
+
+9. Flat apt repositories (`deb url ./`) cannot be declared. **Fixed.** `dots-providers/tests/apt.rs::flat_repository_is_written_without_components`, `dots-resolve/tests/spec_sources.rs::flat_apt_repository_by_empty_components_or_flat_key`, and `apt_repo.rs` unit tests (`flat_repository_has_no_components_line`, `flat_and_components_conflict`).
+10. Custom `[providers.*]` never "available" at plan time. **Fixed.** `dots-cli/tests/migration_bugs.rs::a_declarative_provider_whose_tool_comes_from_a_package_in_the_run_is_planned_after_it`.
+11. `[[xdg]]` planning errors the whole plan when xdg-mime is not installed yet. **Fixed.** `dots-settings/tests/settings.rs::xdg_with_the_tool_not_installed_yet_is_deferred_for_that_entry_only`.
+12. One unknown apt name fails the whole batch. **Fixed** (per-package retry). `dots-providers/tests/apt.rs::a_failed_install_batch_offers_per_package_retries`, `dots-engine/tests/engine.rs::a_batch_that_stopped_part_way_keeps_what_installed_and_retries_the_rest`.
+13. apt repo key must be armored. **Fixed** (binary keys detected, stored as `.gpg`). `dots-providers/tests/apt.rs::binary_key_is_accepted_and_stored_as_a_gpg_keyring`, `key_that_is_not_armored_is_refused`.
+14. Script `install = "x.sh"` semantics. **Fixed, decided and documented**: a single token naming an existing file in the package dir runs that file, anything else is shell text (ARCHITECTURE.md "File or shell text", `docs/providers.md`). `dots-providers/tests/script.rs::a_single_token_naming_a_file_in_the_package_dir_runs_as_a_file`, `anything_that_is_not_one_existing_file_stays_shell_text`.
+15. Script check/version/install run without the `[env]` path dirs. **Fixed.** `migration_bugs.rs::script_commands_see_the_env_path_directories_of_active_packages`.
+16. Concurrent script packages that write a shared config race. **Fixed** (`lock = "<key>"` serialization). `migration_bugs.rs::script_packages_with_the_same_lock_never_run_concurrently`.
+17. uv `kind = "lib"`, `python = "system"` fails on Ubuntu 24.04 (PEP 668). **Fixed**: refused up front with a clear error, opt in with `break_system_packages = true` (uses sudo when the target is not writable). `dots-providers/tests/uv.rs::system_lib_on_externally_managed_python_is_refused`, `break_system_packages_opt_in`.
+18. cargo defaults to `--locked`; old crates fail with current rustc. **Fixed**: `locked = false` opt-out and a hint on a locked compile failure. `dots-providers/tests/cargo.rs::locked_compile_failure_hints_locked_false`.
+19. [FIXED v02d] `sudo -n` env_reset drops HOME and DOTS_* for needs_root scripts (documented in `docs/providers.md`).
+20. Provider switch (apt -> script) leaves the old copy installed, labelled "installed outside dots". **Fixed.** `dots-engine/tests/engine.rs::a_provider_switch_installs_the_new_copy_then_removes_the_one_dots_installed`, `a_switch_keeps_an_old_copy_dots_did_not_install`; `dots-cli/tests/migrate.rs::migrate_from_removes_the_other_providers_copy_once_the_package_already_uses_the_target`.
+21. Script-provider binaries in a package's `[env]` path dir show "unknown owner". **Fixed.** `dots-cli/tests/status_inventory.rs::a_binary_in_a_packages_env_path_dir_is_owned_by_that_package`.
+
+## 22-45 (fixed before 6.13)
+
+22. [FIXED v02f] `dots which` hinted a no-op `dots migrate X --to cur`; now `migrate --from <old> --to <cur>`.
+23. [FIXED 1aca45f] brew batches casks in one command: one failure marks all failed. Per-item retry (`brew.rs::retry_each`, `engine.rs::a_batch_that_stopped_part_way_keeps_what_installed_and_retries_the_rest`).
+24. [FIXED 1aca45f] cargo git package adopted from a different source; source/rev mismatch not detected.
+25. [FIXED 1aca45f] cargo git fetch fails when gitconfig rewrites https to ssh; `CARGO_NET_GIT_FETCH_WITH_CLI=true`.
+26. [FIXED 7845c66] custom provider `{source}` ignored the provider block's `source`.
+27. [FIXED c791c0c] apply output only printed at the end; progress now streams with a live log.
+28. [FIXED ce8a23c] brew `latest()` ran one `brew info` per cask.
+29. [FIXED ba20709] apply stream summed per-package durations; partial failure read as all failing.
+30. [DOTFILES] flameshot cask disabled by Homebrew 2026-09-01 (Gatekeeper); package made Linux-only in the dotfiles repo. Not a dots bug, no code.
+31. [FIXED 56653b3] upgraded cargo packages planned as a downgrade to "?".
+32. [FIXED a8685bd] adopt skipped `post_install`; hooks of an adopted package are pending until they run.
+33. [NOT REPRODUCED] `dots plan herdr-collie-setup` took more than 5 minutes once; 33s on a8685bd. Suspected cold brew cache plus per-spec constraint queries, which bug 42 (d94d506) removed. Watch for it. No code.
+34. [FIXED 9a22344] status vs plan disagreed about drift.
+35. [FIXED 9a22344] status did not say an item is waiting on sudo.
+36. [FIXED 9a22344] a setting whose key does not exist yet read as `unknown`.
+37. [FIXED ef67500] `sudo dots apply --with-sudo` ran all of dots as root; dots now refuses (`dots-cli/src/sudo_guard.rs` unit tests).
+38. [FIXED ef67500] plan's script version checks could hang on an invisible ssh prompt (`dots-cli/tests/query_timeout.rs`).
+39. [FIXED b627ec0] `--with-sudo` brew cask hung 20 minutes: with_tty commands now stay in the foreground process group.
+40. See below (fixed in 6.13).
+41. [FIXED 8890684] one unqueryable script instance failed all script packages (`status_inventory.rs`).
+42. [FIXED d94d506] plan slow: resolver built LiveOffers with no candidates; now one batch per kind.
+43. [FIXED fe8e984] Packages run before files, so a dangling managed link broke package steps (Windows cutover): links whose destination is a dangling symlink are repaired before the package phase.
+44. [FIXED 2657cc0] Apply's env overlay only carried packages installed in this run: the overlay is now seeded with the env of every active satisfied package.
+45. [FIXED 6fdcb4c] Windows: cargo path crates (`path+file:///C:/...`) never matched their dir.
+
+## Fixed in 6.13
+
+### 40. A timed-out cask install leaves brew thinking the cask is installed (Mac cutover)
+
+`brew install --cask cloudflare-warp` timed out: Caskroom had the metadata and the `.pkg`, but the installer never ran
+and there was no `/Applications/Cloudflare WARP.app`; the next plan had no step.
+
+**Fixed** two ways in `dots-providers/src/brew.rs`:
+
+- `installed()` no longer reports a cask whose declared app is missing: `app` artifacts (their resolved `target`) and the
+  absolute `.app` paths in `uninstall.delete` (how a `pkg` cask names its app). A cask without an app artifact (binary
+  only) is unaffected. The next plan then installs it again.
+- `exec` rolls back a cask **install** that hit the timeout with `brew uninstall --cask --force <names>`, logged in the
+  step's log. Formula installs and cask upgrades are never rolled back (an upgrade timeout must not remove a working app).
+
+Tests (`dots-providers/tests/brew.rs`): `a_cask_whose_app_is_missing_is_not_installed`,
+`a_pkg_cask_is_checked_through_its_uninstall_delete_paths`, `a_timed_out_cask_install_is_rolled_back`.
+
+Open question: a cask whose app lands outside the artifacts brew reports (or a `pkg` cask with no `delete` path) is still
+trusted; for those only the rollback protects. Also, if `installed()` drops a stale cask that is already half-installed from
+before this fix, `brew install --cask` may answer "already installed" and do nothing; the user runs `brew uninstall --cask
+--force <name>` once. A `--force` on cask installs was not added because it would overwrite apps dots did not install.
+
+### 46. Files are written through a parent-directory symlink into a foreign location (Mac cutover)
+
+`~/.config/ghostty` was a dotbot link into the old dotfiles layout; dots linked `config` and `config.platform` through it.
+
+**Fixed** (most conservative option: report, never replace): `dots-files` plans a file whose destination has a symlinked
+parent directory that dots does not own as a failed step with error `parent-symlink` (and `dots status` shows it as
+`conflict` with a hint). Nothing is written. "Owned" means the link is a destination recorded in the files ledger or a
+destination of the same plan. The manual fix is to replace the link with a real directory.
+
+Exempt: a link that is a direct child of `$HOME` (`~/.config`, `~/Documents` are redirected on purpose, by OneDrive on
+Windows, by users on Linux).
+
+Test: `dots-files/tests/regressions.rs::a_foreign_symlinked_parent_directory_is_reported_not_written_through`.
+
+Open question (design): should dots offer to replace the parent link with a real directory, backing up the contents, as
+the bug suggested as the alternative? That is destructive to the link target's users (here the old repo), so it was left
+to the user. Should the exemption for direct children of `$HOME` be configurable, or should it extend to a symlinked
+`~/.config` pointing outside `$HOME`?
+
+### 47. `dots apply --sudo-only` lists non-sudo setting changes in its confirmation, then does nothing (Mac)
+
+**Fixed:** `Plan::sudo_scope()` (`dots-engine/src/plan.rs`) is the part of a plan `--sudo-only` runs: sudo packages, root
+settings and the install hooks of sudo packages. The confirmation (and the downgrade check) uses it, so only what will run
+is listed; with an empty scope there is no prompt and the report says "Nothing needs sudo." plus the count of steps a plain
+`dots apply` would run.
+
+Tests: `dots-engine/tests/engine.rs::sudo_policy::sudo_only_confirmation_lists_only_what_it_will_run`,
+`sudo_only_with_nothing_that_needs_sudo_does_not_prompt`;
+`dots-cli/tests/settings_services.rs::sudo_only_with_only_ordinary_settings_says_nothing_needs_sudo`.
+
+Known leftover: the confirmation lists a sudo package that depends on an ordinary package not yet installed (it will be
+skipped with "run `dots apply` first"); the end-of-run report says so.
