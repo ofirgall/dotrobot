@@ -418,7 +418,12 @@ fn set_repo_commit_makes_a_git_commit() {
         ],
     );
     assert_eq!(o.code, 0, "{}", o.all());
-    assert!(git(&["log", "--oneline"]).contains("config: set ghostty.font_size = 18"));
+    assert!(git(&["log", "--oneline"]).contains("dots: config set ghostty.font_size = 18"));
+    let body = git(&["log", "-1", "--format=%B"]);
+    assert!(
+        body.contains("Dots-Op: config") && body.contains("Dots-Package: ghostty"),
+        "{body}"
+    );
     assert!(git(&["status", "--porcelain"]).trim().is_empty());
 }
 

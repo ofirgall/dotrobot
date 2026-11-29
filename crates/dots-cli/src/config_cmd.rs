@@ -350,7 +350,10 @@ fn git_commit(root: &Path, id: &str, what: &str) -> Result<(), String> {
         "commit",
         "--quiet",
         "-m",
-        &format!("config: set {id} = {what}"),
+        &format!(
+            "dots: config set {id} = {what}\n\nDots-Op: config\nDots-Package: {}\n",
+            id.split('.').next().unwrap_or(id)
+        ),
         "--",
         "dots.toml",
     ])
