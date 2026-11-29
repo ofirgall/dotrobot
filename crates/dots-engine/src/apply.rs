@@ -1018,11 +1018,15 @@ pub fn apply_observed(
     }
 
     // Confirmation policy.
-    let always = plan_v.always_confirm(cfg.allow_downgrade);
-    let ordinary = plan_v.touches_more_than_owned_files() && !cfg.yes;
+    // `--sudo-only` confirms (and lists) only what it will run; with nothing in that scope
+    // there is nothing to ask.
+    let scoped = (cfg.sudo_policy == SudoPolicy::Only).then(|| plan_v.sudo_scope());
+    let shown = scoped.as_ref().unwrap_or(&plan_v);
+    let always = shown.always_confirm(cfg.allow_downgrade);
+    let ordinary = shown.touches_more_than_owned_files() && !cfg.yes;
     if ordinary || !always.is_empty() {
         if prompter.can_prompt() {
-            let mut text = plan_text(&plan_v);
+            let mut text = plan_text(shown);
             if cfg.sudo && cfg.sudo_policy == SudoPolicy::Skip && plan_v.sudo_count() > 0 {
                 text.push_str(&format!(
                     "\n{} need sudo and will be skipped (--with-sudo runs them, --sudo-only runs only them)",

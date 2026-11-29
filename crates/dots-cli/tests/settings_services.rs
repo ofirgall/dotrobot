@@ -987,6 +987,24 @@ fn plan_marks_sudo_steps_and_says_what_plain_apply_does() {
     );
 }
 
+/// Bug 47: `--sudo-only` with only ordinary settings pending says so, and changes nothing.
+#[test]
+fn sudo_only_with_only_ordinary_settings_says_nothing_needs_sudo() {
+    let b = sandbox(&[(
+        "ua",
+        "[[defaults]]\ndomain = \"com.apple.universalaccess\"\nkey = \"cursorFill\"\nvalue = true\n",
+    )]);
+    let o = run(&b, &["apply", "--sudo-only", "--yes"]);
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert!(o.stdout.contains("Nothing needs sudo"), "{}", o.stdout);
+    assert!(
+        !o.stdout.contains("matches the repo") && !o.stdout.contains("Settings ("),
+        "{}",
+        o.stdout
+    );
+    assert_eq!(b.defaults("com.apple.universalaccess", "cursorFill"), None);
+}
+
 #[test]
 fn a_root_setting_without_sudo_fails_and_never_runs_as_the_user() {
     let b = sandbox(&[(

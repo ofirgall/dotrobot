@@ -496,6 +496,14 @@ pub fn apply_report(
                 format!("Applied   dots.lock updated ({})", plural(n, "row", "rows")),
             );
         }
+        if r.sudo_unselected > 0 {
+            // `--sudo-only` with only ordinary changes pending: nothing it can run.
+            report = report.with_headline(Tone::Ok, "Nothing needs sudo.");
+            for b in sudo_skipped_blocks(r, command) {
+                report.push(b);
+            }
+            return report;
+        }
         return report.with_headline(
             Tone::Ok,
             "Nothing to do: the machine already matches the repo.",

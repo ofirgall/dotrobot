@@ -3492,6 +3492,62 @@ mod sudo_policy {
         assert!(r.sudo_skipped.is_empty());
     }
 
+    /// Bug 47: the `--sudo-only` confirmation listed ordinary settings and packages it would
+    /// then not run. It shows only the sudo scope.
+    #[test]
+    fn sudo_only_confirmation_lists_only_what_it_will_run() {
+        let (sb, _) = repo();
+        let (brew, apt) = fakes();
+        let settings = FakeSettings::new(
+            vec![
+                sstep("plain", "defaults:user:1", &[], &[], false),
+                sstep("rootpkg", "defaults:root:1", &[], &[], true),
+            ],
+            Arc::default(),
+        );
+        let reg = registry(&[&brew, &apt]);
+        let mut case = Case::new(&sb, &reg, &NoFiles);
+        case.ctx.runner = Arc::new(RecordingRunner::new());
+        case.settings = &settings;
+        let mut c = cfg(false);
+        c.sudo = true;
+        c.sudo_policy = SudoPolicy::Only;
+        let yes = Yes(Mutex::new(Vec::new()));
+        let r = case.apply_with(&c, &yes);
+        assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+        let asked = yes.0.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        let t = &asked[0];
+        assert!(t.contains("rootpkg") && t.contains("defaults:root:1"), "{t}");
+        assert!(!t.contains("defaults:user:1"), "{t}");
+        assert!(!t.contains("grandchild") && !t.contains(" plain "), "{t}");
+        assert!(t.contains("Settings (1)") && t.contains("Packages (4)"), "{t}");
+    }
+
+    /// Bug 47: with only ordinary changes pending, `--sudo-only` asks nothing and runs nothing.
+    #[test]
+    fn sudo_only_with_nothing_that_needs_sudo_does_not_prompt() {
+        let sb = sandbox(&[("plain", BREW)], &[]);
+        let brew = FakeProvider::new("brew").with_installed("plain", "1.0.0");
+        let apt = FakeProvider::new("apt").with_caps(apt_caps());
+        let settings = FakeSettings::new(
+            vec![sstep("plain", "defaults:user:1", &[], &[], false)],
+            Arc::default(),
+        );
+        let reg = registry(&[&brew, &apt]);
+        let mut case = Case::new(&sb, &reg, &NoFiles);
+        case.settings = &settings;
+        let mut c = cfg(false);
+        c.sudo = true;
+        c.sudo_policy = SudoPolicy::Only;
+        let yes = Yes(Mutex::new(Vec::new()));
+        let r = case.apply_with(&c, &yes);
+        assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+        assert!(yes.0.lock().unwrap().is_empty(), "no confirmation");
+        assert!(settings.log.lock().unwrap().is_empty());
+        assert_eq!(r.sudo_unselected, 1);
+    }
+
     #[test]
     fn running_as_root_makes_sudo_steps_ordinary() {
         let (sb, _) = repo();

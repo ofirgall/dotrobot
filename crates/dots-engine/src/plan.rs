@@ -239,6 +239,31 @@ impl Plan {
             + self.settings.iter().filter(|s| s.root).count()
     }
 
+    /// What `--sudo-only` will actually run: the sudo packages, the root settings, and the
+    /// install hooks of the sudo packages. Everything else (files, services, shims, ordinary
+    /// packages and settings) is left for a plain `dots apply`. The confirmation shows this,
+    /// not the whole plan.
+    pub fn sudo_scope(&self) -> Plan {
+        let sudo_pkgs: BTreeSet<&str> = self
+            .steps
+            .iter()
+            .filter(|s| s.sudo.is_some())
+            .map(|s| s.package.as_str())
+            .collect();
+        let mut p = self.clone();
+        p.steps.retain(|s| sudo_pkgs.contains(s.package.as_str()));
+        p.batches.retain(|b| b.sudo);
+        p.files.clear();
+        p.services.clear();
+        p.shims.clear();
+        p.settings.retain(|s| s.root);
+        p.hooks.retain(|h| {
+            crate::hooks::is_install_event(&h.event) && sudo_pkgs.contains(h.package.as_str())
+        });
+        p.lock.clear();
+        p
+    }
+
     pub fn step(&self, package: &str) -> Option<&PkgStep> {
         self.steps.iter().find(|s| s.package == package)
     }
