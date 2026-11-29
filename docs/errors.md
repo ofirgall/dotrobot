@@ -226,6 +226,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: dots is running under sudo (as root, for {user})
 - Hint: Run `dots apply --with-sudo` without sudo: dots asks for the password itself and runs only the steps that need root as root. To run as root anyway, set DOTS_ALLOW_SUDO=1.
 
+## `elevated-untrusted-links`
+
+- Message: this shell is elevated and cannot follow symlinks a normal shell made ({links}): Windows treats them as untrusted mount points
+- Hint: Run dots from a normal (non-elevated) shell, and use `--with-sudo` for the steps that need admin. To go on from an elevated shell anyway, set DOTS_ALLOW_ELEVATED=1.
+
 ## `skipped-due-to-dep`
 
 - Message: `{package}` skipped because `{dependency}` failed

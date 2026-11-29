@@ -253,6 +253,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "elevated-untrusted-links",
+        "this shell is elevated and cannot follow symlinks a normal shell made ({links}): Windows treats them as untrusted mount points",
+        "Run dots from a normal (non-elevated) shell, and use `--with-sudo` for the steps that need admin. To go on from an elevated shell anyway, set DOTS_ALLOW_ELEVATED=1.",
+        []
+    ),
+    def!(
         "skipped-due-to-dep",
         "`{package}` skipped because `{dependency}` failed",
         "Fix `{dependency}` and re-run `dots apply {package}`.",

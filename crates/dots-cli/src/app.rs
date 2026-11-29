@@ -47,6 +47,17 @@ pub fn run(args: Vec<OsString>) -> i32 {
         );
         return dots_ui::emit(&report, &ctx.opts, &env, &ctx.dirs);
     }
+    // An elevated shell cannot follow links a normal one made (Windows): refuse before the
+    // run misreads them.
+    if matches!(
+        cli.command.as_ref().map(cli::Cmd::name),
+        Some("apply" | "plan" | "upgrade" | "adopt" | "remove" | "restore")
+    ) && let Some(d) = crate::elevation::refuse(&ctx.dirs, &env)
+    {
+        let name = cli.command.as_ref().map_or("status", cli::Cmd::name);
+        let report = Report::failure(name, ExitCode::Error, vec![d]);
+        return dots_ui::emit(&report, &ctx.opts, &env, &ctx.dirs);
+    }
     let report = handlers::dispatch(cli.command.as_ref(), &ctx);
 
     // Resolves flags > env > ui.toml > detection, pages long output, writes stdout/stderr.

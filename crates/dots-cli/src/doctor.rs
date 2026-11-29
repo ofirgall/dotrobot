@@ -371,25 +371,9 @@ fn developer_mode() -> Option<bool> {
     Some(String::from_utf8_lossy(&out.stdout).contains("0x1"))
 }
 
-/// Windows only: is this process elevated? `whoami /groups` lists the High mandatory level
-/// (`S-1-16-12288`) for an elevated token.
-#[cfg(windows)]
-fn elevated() -> bool {
-    std::process::Command::new("whoami")
-        .arg("/groups")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("S-1-16-12288"))
-}
-
 #[cfg(not(windows))]
 fn developer_mode() -> Option<bool> {
     None
-}
-
-#[cfg(not(windows))]
-fn elevated() -> bool {
-    false
 }
 
 /// Symlinks on Windows. dots falls back to hardlinks (files) and junctions (directories) when
@@ -417,30 +401,20 @@ fn symlinks(l: &Loaded, dirs: &Dirs) -> Vec<Finding> {
             "turn on Developer Mode (Settings > System > For developers) for real symlinks, or run from an elevated shell",
         ));
     }
-    if elevated() {
-        let led = dots_files::Ledger::load(&dirs.state);
-        let untrusted: Vec<String> = led
-            .owned
-            .values()
-            .filter(|r| {
-                r.link_kind.is_symlink()
-                    && matches!(r.mode, dots_files::Mode::Link | dots_files::Mode::Render)
-            })
-            .filter(|r| {
-                std::fs::symlink_metadata(&r.dst).is_ok_and(|m| m.file_type().is_symlink())
-                    && std::fs::metadata(&r.dst).is_err_and(|e| e.raw_os_error() == Some(448))
-            })
-            .map(|r| tilde(&r.dst, &dirs.home))
+    if crate::elevation::is_elevated() {
+        let untrusted: Vec<String> = crate::elevation::untrusted_links(dirs)
+            .iter()
+            .map(|p| tilde(p, &dirs.home))
             .collect();
         if !untrusted.is_empty() {
             out.push(finding(
                 "symlinks",
                 Sev::Warn,
                 format!(
-                    "this shell is elevated and cannot follow symlinks made by a normal shell ({}): Windows calls them untrusted mount points",
+                    "this shell is elevated and cannot follow symlinks made by a normal shell ({}): Windows calls them untrusted mount points; `dots plan` and `dots apply` refuse here",
                     untrusted.join(", ")
                 ),
-                "run dots from a normal (non-elevated) shell, or from an elevated one consistently, and `dots apply` again to remake them",
+                "run dots from a normal (non-elevated) shell and use `--with-sudo` for steps that need admin; `dots apply` there keeps the links",
             ));
         }
     }
