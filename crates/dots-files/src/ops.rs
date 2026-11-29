@@ -15,16 +15,34 @@ use crate::model::{
     ResolvedFile,
 };
 use crate::restore::back_up;
-use crate::status::{block_markers, build_step, extract_block, observe};
+use crate::status::{block_markers, build_step, extract_block, foreign_parent_link, observe};
 
 /// Plan every file. Nothing is written.
 pub fn plan(files: &[ResolvedFile], ctx: &FilesCtx) -> Vec<FileStep> {
     let ledger = Ledger::load(&ctx.state);
+    let planned: Vec<&Path> = files.iter().map(|f| f.dst.as_path()).collect();
     files
         .iter()
         .map(|f| {
             let mut s = build_step(f, ctx);
             if s.error.is_some() {
+                return s;
+            }
+            if let Some(link) = foreign_parent_link(&s.dst, &ctx.home, &ledger, &planned) {
+                s.action = Action::Failed;
+                s.error = Some(Diagnostic::from_code(
+                    "parent-symlink",
+                    &[
+                        ("path", &s.dst.display().to_string()),
+                        ("link", &link.display().to_string()),
+                        (
+                            "target",
+                            &fs::read_link(&link)
+                                .map(|t| t.display().to_string())
+                                .unwrap_or_default(),
+                        ),
+                    ],
+                ));
                 return s;
             }
             let rec = ledger.get(&f.dst, f.mode, &f.package);

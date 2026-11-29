@@ -141,3 +141,50 @@ fn crlf_layers_stay_crlf_with_directives() {
     let body: Vec<&str> = out.split("\r\n").collect();
     assert!(body.iter().all(|l| !l.contains('\n')), "{out:?}");
 }
+
+/// Bug 46: `~/.config/ghostty` was a symlink into an old checkout; dots wrote its links
+/// through it. A symlinked parent dots does not own is reported, nothing is written.
+#[cfg(unix)]
+#[test]
+fn a_foreign_symlinked_parent_directory_is_reported_not_written_through() {
+    let e = env();
+    e.write("l/one", "x = 1\n");
+    let old = e._tmp.path().join("old-repo/ghostty");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::create_dir_all(e.home.join(".config")).unwrap();
+    std::os::unix::fs::symlink(&old, e.home.join(".config/ghostty")).unwrap();
+    let f = e.file("ghostty", ".config/ghostty/config", &["l/one"], "text");
+    let ctx = e.ctx("r1");
+
+    let steps = plan(std::slice::from_ref(&f), &ctx);
+    assert_eq!(steps[0].action, Action::Failed);
+    let d = steps[0].error.as_ref().expect("an error");
+    assert_eq!(d.code, "parent-symlink");
+    assert!(d.message.contains(".config/ghostty"), "{}", d.message);
+
+    let out = apply(&steps[0], &ctx);
+    assert_eq!(out.status, OutcomeStatus::Failed);
+    assert_eq!(
+        std::fs::read_dir(&old).unwrap().count(),
+        0,
+        "nothing written"
+    );
+
+    let st = status(std::slice::from_ref(&f), &ctx);
+    assert_eq!(st[0].state, FileState::Conflict);
+    assert!(st[0].hint.as_deref().unwrap().contains("symlink"));
+
+    // A real directory (the manual fix) plans normally, and so does a symlinked direct child
+    // of home (`~/.config` redirected on purpose).
+    std::fs::remove_file(e.home.join(".config/ghostty")).unwrap();
+    assert_eq!(
+        plan(std::slice::from_ref(&f), &ctx)[0].action,
+        Action::Create
+    );
+    let g = e.file("x", ".config/a/b", &["l/one"], "text");
+    let other = e._tmp.path().join("cfg");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::remove_dir(e.home.join(".config")).unwrap();
+    std::os::unix::fs::symlink(&other, e.home.join(".config")).unwrap();
+    assert_eq!(plan(&[g], &ctx)[0].action, Action::Create);
+}

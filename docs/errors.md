@@ -469,6 +469,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: cannot write {path}: {detail}
 - Hint: Check permissions and free space. The previous content is untouched.
 
+## `parent-symlink`
+
+- Message: not writing {path}: its parent {link} is a symlink dots does not own (to {target})
+- Hint: Writing would change files inside the link target. Replace the link with a real directory (move what it holds there), or remove it, then run `dots apply` again.
+
 ## `backup-not-found`
 
 - Message: no backup exists for run `{run_id}`

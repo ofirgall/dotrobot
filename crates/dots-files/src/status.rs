@@ -1,7 +1,7 @@
 //! Desired-state computation and drift observation.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use dots_core::report::Diagnostic;
 
@@ -145,6 +145,31 @@ fn observe_hardlink(step: &FileStep, rec: &Record, target: &Path) -> FileState {
         _ if !crate::fsops::same_content(&step.dst, target) => FileState::Stale,
         _ => FileState::Ok,
     }
+}
+
+/// A symlink among the parents of `dst` that dots does not own: writing there would land in
+/// the link's target (`~/.config/ghostty` -> an old repo checkout). Directly under `home` is
+/// exempt (`~/.config`, `~/Documents` are redirected on purpose, and by the OS on Windows), and
+/// so is a parent that dots links itself: owned in the ledger, or itself a destination of
+/// this plan (`planned`).
+pub fn foreign_parent_link(
+    dst: &Path,
+    home: &Path,
+    ledger: &Ledger,
+    planned: &[&Path],
+) -> Option<PathBuf> {
+    let mut cur = dst.parent();
+    while let Some(d) = cur {
+        if d == home || !d.starts_with(home) || d.parent() == Some(home) {
+            return None;
+        }
+        let is_link = fs::symlink_metadata(d).is_ok_and(|m| m.file_type().is_symlink());
+        if is_link && !ledger.owned.values().any(|r| r.dst == d) && !planned.contains(&d) {
+            return Some(d.to_path_buf());
+        }
+        cur = d.parent();
+    }
+    None
 }
 
 /// Observe the on-disk state of a step's destination.
@@ -317,6 +342,21 @@ pub fn status(files: &[ResolvedFile], ctx: &FilesCtx) -> Vec<FileStatus> {
                     hint: Some("the source cannot be rendered".into()),
                     resolutions: vec![],
                     error: step.error,
+                };
+            }
+            let planned: Vec<&Path> = files.iter().map(|f| f.dst.as_path()).collect();
+            if let Some(link) = foreign_parent_link(&step.dst, &ctx.home, &ledger, &planned) {
+                return FileStatus {
+                    package: step.package,
+                    dst: step.dst,
+                    mode: step.mode,
+                    state: FileState::Conflict,
+                    hint: Some(format!(
+                        "{} is a symlink dots does not own; files would land in its target",
+                        link.display()
+                    )),
+                    resolutions: vec![],
+                    error: None,
                 };
             }
             let state = observe(&step, rec, ctx);

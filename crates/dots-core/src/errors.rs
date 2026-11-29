@@ -505,6 +505,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "parent-symlink",
+        "not writing {path}: its parent {link} is a symlink dots does not own (to {target})",
+        "Writing would change files inside the link target. Replace the link with a real directory (move what it holds there), or remove it, then run `dots apply` again.",
+        []
+    ),
+    def!(
         "backup-not-found",
         "no backup exists for run `{run_id}`",
         "Backups are kept under the state directory in backup/<run-id>/; check the run id.",
