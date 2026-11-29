@@ -21,6 +21,7 @@ pub mod mas;
 pub mod npm;
 pub(crate) mod pathsrc;
 mod runner;
+pub mod scoop;
 pub mod script;
 pub mod uv;
 pub mod verify;

@@ -103,6 +103,11 @@ const SCRIPT: Ty = provider!(
     ("fetch", Ty::Table(&[("url", Ty::Str), ("sha256", Ty::Str)]))
 );
 const PLAIN: Ty = provider!(("id", Ty::Str));
+const SCOOP: Ty = provider!(
+    ("id", Ty::Str),
+    ("bucket", Ty::Str),
+    ("bucket_url", Ty::Str)
+);
 const WINGET: Ty = provider!(("id", Ty::Str), ("override", Ty::Str), ("args", STRS));
 const VSCODE_EXT: Ty = provider!(("vsix", Ty::Path));
 const BROWSER_EXT: Ty = provider!(
@@ -143,7 +148,8 @@ pub fn provider_ty(id: &str) -> Option<&'static Ty> {
         "archive" | "github-release" => &ARCHIVE,
         "script" => &SCRIPT,
         "winget" => &WINGET,
-        "scoop" | "mas" | "pacman" | "dnf" => &PLAIN,
+        "scoop" => &SCOOP,
+        "mas" | "pacman" | "dnf" => &PLAIN,
         "vscode-ext" => &VSCODE_EXT,
         "browser-ext" => &BROWSER_EXT,
         "agent-skill" => &AGENT_SKILL,

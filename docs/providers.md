@@ -175,6 +175,13 @@ packages along. Without `--from`, migrating to the provider a package already us
   "no applicable upgrade" are success. `override = "..."` is passed as `--override` (installer
   arguments, e.g. the Visual Studio Build Tools workloads); `args = ["--location", "D:\\Tools"]`
   adds arguments to install and upgrade. Ids are matched as winget reports them (`Git.Git`).
+- **scoop.** `[providers.scoop] bucket = "extras"` names the app's bucket (add
+  `bucket_url = "https://..."` for one scoop does not know by name); dots runs `scoop bucket add`
+  once before the installs that need it. `installed` is one `scoop export` (a held app is
+  pinned), `latest` one `scoop status` plus `scoop info` for apps not installed. A version
+  installs as `app@version`. Scoop cannot move an installed app to an exact version in place, so
+  an upgrade to a version is an uninstall (persisted data stays) then that install; pin is
+  `scoop hold`.
 - **Links.** `link` and `render` files are symlinks. A Windows account may not create them
   without Developer Mode or elevation; dots then makes a hardlink for a file and a junction for
   a directory, and records which in `files.json` (`link_kind`). A hardlink is only the same file
@@ -182,8 +189,11 @@ packages along. Without `--from`, migrating to the provider a package already us
   content and the next `dots apply` links again. `dots doctor` says which case this machine is in.
 - **Elevated shells.** A symlink made by a normal (Medium integrity) shell cannot be followed by
   an elevated (High integrity) one: Windows answers "The path cannot be traversed because it
-  contains an untrusted mount point". Use one kind of shell for `dots apply` and for the programs
-  that read the links; `dots doctor` lists the links that fail this way.
+  contains an untrusted mount point" (programs report "failed to stat ..."). When `dots plan`,
+  `apply`, `upgrade`, `adopt`, `remove` or `restore` runs elevated and a link dots owns fails
+  that way, dots stops with `elevated-untrusted-links` and names the links. Run dots from a normal
+  shell and use `--with-sudo` for steps that need admin; `DOTS_ALLOW_ELEVATED=1` goes on anyway.
+  `dots doctor` lists the same links.
 - **Shell.** Script packages, hooks, manual-action checks and declarative providers run in
   PowerShell on Windows. Set `shell = "bash"` (Git for Windows' bash) or `"pwsh"` on a script or
   declarative provider, or `shell:` in a manual action's front matter, to choose another.

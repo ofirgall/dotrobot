@@ -109,7 +109,11 @@ mod tests {
     fn elevated_with_untrusted_links_is_refused_with_the_fix() {
         let d = decide(true, &links(), &MapEnv::new()).unwrap();
         assert_eq!(d.code, "elevated-untrusted-links");
-        assert!(d.message.contains("~/.gitconfig, ~/.zshrc"), "{}", d.message);
+        assert!(
+            d.message.contains("~/.gitconfig, ~/.zshrc"),
+            "{}",
+            d.message
+        );
         assert!(d.hint.contains("normal shell") && d.hint.contains("--with-sudo"));
     }
 

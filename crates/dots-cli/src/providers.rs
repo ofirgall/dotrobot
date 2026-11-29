@@ -201,6 +201,9 @@ pub fn shared_registry(ctx: &Ctx) -> Registry {
     if enabled(ctx, "winget") {
         r.register(Box::new(WingetProvider::for_ctx(ctx)));
     }
+    if enabled(ctx, "scoop") {
+        r.register(Box::new(dots_providers::scoop::ScoopProvider::for_ctx(ctx)));
+    }
     if enabled(ctx, "vscode-ext") {
         r.register(Box::new(VscodeExtProvider::for_ctx(ctx)));
     }

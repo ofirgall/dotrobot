@@ -423,6 +423,9 @@ provider_struct!(PlainProvider {
     id: Option<String>,
     installer_override: Option<String>,
     args: Vec<String>,
+    // scoop: the bucket the app lives in, and the git url of one scoop does not know by name.
+    bucket: Option<String>,
+    bucket_url: Option<String>,
 });
 // `vscode-ext`: `bin` selects the editor's CLI (`code`, `cursor`, `codium`, `code-insiders`, or
 // a path) and is not an executable the package puts on PATH; `vsix` installs a local `.vsix`

@@ -106,6 +106,12 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
             }
         }
         Some(ProviderConfig::Plain { config: c, .. }) => {
+            if let Some(b) = &c.bucket {
+                s = s.source(b);
+            }
+            if let Some(u) = &c.bucket_url {
+                s = s.opt("bucket_url", u);
+            }
             if let Some(o) = &c.installer_override {
                 s = s.opt("override", o);
             }
