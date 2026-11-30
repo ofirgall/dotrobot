@@ -338,7 +338,14 @@ impl App {
             let mut stale = false;
             for q in &queries {
                 if let Some(e) = self.cache.get(q) {
-                    if let Some(t) = e.fetched {
+                    // How old the data is: what the report says it was checked at (a cached
+                    // inventory), else when it was fetched.
+                    let checked = e
+                        .report
+                        .as_deref()
+                        .and_then(|r| checked_at(&r.data))
+                        .or(e.fetched);
+                    if let Some(t) = checked {
                         oldest = Some(oldest.map_or(t, |o| o.min(t)));
                     }
                     stale |= e.report.is_some() && (e.loading || e.stale);
@@ -473,15 +480,21 @@ impl App {
                 wanted.push((q, None));
             }
         }
+        // A column's queries replace what an earlier column in the same slot still waits for,
+        // but not each other.
+        let mut replaced: HashSet<Slot> = HashSet::new();
         for (q, slot) in wanted {
-            self.request(&q, slot);
+            if self.request(&q, slot, slot.is_some_and(|s| !replaced.contains(&s))) {
+                replaced.extend(slot);
+            }
         }
     }
 
-    fn request(&mut self, q: &[String], slot: Option<Slot>) {
+    /// Queue `q` when it is missing or stale; whether it was queued.
+    fn request(&mut self, q: &[String], slot: Option<Slot>, replace: bool) -> bool {
         let e = self.cache.entry(q);
         if e.loading || (e.report.is_some() && !e.stale) {
-            return;
+            return false;
         }
         e.loading = true;
         e.stale = false;
@@ -490,16 +503,21 @@ impl App {
         } else {
             q.to_vec()
         };
-        let dropped = self.pool.submit(
-            slot,
-            Job::Query {
-                key: q.to_vec(),
-                run,
-            },
-        );
-        for d in dropped {
-            self.cache.entry(&d).loading = false;
+        let job = Job::Query {
+            key: q.to_vec(),
+            run,
+        };
+        if !replace {
+            self.pool.submit_also(slot, job);
+            return true;
         }
+        for d in self.pool.submit(slot, job) {
+            // Not fetched after all: asked again the next time it is shown.
+            let e = self.cache.entry(&d);
+            e.loading = false;
+            e.stale |= e.report.is_some();
+        }
+        true
     }
 
     // ------------------------------------------------------------------ worker results
@@ -638,12 +656,12 @@ impl App {
             } => match k.code {
                 KeyCode::Char('y') | KeyCode::Char('Y') => {
                     self.mode = Mode::Normal;
-                    self.execute(action);
+                    self.execute(plan_confirmed(action));
                 }
                 KeyCode::Enter => {
                     self.mode = Mode::Normal;
                     if yes {
-                        self.execute(action);
+                        self.execute(plan_confirmed(action));
                     } else {
                         self.say_plain("Cancelled.");
                     }
@@ -828,7 +846,18 @@ impl App {
                 let Some(row) = self.selected_row() else {
                     return;
                 };
-                if let Some(t) = row.target {
+                if let Some(j) = &row.jump
+                    && let Some(open) = &j.open
+                {
+                    // Opened where it lives: the view, highlighted there, then the item.
+                    self.stack = vec![Node::Views, Node::View(j.view), open.clone()];
+                    self.select_view_row(j.view);
+                    let key = Node::View(j.view).key();
+                    self.filters.remove(&key);
+                    let st = self.states.entry(key).or_default();
+                    st.key = Some(open.crumb());
+                    st.chosen = true;
+                } else if let Some(t) = row.target {
                     self.stack.push(t);
                 } else if let Some(g) = row.toggle {
                     if !self.expanded.remove(&g) {
@@ -949,7 +978,7 @@ impl App {
                 _ => false,
             };
             if !usage {
-                self.request(q, None);
+                self.request(q, None, true);
                 return (
                     title,
                     vec![Line::muted(format!(
@@ -1341,6 +1370,15 @@ impl App {
 /// What to show before an apply or upgrade hands the terminal over, in order of preference:
 /// `apply [pkg…]` shows `plan [pkg…]`; `upgrade [pkg…|--all]` shows `upgrade --dry-run`, or
 /// the plan when that fails (it does not exist yet). `None` for anything else.
+/// The plan was confirmed in the view: `apply` does not ask the same question again on the
+/// terminal (`--yes`). Its other prompts (sudo, interactive steps) still come up there.
+fn plan_confirmed(mut a: RowAction) -> RowAction {
+    if a.argv.first().is_some_and(|c| c == "apply") && !a.argv.iter().any(|w| w == "--yes") {
+        a.argv.push("--yes".into());
+    }
+    a
+}
+
 pub fn plan_queries(argv: &[String]) -> Option<Vec<Argv>> {
     let (cmd, rest) = argv.split_first()?;
     let pkgs: Vec<String> = rest
@@ -1360,6 +1398,19 @@ pub fn plan_queries(argv: &[String]) -> Option<Vec<Argv>> {
         }
         _ => None,
     }
+}
+
+/// When a report's data was checked, from its `checked_at`: a time, or one per area
+/// (`{"installed": …, "latest": …}`), where the installed state is what the panels show (latest
+/// versions have their own, longer TTL).
+pub fn checked_at(data: &serde_json::Value) -> Option<SystemTime> {
+    let c = data.get("checked_at")?;
+    let ts = match c {
+        serde_json::Value::String(s) => s.as_str(),
+        serde_json::Value::Object(m) => m.get("installed")?.as_str()?,
+        _ => return None,
+    };
+    crate::util::parse_time(ts)
 }
 
 /// Whether a cached query waits to be fetched again (its report is old).

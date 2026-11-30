@@ -1,0 +1,20 @@
+ dots  Sources                                       ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ Views            │ Sources
+                  │
+ 1  Home       6  │ Sharing is not available yet.
+ 2  Bundles       │
+ 3  Packages   3  │ Sources (other repos to take bundles and packages from) come with `dots sources`.
+ 4  Files      1  │
+ 5  Todo       2  │
+ 6  History    1  │
+›7  Sources       │
+ 8  Machine       │
+ 9  Overrides     │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                                                                                                       checked just now
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

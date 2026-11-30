@@ -157,23 +157,46 @@ fn when(ts: &str, cx: &Ctx) -> String {
     }
 }
 
-/// What a run did when its command was not recorded: `install 3, upgrade 1`.
-fn ops_summary(run: Option<&Run>) -> String {
-    let Some(run) = run else {
-        return String::new();
-    };
-    let mut ops: Vec<(&str, usize)> = Vec::new();
-    for e in &run.entries {
-        let op = s(e, "op");
-        match ops.iter_mut().find(|(o, _)| *o == op) {
-            Some((_, n)) => *n += 1,
-            None => ops.push((op, 1)),
-        }
+/// `20m ago` (the narrow form of [`when`]).
+fn ago(ts: &str, cx: &Ctx) -> String {
+    crate::util::parse_time(ts).map_or_else(|| ts.to_string(), |t| crate::util::ago(t, cx.now))
+}
+
+/// Journal ops that only `apply` (and `upgrade`) record.
+fn is_apply_op(op: &str) -> bool {
+    matches!(
+        op,
+        "install"
+            | "upgrade"
+            | "uninstall"
+            | "link"
+            | "unlink"
+            | "copy"
+            | "render"
+            | "dir"
+            | "env"
+            | "inject"
+            | "terminfo"
+            | "setting-set"
+            | "setting_set"
+    ) || op.starts_with("hook")
+        || op.starts_with("service")
+}
+
+/// What to call a run whose command was not recorded (journals before `runs[].command`):
+/// `apply (older run)` when every change is one apply makes, `adopt (older run)` when it only
+/// adopted, else `run`.
+pub fn unrecorded_label(run: Option<&Run>) -> String {
+    let ops: Vec<&str> = run
+        .map(|r| r.entries.iter().map(|e| s(e, "op")).collect())
+        .unwrap_or_default();
+    if !ops.is_empty() && ops.iter().all(|o| is_apply_op(o)) {
+        "apply (older run)".into()
+    } else if !ops.is_empty() && ops.iter().all(|o| *o == "adopt") {
+        "adopt (older run)".into()
+    } else {
+        "run".into()
     }
-    ops.iter()
-        .map(|(o, n)| format!("{} {n}", o.replace(['_', '-'], " ")))
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 /// `5 changes · 2 failed`.
@@ -201,10 +224,16 @@ fn list(log: &Value, cx: &Ctx) -> Pane {
             } else {
                 Span::muted(" ")
             },
-            Span::muted(when(&r.ts, cx)),
+            // Narrow: the relative time alone.
+            Span::muted(when(&r.ts, cx)).or_short(ago(&r.ts, cx)),
             match &r.command {
                 Some(c) => Span::plain(c.clone()),
-                None => Span::muted(ops_summary(run)),
+                None => {
+                    let label = unrecorded_label(run);
+                    // Narrow: the command word alone (`apply`).
+                    let word = label.split(' ').next().unwrap_or_default().to_string();
+                    Span::muted(label).or_short(word)
+                }
             },
         ];
         let out = outcome(r.changes, r.failures);
@@ -249,7 +278,7 @@ fn run_pane(id: &str, log: &Value, cx: &Ctx) -> Pane {
         Span::plain(
             sum.command
                 .as_deref()
-                .map_or_else(|| id.to_string(), |c| format!("dots {c}")),
+                .map_or_else(|| unrecorded_label(Some(run)), |c| format!("dots {c}")),
         )
         .bold(),
     ];

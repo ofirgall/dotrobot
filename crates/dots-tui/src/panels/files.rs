@@ -125,15 +125,16 @@ fn list(d: &Value, cx: &Ctx) -> Pane {
     let n = attention.rows.len();
     let headline = if n == 0 {
         Line::new(vec![Span::new(
-            format!(
-                "All {} are as dots wrote them",
-                plural(all.len(), "file", "files")
-            ),
+            match all.len() {
+                0 => "dots manages no files here".to_string(),
+                1 => "The one managed file is as dots wrote it".to_string(),
+                k => format!("All {k} files are as dots wrote them"),
+            },
             Tok::Ok,
         )])
     } else {
         Line::new(vec![Span::new(
-            format!("{} need attention", plural(n, "file", "files")),
+            format!("{} attention", plural(n, "file needs", "files need")),
             Tok::Warn,
         )])
     };

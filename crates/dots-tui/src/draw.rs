@@ -140,7 +140,7 @@ const GAP: usize = 2;
 /// nothing (a hidden cell takes no gap); the first two (the state and the name) only shrink when
 /// nothing else is left, and never below a few cells. `reserve` keeps room for the last cell
 /// (rows that wrap it).
-pub fn fit_cells(ws: &mut [usize], inner: usize, reserve: usize, symbols: bool) {
+pub fn fit_cells(ws: &mut [usize], shorts: &[usize], inner: usize, reserve: usize, symbols: bool) {
     let n = ws.len();
     if n < 2 {
         return;
@@ -151,6 +151,18 @@ pub fn fit_cells(ws: &mut [usize], inner: usize, reserve: usize, symbols: bool) 
         ws[..lead].iter().sum::<usize>() + GAP * shown
     };
     let budget = inner.saturating_sub(reserve);
+    // Cells with a shorter form take it first (a run's time without its date).
+    for j in 0..lead {
+        let over = used(ws).saturating_sub(budget);
+        if over == 0 {
+            return;
+        }
+        if let Some(&min) = shorts.get(j)
+            && min < ws[j]
+        {
+            ws[j] -= over.min(ws[j] - min);
+        }
+    }
     // Trailing leading cells go first, right to left.
     for j in (2..lead).rev() {
         let over = used(ws).saturating_sub(budget);
@@ -195,52 +207,84 @@ fn is_state_cell(text: &str) -> bool {
 
 /// A cell's text in `w` columns: cut with an ellipsis, except that a state cell (`✓ ok`) too
 /// narrow for its word keeps its symbol.
-fn cell_text(text: &str, w: usize, ascii: bool) -> String {
-    if unicode_width::UnicodeWidthStr::width(text) > w && is_state_cell(text) && w < 6 {
-        return text.chars().next().map(String::from).unwrap_or_default();
+fn cell_text(cell: &Span, w: usize, ascii: bool) -> String {
+    let text = cell.text.as_str();
+    if unicode_width::UnicodeWidthStr::width(text) > w {
+        if is_state_cell(text) && w < 6 {
+            return text.chars().next().map(String::from).unwrap_or_default();
+        }
+        if let Some(short) = &cell.short {
+            return fit(short, w, ascii);
+        }
     }
     fit(text, w, ascii)
 }
 
-/// The cell widths of each section: the widest cell per position, fitted into `inner`.
+/// The cell widths of each section: the widest cell per position, fitted into `inner`. One
+/// rule holds for the whole pane: when one section has to show its states as symbols alone,
+/// every section does, so groups side by side never shorten the same words differently.
 fn section_widths(pane: &Pane, inner: usize) -> Vec<Vec<usize>> {
-    pane.sections
+    let fitted = |force_symbols: bool| -> Vec<(Vec<usize>, bool, usize)> {
+        pane.sections
+            .iter()
+            .map(|s| section_fit(s, inner, force_symbols))
+            .collect()
+    };
+    let mut out = fitted(false);
+    let cut = out
         .iter()
-        .map(|s| {
-            let n = s.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
-            let mut ws = vec![0usize; n];
-            // A one-cell row ("and 12 more") among wider ones takes the line, not a column.
-            for row in s.rows.iter().filter(|r| r.cells.len() > 1 || n == 1) {
-                for (j, c) in row.cells.iter().enumerate() {
-                    ws[j] = ws[j].max(c.width());
-                }
-            }
-            let wraps = s.rows.iter().any(|r| {
-                r.wrap && (r.cells.last().is_some_and(|c| !c.text.is_empty()) || !r.tail.is_empty())
-            });
-            // Room for the last cell: trailing cells before it give way first.
-            let last = s
-                .rows
-                .iter()
-                .filter(|r| r.cells.len() == n && n > 1)
-                .filter_map(|r| r.cells.last())
-                .map(|c| c.width())
-                .max()
-                .unwrap_or(0);
-            let reserve = if wraps {
-                16.min(inner / 3)
-            } else {
-                last.min(24).min(inner / 3)
-            };
-            let symbols = s
-                .rows
-                .iter()
-                .filter(|r| r.cells.len() > 1)
-                .all(|r| r.cells.first().is_some_and(|c| is_state_cell(&c.text)));
-            fit_cells(&mut ws, inner, reserve, symbols);
-            ws
-        })
-        .collect()
+        .any(|(ws, symbols, natural)| *symbols && ws.first().is_some_and(|w| *w < *natural));
+    if cut {
+        out = fitted(true);
+    }
+    out.into_iter().map(|(ws, _, _)| ws).collect()
+}
+
+/// One section's widths, whether its first cells are all states, and their natural width.
+fn section_fit(
+    s: &crate::model::Section,
+    inner: usize,
+    force_symbols: bool,
+) -> (Vec<usize>, bool, usize) {
+    let n = s.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
+    let mut ws = vec![0usize; n];
+    let mut shorts = vec![0usize; n];
+    // A one-cell row ("and 12 more") among wider ones takes the line, not a column.
+    for row in s.rows.iter().filter(|r| r.cells.len() > 1 || n == 1) {
+        for (j, c) in row.cells.iter().enumerate() {
+            ws[j] = ws[j].max(c.width());
+            shorts[j] = shorts[j].max(c.min_width());
+        }
+    }
+    let wraps = s.rows.iter().any(|r| {
+        r.wrap && (r.cells.last().is_some_and(|c| !c.text.is_empty()) || !r.tail.is_empty())
+    });
+    // Room for the last cell: trailing cells before it give way first.
+    let last = s
+        .rows
+        .iter()
+        .filter(|r| r.cells.len() == n && n > 1)
+        .filter_map(|r| r.cells.last())
+        .map(|c| c.width())
+        .max()
+        .unwrap_or(0);
+    let reserve = if wraps {
+        16.min(inner / 3)
+    } else {
+        last.min(24).min(inner / 3)
+    };
+    let symbols = n > 1
+        && s.rows
+            .iter()
+            .filter(|r| r.cells.len() > 1)
+            .all(|r| r.cells.first().is_some_and(|c| is_state_cell(&c.text)));
+    let natural = ws.first().copied().unwrap_or(0);
+    if symbols && force_symbols && natural > 1 {
+        ws[0] = 1;
+        shorts[0] = 1;
+    }
+    fit_cells(&mut ws, &shorts, inner, reserve, symbols);
+    (ws, symbols, natural)
 }
 
 /// Where the last cell of a row starts, relative to the first cell.
@@ -712,7 +756,7 @@ impl App {
                                 }
                                 let cw = cw.min((end - x) as usize);
                                 let style = base.patch(self.style(c, dim));
-                                put(buf, x, y, cw, &cell_text(&c.text, cw, self.ascii), style);
+                                put(buf, x, y, cw, &cell_text(c, cw, self.ascii), style);
                                 x += (cw + GAP) as u16;
                             }
                         } else {
@@ -740,7 +784,7 @@ impl App {
                             if last && cw < 6 && c.width() > cw {
                                 break;
                             }
-                            let text = cell_text(&c.text, cw, self.ascii);
+                            let text = cell_text(c, cw, self.ascii);
                             let style = base.patch(self.style(c, dim));
                             put(buf, x, y, cw, &text, style);
                             x += cw as u16;

@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::history::{last_run_failures, log_argv};
 use super::packages::items;
+use super::sources::sources_argv;
 use super::{Ctx, Data, Panel, argv, error_lines, needs_attention, sentence, status_all, urgency};
 use crate::model::{Line, Pane, Row, Section, Span};
 use crate::nav::{Node, ViewId};
@@ -17,13 +18,50 @@ fn doctor() -> Vec<String> {
     argv(&["doctor"])
 }
 
+fn lint_argv() -> Vec<String> {
+    argv(&["lint"])
+}
+
+/// A load or lint error: the sentence, then its file and line.
+fn error_row(key: String, d: &dots_core::Diagnostic, cx: &Ctx) -> Row {
+    let loc = d
+        .provenance
+        .iter()
+        .find_map(|p| {
+            p.file.as_ref().map(|f| match p.line {
+                Some(l) => format!("{f}:{l}"),
+                None => f.clone(),
+            })
+        })
+        .unwrap_or_default();
+    let one = dots_core::Report {
+        errors: vec![d.clone()],
+        ..dots_core::Report::ok("status", Value::Null)
+    };
+    Row::new(
+        key,
+        vec![
+            cx.state(dots_core::State::Failed),
+            Span::plain(sentence(&d.message)),
+            Span::muted(loc),
+        ],
+    )
+    .preview(error_lines(&one, cx.ascii))
+}
+
 impl Panel for Home {
     fn view(&self) -> ViewId {
         ViewId::Home
     }
 
     fn queries(&self, _node: &Node) -> Vec<Vec<String>> {
-        vec![status_all(), doctor(), log_argv()]
+        vec![
+            status_all(),
+            doctor(),
+            log_argv(),
+            lint_argv(),
+            sources_argv(),
+        ]
     }
 
     fn pane(&self, _node: &Node, cx: &Ctx) -> Pane {
@@ -59,36 +97,25 @@ fn home(cx: &Ctx) -> Pane {
         }
         Data::Failed(_, r) => {
             for (n, d) in r.errors.iter().enumerate() {
-                let loc = d
-                    .provenance
-                    .iter()
-                    .find_map(|p| {
-                        p.file.as_ref().map(|f| match p.line {
-                            Some(l) => format!("{f}:{l}"),
-                            None => f.clone(),
-                        })
-                    })
-                    .unwrap_or_default();
-                let one = dots_core::Report {
-                    errors: vec![d.clone()],
-                    ..dots_core::Report::ok("status", Value::Null)
-                };
-                problems.push(
-                    Row::new(
-                        format!("error-{n}"),
-                        vec![
-                            cx.state(dots_core::State::Failed),
-                            Span::plain(sentence(&d.message)),
-                            Span::muted(loc),
-                        ],
-                    )
-                    .preview(error_lines(&one, cx.ascii)),
-                );
+                problems.push(error_row(format!("error-{n}"), d, cx));
             }
             None
         }
         Data::Ready(d, _) => Some(d),
     };
+
+    // Lint errors (a repo that loads can still have them: a stale override).
+    if data.is_some()
+        && let Data::Ready(_, lint) = cx.data(&lint_argv())
+    {
+        for (n, d) in lint.errors.iter().enumerate() {
+            let mut row = error_row(format!("lint-{n}"), d, cx);
+            if d.code.ends_with("-override") {
+                row = row.jump(ViewId::Overrides, None);
+            }
+            problems.push(row);
+        }
+    }
 
     // Failed steps of the last run.
     if let Data::Ready(log, _) = cx.data(&log_argv())
@@ -108,7 +135,8 @@ fn home(cx: &Ctx) -> Pane {
                         )),
                     ],
                 )
-                .target(Node::Run(run.clone())),
+                .target(Node::Run(run.clone()))
+                .open_in(ViewId::History, Node::Run(run.clone())),
             );
         }
     }
@@ -161,9 +189,9 @@ fn home(cx: &Ctx) -> Pane {
         Line::new(vec![
             Span::new(
                 format!(
-                    "{} {} need attention",
+                    "{} {} attention",
                     callout(cx.ascii),
-                    plural(attention, "thing", "things")
+                    plural(attention, "thing needs", "things need")
                 ),
                 Tok::Warn,
             )
@@ -262,7 +290,49 @@ fn home(cx: &Ctx) -> Pane {
     }
     pane.push_section(files);
 
-    // What is ok, in one line.
+    // Bundles behind their source (only once `dots sources` exists).
+    if let Data::Ready(src, _) = cx.data(&sources_argv()) {
+        let mut sec = Section::new("Bundle updates");
+        let rows: Vec<Row> = arr(src, "sources")
+            .iter()
+            .filter(|x| num(x, "behind") > 0)
+            .map(|x| {
+                let name = s(x, "name");
+                Row::new(
+                    format!("source:{name}"),
+                    vec![
+                        cx.state(dots_core::State::Outdated),
+                        Span::accent(name),
+                        Span::muted(format!(
+                            "{} behind",
+                            plural(num(x, "behind") as usize, "commit", "commits")
+                        )),
+                    ],
+                )
+                .target(Node::Source(name.to_string()))
+            })
+            .collect();
+        let n = rows.len();
+        capped(cx, &mut sec, rows, ViewId::Sources, None, "sources");
+        if n > 0 {
+            sec.summary = vec![Span::new(n.to_string(), Tok::Warn)];
+        }
+        pane.push_section(sec);
+    }
+
+    // What is ok, in one line: under the headline when nothing else is shown.
+    if let Some(line) = ok_line(data, cx) {
+        if pane.sections.is_empty() {
+            pane.headline.push(line);
+        } else {
+            pane.push_section(Section::new("Ok").line(line));
+        }
+    }
+    pane
+}
+
+/// `✓ 12 packages · 30 files ok`, or `None` when nothing is ok yet.
+fn ok_line(data: &Value, cx: &Ctx) -> Option<Line> {
     let counts = data.get("counts");
     let ok = |area: &str| {
         counts
@@ -281,16 +351,15 @@ fn home(cx: &Ctx) -> Pane {
     .filter(|(a, _, _)| ok(a) > 0)
     .map(|(a, one, many)| plural(ok(a), one, many))
     .collect();
-    if !parts.is_empty() {
-        pane.push_section(Section::new("Ok").line(Line::new(vec![
+    (!parts.is_empty()).then(|| {
+        Line::new(vec![
             Span::new(
                 format!("{} ", state_symbol(dots_core::State::Ok, cx.ascii)),
                 Tok::Ok,
             ),
             Span::muted(format!("{} ok", parts.join(" · "))),
-        ])));
-    }
-    pane
+        ])
+    })
 }
 
 /// Rows a Home group shows before "and N more".

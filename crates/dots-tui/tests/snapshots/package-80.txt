@@ -26,5 +26,5 @@
  installed  10.1.0                     │
  locked     10.1.0                     │
  latest     10.2.0                     │
-                                                               checked just now
+                                                                checked 10m ago
  j/k move  l open  h back  ? help  u upgrade  a apply this package  . actions

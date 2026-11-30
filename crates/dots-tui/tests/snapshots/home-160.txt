@@ -41,5 +41,5 @@
                   │                                                         │                                             │
                   │                                                         │                                             │
                   │                                                         │                                             │
-                                                                                                                                               checked just now
+                                                                                                                                                checked 10m ago
  j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

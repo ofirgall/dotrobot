@@ -24,9 +24,17 @@ pub fn split(line: &str) -> Option<Vec<String>> {
 /// The command line as a person would type it (`dots` not included).
 pub fn display(argv: &[String]) -> String {
     argv.iter()
-        .map(|w| match shlex::try_quote(w) {
-            Ok(q) => q.into_owned(),
-            Err(_) => w.clone(),
+        .map(|w| {
+            // `~/x` reads as typed: the shell or dots expands it, to the same path.
+            if let Some(rest) = w.strip_prefix("~/")
+                && shlex::try_quote(rest).is_ok_and(|q| q == rest)
+            {
+                return w.clone();
+            }
+            match shlex::try_quote(w) {
+                Ok(q) => q.into_owned(),
+                Err(_) => w.clone(),
+            }
         })
         .collect::<Vec<_>>()
         .join(" ")

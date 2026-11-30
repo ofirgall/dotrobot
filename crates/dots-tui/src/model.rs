@@ -15,6 +15,9 @@ pub struct Span {
     pub text: String,
     pub tok: Tok,
     pub bold: bool,
+    /// What a cell shows instead when its column is too narrow for `text` (a run's relative
+    /// time without the date). Cells shrink to it before other cells give way.
+    pub short: Option<String>,
 }
 
 impl Span {
@@ -23,7 +26,20 @@ impl Span {
             text: text.into(),
             tok,
             bold: false,
+            short: None,
         }
+    }
+    /// The text to show when the cell is too narrow for the whole of it.
+    pub fn or_short(mut self, text: impl Into<String>) -> Span {
+        self.short = Some(text.into());
+        self
+    }
+    /// The narrowest this cell gets before it is cut.
+    pub fn min_width(&self) -> usize {
+        self.short.as_deref().map_or_else(
+            || self.width(),
+            |s| unicode_width::UnicodeWidthStr::width(s).min(self.width()),
+        )
     }
     pub fn plain(text: impl Into<String>) -> Span {
         Span::new(text, Tok::Text)
@@ -170,6 +186,8 @@ impl RowAction {
 pub struct Jump {
     pub view: crate::nav::ViewId,
     pub filter: Option<String>,
+    /// Open this item in the view (a failed run from Home opens in History).
+    pub open: Option<Node>,
 }
 
 /// A selectable row.
@@ -238,6 +256,17 @@ impl Row {
         self.jump = Some(Jump {
             view,
             filter: filter.map(str::to_string),
+            open: None,
+        });
+        self
+    }
+    /// Opening this row goes to `view` and opens `node` there (the row's `target` still fills
+    /// the next column while it is highlighted).
+    pub fn open_in(mut self, view: crate::nav::ViewId, node: Node) -> Row {
+        self.jump = Some(Jump {
+            view,
+            filter: None,
+            open: Some(node),
         });
         self
     }

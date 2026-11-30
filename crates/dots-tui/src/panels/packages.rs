@@ -153,8 +153,8 @@ fn list(cx: &Ctx) -> Pane {
     } else {
         Line::new(vec![Span::new(
             format!(
-                "{} need attention",
-                plural(n_attention, "package", "packages")
+                "{} attention",
+                plural(n_attention, "package needs", "packages need")
             ),
             Tok::Warn,
         )])
@@ -296,11 +296,20 @@ fn package(name: &str, cx: &Ctx) -> Pane {
 
     if let Some(d) = deep {
         // Provider choice.
-        if let Some(p) = d.get("provider").filter(|p| !p.is_null()) {
+        // (A package of files only has no provider to choose.)
+        if let Some(p) = d.get("provider").filter(|p| !p.is_null()).filter(|p| {
+            p.get("chosen").is_some_and(|c| !c.is_null()) || !arr(p, "candidates").is_empty()
+        }) {
             let chosen = p.get("chosen").map(|c| s(c, "id")).unwrap_or("");
             let mut sec = Section::new("Provider").summary(vec![Span::accent(chosen)]);
-            if let Some(r) = opt(p, "ranking") {
-                sec = sec.line(Line::muted(format!("Chosen by the {r}")));
+            match opt(p, "ranking") {
+                Some(r) if r.starts_with("no ") => {
+                    sec = sec.line(Line::muted(format!(
+                        "Chosen without a priority list ({r} applies)"
+                    )))
+                }
+                Some(r) => sec = sec.line(Line::muted(format!("Chosen by the {r}"))),
+                None => {}
             }
             for c in arr(p, "candidates") {
                 let outcome = s(c, "outcome");
