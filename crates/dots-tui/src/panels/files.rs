@@ -47,8 +47,9 @@ pub fn file_row(i: &Value, cx: &Ctx) -> Row {
         vec![
             cx.state_word(s(i, "state")),
             Span::plain(name),
-            Span::muted(s(i, "provider")),
+            // The mode last: a long path squeezes the package, never the mode.
             Span::accent(s(i, "package")),
+            Span::muted(s(i, "provider")),
         ],
     )
     .target(Node::File(name.to_string()));

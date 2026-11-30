@@ -1586,3 +1586,32 @@ fn a_setting_says_where_it_was_set() {
     assert!(line("theme").contains("set by a bundle"), "{screen}");
     assert!(line("hidden").contains("default"), "{screen}");
 }
+
+#[test]
+fn files_show_their_mode() {
+    let mut all = fixture()["status --all"].clone();
+    for i in all["items"].as_array_mut().unwrap() {
+        if i["area"] == "files" {
+            i["provider"] = "link".into();
+            i["detail"] = "".into();
+            if i["name"] == "~/.gitconfig" {
+                // As long as real ones get, with a long package name.
+                i["name"] = "~/Library/Application Support/bottom/bottom-full.toml".into();
+                i["package"] = "a-rather-long-pkg-name".into();
+            }
+        }
+    }
+    let b = backend();
+    b.set(&["status", "--all"], Report::ok("status", all));
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('4'));
+    for w in [160, 120, 80] {
+        let screen = settle(&mut app, w, 45);
+        let list = column(&screen, if w >= 100 { 1 } else { 0 });
+        for path in ["~/.zshrc", "~/Library"] {
+            let row = list.lines().find(|l| l.contains(path)).expect(&screen);
+            assert!(row.trim_end().ends_with("link"), "{w}: {screen}");
+        }
+    }
+}
