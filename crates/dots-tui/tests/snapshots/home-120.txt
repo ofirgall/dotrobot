@@ -1,0 +1,40 @@
+ dots  Home                                          ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ Views            │ Home                                             │ r-2
+                  │                                                  │
+›1  Home       6  │ ▲ 6 things need attention                        │ r-2  2h ago · at 1a2b3c4
+ 2  Bundles       │ ~/dotfiles · main @ 1a2b3c4 · laptop · macos ·   │ 2 changes, 1 failed
+ 3  Packages   3  │ aarch64 · tags work                              │
+ 4  Files      1  │                                                  │ Failed
+ 5  Todo       2  │ Problems  1                                      │›✗ failed  upgrade  fd  10.1.0
+ 6  History    1  │›✗ failed  fd  upgrade 10.1.0 failed in the last… │
+ 7  Sources       │                                                  │ Changes
+ 8  Machine       │ Packages                                         │ ✓ ok  install  bat  0.24.0
+ 9  Overrides     │ ✗ missing  neovim  brew  not installed           │
+                  │ ≠ drift    jq      brew  locked 1.7.0, installe… │
+                  │                                                  │
+                  │ Updates  1                                       │
+                  │ ↑ outdated  fd  brew  10.1.0 → 10.2.0            │
+                  │                                                  │
+                  │ Files                                            │
+                  │ ≠ drift  ~/.gitconfig  git                       │
+                  │                                                  │
+                  │ Ok                                               │
+                  │ ✓ 2 packages · 1 file ok                         │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                  │                                                  │
+                                                                                                       checked just now
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

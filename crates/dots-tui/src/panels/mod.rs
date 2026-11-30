@@ -1,0 +1,204 @@
+//! Panels: one per view. A panel says which queries a node needs and builds its [`Pane`] from
+//! the cached reports. It never runs anything itself; the app loads the queries in the
+//! background and rebuilds the pane when results arrive.
+//!
+//! To add a panel: implement [`Panel`] (its list is `Node::View(id)`; claim the item nodes it
+//! draws with `owns`) and add it to [`registry`].
+
+use std::time::SystemTime;
+
+use dots_core::{Report, State};
+use serde_json::Value;
+
+use crate::loader::{Argv, Cache};
+use crate::model::{Line, Pane, Span};
+use crate::nav::{Node, ViewId};
+use crate::theme::Tok;
+
+mod bundles;
+mod command;
+mod files;
+mod history;
+mod home;
+mod machine;
+mod overrides;
+mod packages;
+mod sources;
+mod todo;
+
+pub use command::command_pane;
+pub use home::context_line as home_context;
+
+pub trait Panel: Send + Sync {
+    fn view(&self) -> ViewId;
+
+    /// Whether this panel draws `node`: its own list, plus the item nodes it owns.
+    fn owns(&self, node: &Node) -> bool {
+        *node == Node::View(self.view())
+    }
+
+    /// The commands whose reports `node`'s pane is built from.
+    fn queries(&self, node: &Node) -> Vec<Argv>;
+
+    fn pane(&self, node: &Node, cx: &Ctx) -> Pane;
+
+    /// How many items need attention (shown in the views column; 0 is not shown).
+    fn attention(&self, _cx: &Ctx) -> usize {
+        0
+    }
+}
+
+/// Every panel, in the order of the views column.
+pub fn registry() -> Vec<Box<dyn Panel>> {
+    vec![
+        Box::new(home::Home),
+        Box::new(bundles::Bundles),
+        Box::new(packages::Packages),
+        Box::new(files::Files),
+        Box::new(todo::Todo),
+        Box::new(history::History),
+        Box::new(sources::Sources),
+        Box::new(machine::Machine),
+        Box::new(overrides::Overrides),
+    ]
+}
+
+pub fn argv(words: &[&str]) -> Argv {
+    words.iter().map(|s| s.to_string()).collect()
+}
+
+/// The inventory most panels read.
+pub fn status_all() -> Argv {
+    argv(&["status", "--all"])
+}
+
+/// Read access to the cache while building panes.
+pub struct Ctx<'a> {
+    pub cache: &'a Cache,
+    pub now: SystemTime,
+    pub ascii: bool,
+}
+
+/// A query's result, as a pane sees it.
+pub enum Data<'a> {
+    Ready(&'a Value, &'a Report),
+    /// The command failed: its errors as sentences, with the code and location as detail.
+    Failed(Vec<Line>, &'a Report),
+    Loading,
+}
+
+impl<'a> Ctx<'a> {
+    pub fn report(&self, argv: &[String]) -> Option<&'a Report> {
+        self.cache.get(argv)?.report.as_deref()
+    }
+
+    pub fn data(&self, argv: &[String]) -> Data<'a> {
+        match self.report(argv) {
+            None => Data::Loading,
+            Some(r) => {
+                let empty = match &r.data {
+                    Value::Null => true,
+                    Value::Object(m) => m.is_empty(),
+                    _ => false,
+                };
+                if !r.errors.is_empty() && empty {
+                    Data::Failed(error_lines(r, self.ascii), r)
+                } else {
+                    Data::Ready(&r.data, r)
+                }
+            }
+        }
+    }
+
+    pub fn state(&self, s: State) -> Span {
+        Span::state(s, self.ascii)
+    }
+
+    pub fn state_word(&self, word: &str) -> Span {
+        match State::from_word(word) {
+            Some(s) => self.state(s),
+            None => Span::plain(word),
+        }
+    }
+
+    pub fn ago(&self, ts: &str) -> String {
+        crate::util::parse_time(ts)
+            .map_or_else(|| ts.to_string(), |t| crate::util::ago(t, self.now))
+    }
+}
+
+/// Errors as sentences: the message, then muted detail (code, file and line), then the hint.
+pub fn error_lines(r: &Report, ascii: bool) -> Vec<Line> {
+    let mut out = Vec::new();
+    for d in &r.errors {
+        out.push(Line::new(vec![
+            Span::new(
+                format!("{} ", crate::theme::state_symbol(State::Failed, ascii)),
+                Tok::Err,
+            ),
+            Span::plain(sentence(&d.message)),
+        ]));
+        let mut detail = vec![d.code.clone()];
+        for p in &d.provenance {
+            if let Some(f) = &p.file {
+                detail.push(match p.line {
+                    Some(l) => format!("{f}:{l}"),
+                    None => f.clone(),
+                });
+            }
+        }
+        out.push(Line::muted(format!("  {}", detail.join(" · "))));
+        if !d.hint.is_empty() {
+            out.push(Line::new(vec![
+                Span::hint(format!("  {} ", crate::theme::arrow(ascii))),
+                Span::hint(d.hint.clone()),
+            ]));
+        }
+    }
+    out
+}
+
+/// Capitalized, as a sentence.
+pub fn sentence(text: &str) -> String {
+    let mut c = text.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
+}
+
+/// The pane shown while the first result is on its way.
+pub fn loading(title: impl Into<String>, what: &str) -> Pane {
+    let mut p = Pane::new(title).line(Line::muted(format!("Loading {what}…")));
+    p.load = crate::model::Load::Loading;
+    p
+}
+
+/// A pane that only says why it has no content.
+pub fn failed(title: impl Into<String>, lines: Vec<Line>) -> Pane {
+    Pane::text(title, lines)
+}
+
+/// States that need someone to act.
+pub fn needs_attention(state: &str) -> bool {
+    !matches!(
+        state,
+        "ok" | "n/a" | "unmanaged" | "excluded" | "skipped" | "done" | "auto" | "unknown"
+    )
+}
+
+/// Sort key: the most urgent states first.
+pub fn urgency(state: &str) -> u8 {
+    match state {
+        "failed" | "missing" | "conflict" | "tampered" | "dangling" | "foreign-entries"
+        | "blocked-by-policy" => 0,
+        "drift" | "modified" | "stale" => 1,
+        "pending-restart" | "pending" => 2,
+        "outdated" => 3,
+        "ok" | "done" => 5,
+        "auto" | "skipped" => 6,
+        "n/a" | "excluded" => 7,
+        "unmanaged" | "orphan" => 8,
+        _ => 4,
+    }
+}

@@ -62,6 +62,14 @@ pub fn run(args: Vec<OsString>) -> i32 {
         let report = Report::failure(name, ExitCode::Error, vec![d]);
         return dots_ui::emit(&report, &ctx.opts, &env, &ctx.dirs);
     }
+    // `dots ui`, and bare `dots` when ui.toml says `home = "ui"`, take over the terminal.
+    match &cli.command {
+        Some(cli::Cmd::Ui { no_mouse }) => return crate::tui::run(&ctx, *no_mouse, &env),
+        None if args.len() == 1 && crate::tui::home_is_ui(&ctx, &env) => {
+            return crate::tui::run(&ctx, false, &env);
+        }
+        _ => {}
+    }
     let report = handlers::dispatch(cli.command.as_ref(), &ctx);
 
     // Resolves flags > env > ui.toml > detection, pages long output, writes stdout/stderr.
@@ -117,7 +125,7 @@ fn handle_parse_error(err: clap::Error, args: &[OsString], json: bool) -> i32 {
 }
 
 /// The first paragraph of clap's text, without the `error:` prefix, on one line.
-fn clean_message(rendered: &str) -> String {
+pub(crate) fn clean_message(rendered: &str) -> String {
     let para = rendered.trim().split("\n\n").next().unwrap_or("");
     let para = para.strip_prefix("error:").unwrap_or(para);
     para.split_whitespace().collect::<Vec<_>>().join(" ")

@@ -230,3 +230,37 @@ installed by a provider that is not its preferred one stays on it and `why` prin
 
 Provider implementations are not part of this build yet, so every provider currently reports
 "not implemented in this build".
+
+## `dots ui`
+
+A full-screen view of everything `dots status`, `todo`, `log`, `facts` and friends report, with
+the same actions one key away.
+
+```
+dots ui [--no-mouse]
+```
+
+The screen is a row of drill-down columns: the views (Home, Bundles, Packages, Files, Todo,
+History, Sources, Machine, Overrides, each with a count of what needs attention), the list of
+the focused view, the details of the highlighted item and a preview of what is under it. Wide
+terminals show four columns, narrower ones three, two or one (with a breadcrumb).
+
+Keys (all can be changed in `ui.toml` under `[keys]`, e.g. `tick = "x"`): `j`/`k` or the arrows
+move, `l`/Enter opens, `h`/Backspace goes back, Tab moves between sections, `1`-`9` jump to a
+view, `/` filters (`n`/`N` for the next match), `.` lists the actions of the highlighted item
+with the command each one runs, `:` runs any `dots` command, `r` refreshes the focused column
+and `Ctrl-r` refreshes everything (including the version checks), `?` shows every key. Actions
+that change something show the command and ask first; the answer defaults to No.
+
+Mouse: click selects, double-click opens, the wheel scrolls the column under the pointer and
+right-click shows the actions. Hold Shift (Option on iTerm2) to select text while the mouse is
+captured, or start with `--no-mouse` (`mouse = false` in `ui.toml`).
+
+Commands that print progress or ask questions (`apply`, `upgrade`, `init`, `migrate`, `try`,
+`use`, `override edit`) get the whole terminal while they run; press a key afterwards to come
+back. With `home = "ui"` in `ui.toml`, a bare `dots` in a terminal opens this view instead of the
+dashboard.
+
+`dots ui` refuses to start (exit `64`, `usage-error`) when stdin or stdout is not a terminal,
+with `--json`, with `TERM=dumb` or with `DOTS_UI=plain`; `dots status` shows the same overview as
+text. With `NO_COLOR` it draws without color, using words and symbols for every state.

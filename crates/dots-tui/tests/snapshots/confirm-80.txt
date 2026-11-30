@@ -1,0 +1,24 @@
+ dots  History
+ History                       │ r-2
+                               │
+ 2 runs recorded on this       │ r-2  2h ago · at 1a2b3c4
+ machine                       │ 2 changes, 1 failed
+                               │
+ Runs  2                       │ Failed
+›2h ago  r-2  2 changes  1 fa… │›✗ failed  upgrade  fd  10.1.0
+ 2d ago  r-1  1 chang╭─ Confirm ─────────────────────────╮
+                     │ Undo this run?                    │
+                     │ This runs `dots restore r-2`.     │0
+                     │                                   │
+                     │ [ No ]  [ Yes ]                   │
+                     │                                   │
+                     ╰───────────────────────────────────╯
+                               │
+                               │
+                               │
+                               │
+                               │
+                               │
+                               │
+                                                               checked just now
+ y yes  n no  Enter keeps the highlighted answer

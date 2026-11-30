@@ -25,6 +25,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
     }
     match cmd {
         Some(Cmd::Facts) => facts(ctx),
+        Some(Cmd::Ui { .. }) => crate::tui::refusal(ctx),
         Some(Cmd::Why { pkg }) => crate::why::run(ctx, pkg),
         None => crate::status::dashboard_cmd(ctx),
         Some(Cmd::Status {

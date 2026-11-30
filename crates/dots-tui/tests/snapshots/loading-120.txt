@@ -1,0 +1,20 @@
+ dots  Home
+ Views            │ Home                                                                                              …
+                  │
+›1  Home          │ Loading the status of this machine…
+ 2  Bundles       │
+ 3  Packages      │
+ 4  Files         │
+ 5  Todo          │
+ 6  History       │
+ 7  Sources       │
+ 8  Machine       │
+ 9  Overrides     │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+ Loading in the background…                                                                                    loading…
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

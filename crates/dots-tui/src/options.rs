@@ -1,0 +1,42 @@
+//! What the caller decides for the TUI: terminal capabilities and the user's preferences
+//! (`ui.toml` `mouse`, `[keys]`, `[previewer]`, once `dots-cli` reads them).
+
+pub use crate::theme::{ColorMode, ThemeKind};
+
+/// External previewer commands (`ui.toml` `[previewer]`). `{width}` is replaced by the preview
+/// width; the content goes to stdin. `None` uses the built-in renderer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Previewers {
+    pub markdown: Option<String>,
+    pub text: Option<String>,
+    pub diff: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TuiOptions {
+    /// Capture the mouse (`--no-mouse` / `ui.toml` `mouse = false` turn it off).
+    pub mouse: bool,
+    pub color: ColorMode,
+    pub theme: ThemeKind,
+    /// ASCII symbols instead of unicode (non-UTF-8 locale, `icons = "ascii"`).
+    pub ascii: bool,
+    /// `[keys]` overrides: action name -> key spec (`tick = "x"`, several keys space-separated).
+    pub keys: Vec<(String, String)>,
+    pub previewer: Previewers,
+    /// Problems found while reading the preferences, shown in the status bar at start.
+    pub config_errors: Vec<String>,
+}
+
+impl Default for TuiOptions {
+    fn default() -> TuiOptions {
+        TuiOptions {
+            mouse: true,
+            color: ColorMode::Rich,
+            theme: ThemeKind::Dark,
+            ascii: false,
+            keys: Vec::new(),
+            previewer: Previewers::default(),
+            config_errors: Vec::new(),
+        }
+    }
+}

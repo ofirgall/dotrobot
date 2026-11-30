@@ -173,6 +173,13 @@ pub enum Cmd {
     /// Show what dots detected about this machine
     #[command(override_usage = "dots facts")]
     Facts,
+    /// Browse and act on everything in a full-screen view
+    #[command(override_usage = "dots ui [--no-mouse]")]
+    Ui {
+        /// Leave the mouse to the terminal (text selection works without Shift)
+        #[arg(long)]
+        no_mouse: bool,
+    },
     /// Upgrade packages
     #[command(
         override_usage = "dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only]"
@@ -415,6 +422,7 @@ impl Cmd {
             Cmd::Bins { .. } => "bins",
             Cmd::Doctor => "doctor",
             Cmd::Facts => "facts",
+            Cmd::Ui { .. } => "ui",
             Cmd::Upgrade { .. } => "upgrade",
             Cmd::Pin { .. } => "pin",
             Cmd::Unpin { .. } => "unpin",
@@ -460,7 +468,7 @@ const GROUPS: &[(&str, &[&str])] = &[
         "Inspect",
         &[
             "status", "outdated", "why", "which", "bins", "doctor", "facts", "show", "log",
-            "verify", "diff",
+            "verify", "diff", "ui",
         ],
     ),
     (

@@ -16,6 +16,7 @@ pub const COMMANDS: &[&str] = &[
     "bins",
     "doctor",
     "facts",
+    "ui",
     "upgrade",
     "pin",
     "unpin",
