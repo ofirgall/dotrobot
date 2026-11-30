@@ -41,5 +41,5 @@
                                                │                                                                  │
                                                │                                                                  │
                                                │                                                                  │
-                                                                                                                                               checked just now
+                                                                                                                                                checked 10m ago
  j/k move  l open  h back  ? help  u upgrade  a apply this package  . actions  / filter  : command  r refresh  Tab section  q quit

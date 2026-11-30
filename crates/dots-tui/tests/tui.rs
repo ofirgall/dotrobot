@@ -705,8 +705,8 @@ fn history_rows_show_when_what_and_how_it_went() {
     assert!(row.contains("✗"), "failed runs are marked: {row}");
     assert!(row.contains("apply"), "{row}");
     assert!(row.contains("2 changes · 1 failed"), "{row}");
-    // Without a recorded command: what the run did.
-    assert!(screen.contains("install 1"), "{screen}");
+    // Without a recorded command (an older journal): labelled as such.
+    assert!(screen.contains("apply (older run)"), "{screen}");
     // The run's details: failures first.
     let failed = find(&screen, "Failed  1", 60).1;
     let changes = find(&screen, "Changes", 60).1;

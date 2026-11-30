@@ -338,7 +338,14 @@ impl App {
             let mut stale = false;
             for q in &queries {
                 if let Some(e) = self.cache.get(q) {
-                    if let Some(t) = e.fetched {
+                    // How old the data is: what the report says it was checked at (a cached
+                    // inventory), else when it was fetched.
+                    let checked = e
+                        .report
+                        .as_deref()
+                        .and_then(|r| checked_at(&r.data))
+                        .or(e.fetched);
+                    if let Some(t) = checked {
                         oldest = Some(oldest.map_or(t, |o| o.min(t)));
                     }
                     stale |= e.report.is_some() && (e.loading || e.stale);
@@ -828,7 +835,18 @@ impl App {
                 let Some(row) = self.selected_row() else {
                     return;
                 };
-                if let Some(t) = row.target {
+                if let Some(j) = &row.jump
+                    && let Some(open) = &j.open
+                {
+                    // Opened where it lives: the view, highlighted there, then the item.
+                    self.stack = vec![Node::Views, Node::View(j.view), open.clone()];
+                    self.select_view_row(j.view);
+                    let key = Node::View(j.view).key();
+                    self.filters.remove(&key);
+                    let st = self.states.entry(key).or_default();
+                    st.key = Some(open.crumb());
+                    st.chosen = true;
+                } else if let Some(t) = row.target {
                     self.stack.push(t);
                 } else if let Some(g) = row.toggle {
                     if !self.expanded.remove(&g) {
@@ -1360,6 +1378,19 @@ pub fn plan_queries(argv: &[String]) -> Option<Vec<Argv>> {
         }
         _ => None,
     }
+}
+
+/// When a report's data was checked, from its `checked_at`: a time, or one per area
+/// (`{"installed": …, "latest": …}`), where the installed state is what the panels show (latest
+/// versions have their own, longer TTL).
+pub fn checked_at(data: &serde_json::Value) -> Option<SystemTime> {
+    let c = data.get("checked_at")?;
+    let ts = match c {
+        serde_json::Value::String(s) => s.as_str(),
+        serde_json::Value::Object(m) => m.get("installed")?.as_str()?,
+        _ => return None,
+    };
+    crate::util::parse_time(ts)
 }
 
 /// Whether a cached query waits to be fetched again (its report is old).

@@ -7,7 +7,7 @@ use crate::util::{arr, s};
 
 pub struct Sources;
 
-fn sources_argv() -> Vec<String> {
+pub fn sources_argv() -> Vec<String> {
     argv(&["sources"])
 }
 

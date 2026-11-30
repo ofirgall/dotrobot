@@ -25,7 +25,7 @@ mod machine;
 mod overrides;
 mod packages;
 pub mod plan;
-mod sources;
+pub(crate) mod sources;
 mod todo;
 
 pub use command::command_pane;
