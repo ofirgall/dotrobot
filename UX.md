@@ -39,7 +39,7 @@ Detection details, each of which matters:
 - **Width**: read on every redraw (SIGWINCH). Layouts are responsive (§5.1). Below 60 columns, the compact layout is used.
 - **Motion**: `DOTS_REDUCE_MOTION=1` or Plain tier → no spinners or animated bars, only state-change lines.
 
-Overrides live in `~/.config/dots/ui.toml` (`color = auto|always|never`, `icons`, `theme = auto|dark|light`, `hyperlinks`, `notify`, `pager`).
+Overrides live in `~/.config/dots/ui.toml` (`color = auto|always|never`, `icons`, `theme = auto|dark|light`, `hyperlinks`, `notify`, `pager`; for `dots ui` also `mouse`, `home`, `[previewer]`, `[keys]` and `[cache]`, see §11 and `docs/commands.md`).
 
 ---
 
@@ -554,3 +554,147 @@ command ──► Report (typed: Headline, Sections<Row>, Hints, Callouts, Tree,
 - [ ] `DOTS_REDUCE_MOTION` turns off spinners and animations.
 - [ ] All prompts can be answered with keyboard only, and none need mouse or color to understand.
 - [ ] No information is conveyed only through hyperlinks: the visible text alone is sufficient.
+
+---
+
+## 11. The full-screen view (`dots ui`)
+
+`dots ui` is a browser for the whole setup: the same data the commands report as JSON, in drill-down columns, with the same actions one key away. It is a separate surface. Bare `dots` stays the text dashboard (§4.1) unless `home = "ui"` is set in `ui.toml`, and agents and scripts keep using the CLI and `--json`.
+
+**The parity rule.** Everything the view shows comes from some `dots <command> --json` report, and every action it performs is a `dots` command. After each action the status bar shows the command and its result, so the view teaches the CLI:
+
+```
+ ran: dots todo done karabiner/permissions  ✓ Marked done
+```
+
+The `:` command line takes exactly the CLI syntax (`:upgrade bottom` is `dots upgrade bottom`), so anything typed there can be pasted into a shell.
+
+### 11.1 Layout and columns
+
+```
+ dots  Packages › fd                                 ~/dotfiles · main @ 1a2b3c4 · laptop · macos
+ Views          │ Packages                  │ fd                          │ base
+›1  Home      6 │ Needs attention  3        │ ↑ outdated  10.1.0 → 10.2.0 │ Included by
+ 2  Bundles     │ ✗ missing   neovim  brew  │ Why it's here               │ machine  machine.toml
+ 3  Packages  3 │›↑ outdated  fd      brew  │ Conditions                  │
+ 4  Files     1 │ Up to date  2             │ Depends on                  │
+ …                                                              checked just now
+ j/k move  l open  h back  ? help  u upgrade  . actions  / filter  : command  q quit
+```
+
+The columns are views, list, details and preview. Moving right drills in: the columns shift left, and going back shifts them right, so the stack of what is open stays on screen (`Packages › fd › ripgrep`). The number of columns follows the width, read on every redraw:
+
+| Width | Columns shown |
+|---|---|
+| 140 or more | four: views, list, details, and a preview of the item highlighted in the details |
+| 100 to 139 | three: the last three of the stack |
+| 60 to 99 | two: list and details |
+| under 60 | one column, with a breadcrumb in the header (`Packages › fd`) |
+
+The header has the breadcrumb on the left and the context (root, branch, machine, platform, tags) on the right. The footer has the key hints for the focused column, and they are clickable. Above it, the `checked ...` label says how old the data is (§11.7). The footer, the help overlay and the menus always show the keys as currently bound.
+
+### 11.2 Panels
+
+The views column lists the panels, each with a count of what needs attention (no count when it is zero). `1`-`9` jump to them in this order.
+
+| Panel | List | Details | Actions |
+|---|---|---|---|
+| **Home** | A headline ("All good" or "N things need attention"), then, leaving out empty sections: problems (load and lint errors, failed steps of the last apply, doctor findings), packages with updates, bundles behind their source (once `sources` exists), todos left with their `requires` badges, files that need attention, and one line counting what is ok | The highlighted problem, with its run or package | the item's own |
+| **Bundles** | Every bundle: description, package count, whether it applies here | What includes it, what it includes, each package with its state, and for each package that does not apply here the plain-language reason ("only on machines tagged remote") | |
+| **Packages** | Needs attention first, then up to date, then installed but not in the repo | Sections (Tab moves between them): why it is here, conditions with the verdict on this machine, provider, versions, configuration with where each value was set, depends on, needed by (packages and bundles apart), files with their difference from what dots would write, todos, history. Opening a dependency or a needed-by entry pushes that package or bundle, so the graph can be walked like folders | `a` apply, `u` upgrade (when outdated) |
+| **Files** | Managed files, those that need attention first, with state and mode | The owning package and the difference from what dots would write | `A` adopt, `a` put dots' version back, `e` edit the source |
+| **Todo** | Manual actions grouped by package: pending first, then done, skipped and auto-closed in a collapsed section | The markdown of the highlighted action (preview column) | `Space` tick or untick, `s` skip, `c` run the self-checks, `o` open a link |
+| **History** | Runs of `dots log`, newest first: time, command, changes, failures | Each change of the run, failed steps first | Undo this run (menu only) |
+| **Sources** | Upstream sources and how far behind they are | | Until `sources --json` exists the panel says that sharing is not available yet |
+| **Machine** | Name, platform chain, tags, facts with their sources, bundles and packages active and skipped here | Each skipped entry with its reason ("only on Linux") | |
+| **Overrides** | Scope (repo or machine), address, stale or redundant | Value before and after, and the file and line that set it | `e` edit, `d` show its effect |
+
+A repo that fails to load still opens: Home lists the load errors with file and line, and the panels that need the model show the error in place of their content. Conditions are shown in words with the verdict (`✓ only on macOS - this machine: yes`), states always have a symbol and a word, and errors are sentences with the code in the details.
+
+### 11.3 Keys
+
+Keys are bound to action names. The defaults are below; `ui.toml` `[keys]` rebinds any action by its name (see "`ui.toml`" in `docs/commands.md`). `?` lists the keys as currently bound.
+
+| Action | Keys | What it does |
+|---|---|---|
+| `move_down` / `move_up` | `j` `Down` / `k` `Up` | move the highlight |
+| `open` | `l` `Right` `Enter` | open the highlighted item (columns shift left) |
+| `back` | `h` `Left` `Backspace` | go back (columns shift right) |
+| `top` / `bottom` | `g` `Home` / `G` `End` | first or last row |
+| `page_down` / `page_up` | `Ctrl-d` `PgDn` / `Ctrl-u` `PgUp` | half a page |
+| `preview_down` / `preview_up` | `J` `Shift-Down` / `K` `Shift-Up` | scroll the preview |
+| `next_section` / `prev_section` | `Tab` / `Shift-Tab` | move between the sections of the details |
+| `filter` | `/` | filter the list |
+| `next_match` / `prev_match` | `n` / `N` | next or previous match |
+| `command` | `:` | run any `dots` command (CLI syntax) |
+| `menu` | `.` | the action menu of the highlighted item |
+| `help` | `?` | every key as currently bound |
+| `quit` | `q` `Esc` | quit |
+| `tick` | `Space` | todo: done, or pending again |
+| `skip` | `s` | todo: skip |
+| `check` | `c` | todo: run the self-checks |
+| `open_link` | `o` | todo: open a link of the action |
+| `refresh` | `r` | refresh the focused panel |
+| `refresh_all` | `Ctrl-r` | refresh everything, ignoring every TTL |
+| `apply` | `a` | apply the highlighted package, or put a file back |
+| `upgrade` | `u` | upgrade the highlighted package |
+| `diff` | `d` | show the difference, or an override's effect |
+| `edit` | `e` | edit the source in `$EDITOR` |
+| `adopt` | `A` | adopt a file's current content |
+| `pager` | `p` | read the preview in the pager |
+| `view_1` ... `view_9` | `1` ... `9` | Home, Bundles, Packages, Files, Todo, History, Sources, Machine, Overrides |
+
+Arrows and vim keys are the same keys, and every action is reachable from the keyboard.
+
+### 11.4 Mouse
+
+On by default. A click selects, a double-click (within 400 ms) opens, the wheel scrolls the column under the pointer (the focus stays where it was), right-click opens the action menu of the item under the pointer, and the footer hints and the `checked ...` label are clickable (the label refreshes).
+
+Mouse capture turns off the terminal's own text selection. Hold `Shift` (`Option` on iTerm2) while dragging to select text, or turn the mouse off with `dots ui --no-mouse` or `mouse = false` in `ui.toml`. Nothing needs the mouse.
+
+### 11.5 Actions, confirmations, plan and terminal hand-over
+
+`.` (or a right-click) opens the action menu for the highlighted item. Each entry shows the command it will run, and a trailing `…` marks the ones that ask first:
+
+```
+ +-- Actions: r-2 ------------------------+
+ | Undo this run…    dots restore r-2     |
+ +----------------------------------------+
+```
+
+Actions that undo or remove (restore a run, remove an override, adopt over repo content) are only in the menu and on the command line, and always ask first, with "No" as the default:
+
+```
+ +- Confirm ---------------------------+
+ | Undo this run?                      |
+ | This runs `dots restore r-2`.       |
+ |                                     |
+ | [ No ]  [ Yes ]                     |
+ +-------------------------------------+
+```
+
+Enter keeps the highlighted answer, and `y` and `n` answer directly.
+
+`a` and `u` show the plan inside the view first (from `dots plan --json`, or an upgrade dry run), as a list of steps with a callout for anything risky (sudo, backups, downgrades). On confirmation the view hands the terminal to the normal command: it leaves the alternate screen, turns mouse capture off and runs `dots apply` (or `dots upgrade`) as a child process with its usual progress, sudo password and interactive steps (§4.5). When that ends, `press any key to return to dots ui` appears and the view resumes with refreshed data. `$EDITOR` (`e`), the pager (`p`) and interactive todo actions use the same hand-over. The terminal is restored on exit and after a crash.
+
+### 11.6 Previewers
+
+The preview column renders markdown (todo bodies), file contents and diffs. A built-in renderer handles markdown (headings, lists, emphasis, code, links) and the structural diff of §5.3. `ui.toml` `[previewer]` replaces it with an external command that gets the content on stdin; `{width}` is replaced by the preview width and the ANSI colors are kept:
+
+```toml
+[previewer]
+markdown = "glow -s dark -w {width} -"                    # renders
+# markdown = "bat -l md --color=always --style=plain"     # highlights
+```
+
+When the command is missing or fails, the built-in renderer is used and the status bar says `previewer not found: glow`.
+
+### 11.7 Caches and data age
+
+The view draws from cache at once and fills in from the background without blocking input. A column's `checked 2h ago` label says how old its data is (`checked just now` when fresh), and data past its TTL is drawn muted until the fresh data arrives. Repo files, the todo state and the journal are read live and reloaded when they change. Installed versions are cached for 15 minutes and latest versions for 6 hours, both set in `ui.toml` `[cache]`. Todo self-checks never run on their own: only `c`, or the end of an apply, runs them.
+
+`r` refreshes the focused panel and `Ctrl-r` refreshes everything, ignoring TTLs. The CLI equivalents are `dots status --refresh` and `dots outdated --refresh`.
+
+### 11.8 Where it does not run
+
+`dots ui` exits `64` with a hint to use `dots status` when stdin or stdout is not a terminal, with `--json`, with `TERM=dumb` and with `DOTS_UI=plain`. It never writes escape sequences into a pipe. With `NO_COLOR` it draws no color, and every state still has its symbol and word. The snapshot tests render the panels at widths 50, 80, 120 and 160.

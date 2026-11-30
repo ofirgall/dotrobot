@@ -91,6 +91,10 @@ Then:
 - **Reuse someone's setup, follow or copy?** Always say which kind you're adding (a bundle or a single package). Ask the user one question: *"Do you want to follow their setup and keep only your tweaks on top, or own a copy and change it freely?"* Recommend **follow** (the default) when they want a whole bundle or setup and expect to take the other person's updates. Recommend **copy** for a single package they plan to reshape. Either way, show what comes along (dependencies) and **every script that will run** before confirming.
 - **Pull their updates:** show what changed upstream, scripts first. Any stale override (one pointing at something upstream removed or renamed) must be fixed before the update lands. Explain each one to the user and propose the fix.
 
+## Use the CLI, not the TUI
+
+`dots ui` is a full-screen view for people. It needs a terminal and refuses to start without one (exit 64, `usage-error`), so never run it. Use the commands and add `--json` to read their output: `status` (add `<pkg>` for a package's conditions, `depends_on`, `needed_by` and file diffs, `--all` for the bundles), `todo` (each action has its `body`), `log` (its `runs` say what each run did), `facts` (`skipped` lists what does not apply here). `status` and `outdated` read cached versions and report their age in `checked_at`; pass `--refresh` when you need current answers. A todo ticked by mistake is put back with `dots todo reopen <pkg>/<id>`. Everything the TUI does is one of these commands.
+
 ## Debugging playbook
 
 Start broad, then narrow. Always look before changing.
