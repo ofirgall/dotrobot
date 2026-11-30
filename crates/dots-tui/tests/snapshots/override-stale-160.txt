@@ -1,0 +1,45 @@
+ dots  Overrides › repo pkg:ghostty                                                          ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ Overrides                                    │ pkg:ghostty
+                                              │
+ 3 overrides · 1 stale                        │ pkg:ghostty  repo override
+                                              │ overrides/packages/ghostty/override.toml
+ In the repo (overrides)                      │
+›≈ stale  pkg:ghostty  files                  │ ≈ stale  Override `pkg:ghostty/file:~/.config/ghostty/old` refers to something that no longer exists
+                                              │   stale-override · overrides/packages/ghostty/override.toml:2
+ On this machine (~/.config/dots/overrides)   │   → Did you mean `pkg:ghostty/file:~/.config/ghostty/config`? Move the override there, or remove it.
+ ≡ redundant  pkg:delta    version            │
+ ✓ ok         pkg:ghostty  settings, version  │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                                                                                                                               checked just now
+ j/k move  l open  h back  ? help  e edit the override  d show its effect  . actions  / filter  : command  r refresh  Tab section  q quit

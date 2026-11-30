@@ -1,0 +1,101 @@
+{
+ "status --all": {
+  "data": {},
+  "errors": [
+   {
+    "code": "unknown-package",
+    "hint": "Check the spelling, or add it under packages/.",
+    "message": "unknown package `nope`",
+    "provenance": [
+     {
+      "col": 3,
+      "file": "bundles/all.toml",
+      "line": 3,
+      "source": "package"
+     }
+    ]
+   }
+  ],
+  "ok": false,
+  "schema": "dots/status@1",
+  "warnings": []
+ },
+ "doctor": {
+  "data": {},
+  "errors": [
+   {
+    "code": "unknown-package",
+    "hint": "Check the spelling, or add it under packages/.",
+    "message": "unknown package `nope`",
+    "provenance": [
+     {
+      "col": 3,
+      "file": "bundles/all.toml",
+      "line": 3,
+      "source": "package"
+     }
+    ]
+   }
+  ],
+  "ok": false,
+  "schema": "dots/doctor@1",
+  "warnings": []
+ },
+ "lint": {
+  "data": {
+   "bundles": 1,
+   "errors": 1,
+   "packages": 3,
+   "warnings": 0
+  },
+  "errors": [
+   {
+    "code": "unknown-package",
+    "hint": "Check the spelling, or add it under packages/.",
+    "message": "unknown package `nope`",
+    "provenance": [
+     {
+      "col": 3,
+      "file": "bundles/all.toml",
+      "line": 3,
+      "source": "bundle"
+     }
+    ]
+   }
+  ],
+  "ok": false,
+  "schema": "dots/lint@1",
+  "warnings": []
+ },
+ "todo": {
+  "data": {},
+  "errors": [
+   {
+    "code": "unknown-package",
+    "hint": "Check the spelling, or add it under packages/.",
+    "message": "unknown package `nope`",
+    "provenance": [
+     {
+      "col": 3,
+      "file": "bundles/all.toml",
+      "line": 3,
+      "source": "package"
+     }
+    ]
+   }
+  ],
+  "ok": false,
+  "schema": "dots/todo@1",
+  "warnings": []
+ },
+ "override list": {
+  "data": {
+   "action": "list",
+   "scopes": []
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/override@1",
+  "warnings": []
+ }
+}

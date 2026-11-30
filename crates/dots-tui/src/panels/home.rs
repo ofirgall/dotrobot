@@ -55,7 +55,13 @@ impl Panel for Home {
     }
 
     fn queries(&self, _node: &Node) -> Vec<Vec<String>> {
-        vec![status_all(), doctor(), log_argv(), lint_argv(), sources_argv()]
+        vec![
+            status_all(),
+            doctor(),
+            log_argv(),
+            lint_argv(),
+            sources_argv(),
+        ]
     }
 
     fn pane(&self, _node: &Node, cx: &Ctx) -> Pane {

@@ -1,0 +1,20 @@
+ dots  Home
+ Views            │ Home                                                  │ Unknown package `nope`
+                  │                                                       │
+›1  Home       1  │ ▲ 1 thing needs attention                             │ ✗ Unknown package `nope`
+ 2  Bundles       │                                                       │   unknown-package · bundles/all.toml:3
+ 3  Packages      │ Problems  1                                           │   → Check the spelling, or add it under
+ 4  Files         │›✗ failed  Unknown package `nope`  bundles/all.toml:3  │ packages/.
+ 5  Todo          │                                                       │
+ 6  History       │                                                       │
+ 7  Sources       │                                                       │
+ 8  Machine       │                                                       │
+ 9  Overrides     │                                                       │
+                  │                                                       │
+                  │                                                       │
+                  │                                                       │
+                  │                                                       │
+                  │                                                       │
+                  │                                                       │
+                                                                                                       checked just now
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

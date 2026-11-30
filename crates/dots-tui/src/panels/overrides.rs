@@ -255,11 +255,15 @@ fn detail(key: &str, d: &Value, cx: &Ctx) -> Pane {
     ]));
     pane.headline.push(Line::muted(i.file));
 
-    // Stale: the lint message is the reason, with where and what to do.
-    for diag in &f.stale {
+    // Stale or redundant: the lint message is the reason, with where and what to do.
+    for diag in f.stale.iter().chain(f.redundant.iter()) {
+        let only = Findings {
+            stale: f.stale.iter().copied().filter(|d| d == diag).collect(),
+            redundant: f.redundant.iter().copied().filter(|d| d == diag).collect(),
+        };
         pane.headline.push(Line::blank());
         pane.headline.push(Line::new(vec![
-            mark(&f, cx),
+            mark(&only, cx),
             Span::plain(format!("  {}", sentence(&diag.message))),
         ]));
         let mut detail = vec![diag.code.clone()];
@@ -320,29 +324,6 @@ fn detail(key: &str, d: &Value, cx: &Ctx) -> Pane {
             pane.headline.extend(err);
         }
         _ => {}
-    }
-    // Redundant keys: they change nothing, so the diff does not list them.
-    for diag in &f.redundant {
-        let loc = location(diag).unwrap_or_default();
-        changes.push(
-            Row::new(
-                format!("redundant:{loc}"),
-                vec![
-                    mark(&f, cx),
-                    Span::plain(sentence(&diag.message)),
-                    Span::muted(loc.clone()),
-                ],
-            )
-            .preview(vec![
-                Line::plain(sentence(&diag.message)),
-                Line::muted(format!("redundant-override · {loc}")),
-                Line::blank(),
-                Line::new(vec![
-                    Span::hint(format!("{} ", arrow(cx.ascii))),
-                    Span::hint(diag.hint.clone()),
-                ]),
-            ]),
-        );
     }
     if changes.rows.is_empty() && f.stale.is_empty() {
         changes = changes.line(Line::muted(format!(

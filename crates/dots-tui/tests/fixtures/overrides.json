@@ -1,0 +1,249 @@
+{
+ "override list": {
+  "data": {
+   "action": "list",
+   "scopes": [
+    {
+     "location": "overrides",
+     "overrides": [
+      {
+       "file": "overrides/packages/ghostty/override.toml",
+       "keys": [
+        "files"
+       ],
+       "target": "pkg:ghostty"
+      }
+     ],
+     "scope": "repo"
+    },
+    {
+     "location": "~/.config/dots/overrides",
+     "overrides": [
+      {
+       "file": "~/.config/dots/overrides/packages/delta/override.toml",
+       "keys": [
+        "version"
+       ],
+       "target": "pkg:delta"
+      },
+      {
+       "file": "~/.config/dots/overrides/packages/ghostty/override.toml",
+       "keys": [
+        "settings",
+        "version"
+       ],
+       "target": "pkg:ghostty"
+      }
+     ],
+     "scope": "machine"
+    }
+   ]
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/override@1",
+  "warnings": []
+ },
+ "lint": {
+  "data": {
+   "bundles": 1,
+   "errors": 1,
+   "packages": 2,
+   "warnings": 1
+  },
+  "errors": [
+   {
+    "code": "stale-override",
+    "hint": "Did you mean `pkg:ghostty/file:~/.config/ghostty/config`? Move the override there, or remove it.",
+    "message": "override `pkg:ghostty/file:~/.config/ghostty/old` refers to something that no longer exists",
+    "provenance": [
+     {
+      "col": null,
+      "file": "overrides/packages/ghostty/override.toml",
+      "line": 2,
+      "source": "override:repo"
+     }
+    ]
+   }
+  ],
+  "ok": false,
+  "schema": "dots/lint@1",
+  "warnings": [
+   {
+    "code": "redundant-override",
+    "hint": "Remove the key from ~/.config/dots/overrides/packages/delta/override.toml; it changes nothing.",
+    "message": "override `pkg:delta/version` sets `version` to the value it already has",
+    "provenance": [
+     {
+      "col": null,
+      "file": "~/.config/dots/overrides/packages/delta/override.toml",
+      "line": 2,
+      "source": "override:machine"
+     }
+    ]
+   }
+  ]
+ },
+ "override diff pkg:ghostty": {
+  "data": {
+   "action": "diff",
+   "address": "pkg:ghostty",
+   "changes": [
+    {
+     "after": 14,
+     "before": 13,
+     "change": "changed",
+     "path": "settings.font_size.default",
+     "source": "machine override (~/.config/dots/overrides/packages/ghostty/override.toml)"
+    },
+    {
+     "after": "1.2",
+     "before": "1.1",
+     "change": "changed",
+     "path": "version",
+     "source": "machine override (~/.config/dots/overrides/packages/ghostty/override.toml)"
+    }
+   ]
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/override@1",
+  "warnings": []
+ },
+ "override diff pkg:delta": {
+  "data": {
+   "action": "diff",
+   "address": "pkg:delta",
+   "changes": []
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/override@1",
+  "warnings": []
+ },
+ "show pkg:ghostty --effective": {
+  "data": {
+   "address": "pkg:ghostty",
+   "effective": true,
+   "overrides": [
+    "overrides/packages/ghostty/override.toml",
+    "~/.config/dots/overrides/packages/ghostty/override.toml"
+   ],
+   "provenance": [
+    {
+     "file": "packages/ghostty/package.toml",
+     "line": null,
+     "path": "name",
+     "scope": "definition",
+     "source": "definition (packages/ghostty/package.toml)"
+    },
+    {
+     "file": "~/.config/dots/overrides/packages/ghostty/override.toml",
+     "line": 2,
+     "path": "version",
+     "scope": "machine",
+     "source": "machine override (~/.config/dots/overrides/packages/ghostty/override.toml)"
+    },
+    {
+     "file": "packages/ghostty/package.toml",
+     "line": null,
+     "path": "files.~/.config/ghostty/config.dst",
+     "scope": "definition",
+     "source": "definition (packages/ghostty/package.toml)"
+    },
+    {
+     "file": "packages/ghostty/package.toml",
+     "line": null,
+     "path": "files.~/.config/ghostty/config.src",
+     "scope": "definition",
+     "source": "definition (packages/ghostty/package.toml)"
+    },
+    {
+     "file": "~/.config/dots/overrides/packages/ghostty/override.toml",
+     "line": 4,
+     "path": "settings.font_size.default",
+     "scope": "machine",
+     "source": "machine override (~/.config/dots/overrides/packages/ghostty/override.toml)"
+    },
+    {
+     "file": "packages/ghostty/package.toml",
+     "line": null,
+     "path": "settings.font_size.type",
+     "scope": "definition",
+     "source": "definition (packages/ghostty/package.toml)"
+    }
+   ],
+   "text": [
+    "name = \"ghostty\"             # definition (packages/ghostty/package.toml)",
+    "version = \"1.2\"              # machine override (~/.config/dots/overrides/packages/ghostty/override.toml), line 2",
+    "",
+    "[[files]]",
+    "dst = \"~/.config/ghostty/config\" # definition (packages/ghostty/package.toml)",
+    "src = \"config\"               # definition (packages/ghostty/package.toml)",
+    "",
+    "[settings]",
+    "",
+    "[settings.font_size]",
+    "default = 14                 # machine override (~/.config/dots/overrides/packages/ghostty/override.toml), line 4",
+    "type = \"int\"                 # definition (packages/ghostty/package.toml)"
+   ],
+   "value": {
+    "files": [
+     {
+      "dst": "~/.config/ghostty/config",
+      "src": "config"
+     }
+    ],
+    "name": "ghostty",
+    "settings": {
+     "font_size": {
+      "default": 14,
+      "type": "int"
+     }
+    },
+    "version": "1.2"
+   }
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/show@1",
+  "warnings": []
+ },
+ "show pkg:delta --effective": {
+  "data": {
+   "address": "pkg:delta",
+   "effective": true,
+   "overrides": [
+    "~/.config/dots/overrides/packages/delta/override.toml"
+   ],
+   "provenance": [
+    {
+     "file": "packages/delta/package.toml",
+     "line": null,
+     "path": "name",
+     "scope": "definition",
+     "source": "definition (packages/delta/package.toml)"
+    },
+    {
+     "file": "~/.config/dots/overrides/packages/delta/override.toml",
+     "line": 2,
+     "path": "version",
+     "scope": "machine",
+     "source": "machine override (~/.config/dots/overrides/packages/delta/override.toml)"
+    }
+   ],
+   "text": [
+    "name = \"delta\"               # definition (packages/delta/package.toml)",
+    "version = \"0.17\"             # machine override (~/.config/dots/overrides/packages/delta/override.toml), line 2"
+   ],
+   "value": {
+    "name": "delta",
+    "version": "0.17"
+   }
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/show@1",
+  "warnings": []
+ }
+}

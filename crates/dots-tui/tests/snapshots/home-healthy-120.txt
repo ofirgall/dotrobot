@@ -1,0 +1,20 @@
+ dots  Home                                                      ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64
+ Views            │ Home
+                  │
+›1  Home          │ ✓ All good
+ 2  Bundles       │ ✓ 3 packages · 2 files ok
+ 3  Packages      │
+ 4  Files         │
+ 5  Todo          │
+ 6  History       │
+ 7  Sources       │
+ 8  Machine       │
+ 9  Overrides     │
+                  │
+                  │
+                  │
+                  │
+                  │
+                  │
+                                                                                                         checked 2m ago
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

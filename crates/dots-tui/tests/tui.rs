@@ -906,3 +906,492 @@ fn a_without_a_package_plans_everything_first() {
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.take_terminal_request(), None);
 }
+
+// ------------------------------------------------------------------ wave 3: spec scenarios
+
+/// A report as the CLI's `--json` envelope describes it (`ok`, `data`, `errors`, `warnings`).
+fn report_from(cmd: &str, env: &Value) -> Report {
+    let diags = |k: &str| -> Vec<dots_core::Diagnostic> {
+        serde_json::from_value(env[k].clone()).unwrap_or_default()
+    };
+    let mut r = if env["ok"] == true {
+        Report::ok(cmd, env["data"].clone())
+    } else {
+        let mut r = Report::failure(cmd, dots_core::ExitCode::Error, Vec::new());
+        r.data = env["data"].clone();
+        r
+    };
+    r.errors = diags("errors");
+    r.warnings = diags("warnings");
+    r
+}
+
+/// `b` plus the envelopes captured from a sandbox repo in `tests/fixtures/<name>`.
+fn with_envelopes(mut b: FakeBackend, name: &str) -> FakeBackend {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for (k, env) in doc.as_object().unwrap() {
+        let argv: Vec<&str> = k.split(' ').collect();
+        b = b.with(&argv, report_from(argv[0], env));
+    }
+    b
+}
+
+/// The text of column `n` (0 is the first drawn column), one line per screen line.
+fn column(screen: &str, n: usize) -> String {
+    screen
+        .lines()
+        .map(|l| l.split('│').nth(n).unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn stale_override() {
+    // Captured from a sandbox: a repo override of a file entry that was renamed (stale), a
+    // machine override that changes nothing (redundant), and one that changes two values.
+    let b = Arc::new(with_envelopes(backend(), "overrides.json"));
+    let mut app = app_with(b.clone(), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('9'));
+    let screen = settle(&mut app, 160, 45);
+    let list = column(&screen, 1);
+    assert!(list.contains("3 overrides · 1 stale"), "{screen}");
+    assert!(list.contains("In the repo (overrides)"), "{screen}");
+    assert!(
+        list.contains("On this machine (~/.config/dots/overrides)"),
+        "{screen}"
+    );
+    assert!(list.contains("≈ stale  pkg:ghostty  files"), "{screen}");
+    assert!(
+        list.contains("≡ redundant  pkg:delta    version"),
+        "{screen}"
+    );
+    assert!(
+        list.contains("✓ ok         pkg:ghostty  settings, version"),
+        "{screen}"
+    );
+    assert!(
+        screen.lines().any(|l| l.contains("9  Overrides  2")),
+        "stale and redundant count as attention:\n{screen}"
+    );
+
+    // The stale one: the lint message is its reason, with the file and line.
+    assert_eq!(app.selected_key().as_deref(), Some("repo pkg:ghostty"));
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    snapshot("override-stale-160", &screen);
+    let text = words(&column(&screen, 1));
+    assert!(
+        text.contains(
+            "≈ stale Override `pkg:ghostty/file:~/.config/ghostty/old` refers to something that no longer exists"
+        ),
+        "{screen}"
+    );
+    assert!(
+        text.contains("stale-override · overrides/packages/ghostty/override.toml:2"),
+        "{screen}"
+    );
+    assert!(
+        text.contains("Did you mean `pkg:ghostty/file:~/.config/ghostty/config`?"),
+        "{screen}"
+    );
+    // Its own changes only: the machine override's values are not listed here.
+    assert!(!text.contains("1.1"), "{screen}");
+
+    // A live one: each value before and after, and the line that sets it.
+    press(&mut app, KeyCode::Char('h'));
+    select(&mut app, "machine pkg:ghostty");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    assert!(
+        screen.contains("settings.font_size.default  13   →  14"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("version                     1.1  →  1.2"),
+        "{screen}"
+    );
+    // (The preview wraps long paths anywhere: compare without the spaces.)
+    let preview: String = column(&screen, 2).split_whitespace().collect();
+    assert!(
+        preview.contains("setin~/.config/dots/overrides/packages/ghostty/override.toml:4"),
+        "{screen}"
+    );
+
+    // Actions: edit (a child `dots` with the terminal) and diff (a query, opened as a column).
+    press(&mut app, KeyCode::Char('e'));
+    assert_eq!(
+        app.take_terminal_request(),
+        Some(TerminalJob::Dots(
+            ["override", "edit", "pkg:ghostty", "--machine"]
+                .map(String::from)
+                .to_vec()
+        ))
+    );
+    press(&mut app, KeyCode::Char('d'));
+    settle(&mut app, 160, 45);
+    assert_eq!(
+        app.stack.last(),
+        Some(&Node::Command(
+            ["override", "diff", "pkg:ghostty"]
+                .map(String::from)
+                .to_vec()
+        ))
+    );
+
+    // The redundant one says why, with its file and line.
+    press(&mut app, KeyCode::Char('9'));
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('g'));
+    select(&mut app, "machine pkg:delta");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    assert!(
+        words(&screen).contains(
+            "redundant-override · ~/.config/dots/overrides/packages/delta/override.toml:2"
+        ),
+        "{screen}"
+    );
+}
+
+#[test]
+fn sources_not_implemented() {
+    let (mut app, _) = app();
+    let home = settle(&mut app, 160, 45);
+    assert!(!home.contains("Bundle updates"), "{home}");
+    press(&mut app, KeyCode::Char('7'));
+    let screen = settle(&mut app, 160, 45);
+    snapshot(
+        "sources-not-implemented-120",
+        &render_to_string(&mut app, 120, 20),
+    );
+    assert!(screen.contains("Sharing is not available yet."), "{screen}");
+    assert!(
+        !screen.contains("not-implemented"),
+        "no error code:\n{screen}"
+    );
+    assert!(
+        !column(&screen, 1).contains('✗'),
+        "no error mark:\n{screen}"
+    );
+
+    // Once `dots sources` exists, Home lists the bundles behind their source.
+    let b = backend().with_data(
+        &["sources"],
+        serde_json::json!({ "sources": [
+            { "name": "team", "url": "https://example.com/team.git", "behind": 3 },
+            { "name": "mine", "url": "https://example.com/mine.git", "behind": 0 }
+        ]}),
+    );
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    let home = settle(&mut app, 160, 45);
+    assert!(home.contains("Bundle updates  1"), "{home}");
+    assert!(home.contains("team  3 commits behind"), "{home}");
+    assert!(!home.contains("mine  "), "{home}");
+}
+
+#[test]
+fn healthy_machine() {
+    let status = serde_json::json!({
+        "view": "all",
+        "attention": 0,
+        "header": { "root": "~/dotfiles", "branch": "main", "commit": "1a2b3c4",
+                    "machine": "laptop", "os": "macos", "arch": "aarch64", "tags": [] },
+        "checked_at": { "installed": "2026-06-01T11:58:00Z", "latest": null },
+        "counts": { "packages": { "ok": 3 }, "files": { "ok": 2 } },
+        "items": [
+            { "area": "packages", "name": "fd", "package": "fd", "provider": "brew",
+              "state": "ok", "detail": "", "hints": [] },
+            { "area": "packages", "name": "bat", "package": "bat", "provider": "brew",
+              "state": "ok", "detail": "", "hints": [] },
+            { "area": "packages", "name": "git", "package": "git", "provider": "brew",
+              "state": "ok", "detail": "", "hints": [] },
+            { "area": "files", "name": "~/.zshrc", "package": "zsh", "provider": "link",
+              "state": "ok", "detail": "", "hints": [] },
+            { "area": "files", "name": "~/.gitconfig", "package": "git", "provider": "link",
+              "state": "ok", "detail": "", "hints": [] }
+        ],
+        "bundles": []
+    });
+    let b = backend()
+        .with_data(&["status", "--all"], status)
+        .with_data(
+            &["doctor"],
+            serde_json::json!({ "checks": [], "summary": { "ok": 5 } }),
+        )
+        .with_data(&["log"], serde_json::json!({ "entries": [], "runs": [] }))
+        .with_data(&["lint"], serde_json::json!({ "errors": 0, "warnings": 0 }))
+        .with_data(
+            &["todo"],
+            serde_json::json!({ "actions": [], "pending": 0 }),
+        );
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    let screen = settle(&mut app, 120, 20);
+    snapshot("home-healthy-120", &screen);
+    let home = column(&screen, 1);
+    let lines: Vec<&str> = home
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    assert_eq!(
+        lines,
+        vec!["Home", "✓ All good", "✓ 3 packages · 2 files ok"],
+        "{screen}"
+    );
+}
+
+#[test]
+fn failure_in_the_last_apply() {
+    let mut world = fixture();
+    world["log"]["entries"][0]["pkg"] = "herdr".into();
+    world["log"]["entries"][0]["op"] = "install".into();
+    world["log"]["entries"][0]["to"] = "0.3.0".into();
+    let b = backend().with_data(&["log"], world["log"].clone());
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    let screen = settle(&mut app, 160, 45);
+    let home = column(&screen, 1);
+    let problems = home.find("Problems").expect("a Problems section");
+    let herdr = home
+        .find("herdr  install 0.3.0 failed in the last run")
+        .unwrap_or_else(|| panic!("{screen}"));
+    assert!(problems < herdr, "{screen}");
+    assert!(home.find("Needs attention").unwrap() > herdr, "{screen}");
+    // Highlighted, the run's details are next to it; opened, they open in History.
+    select(&mut app, "run-r-2-0");
+    let screen = settle(&mut app, 160, 45);
+    assert!(column(&screen, 2).contains("dots apply"), "{screen}");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    assert_eq!(
+        app.stack,
+        vec![
+            Node::Views,
+            Node::View(ViewId::History),
+            Node::Run("r-2".into())
+        ]
+    );
+    assert!(screen.contains("History › r-2"), "{screen}");
+    let run = column(&screen, 1);
+    assert!(run.contains("dots apply"), "{screen}");
+    assert!(run.contains("✗ failed  herdr  install  0.3.0"), "{screen}");
+    // Back: the History list, on that run.
+    press(&mut app, KeyCode::Char('h'));
+    settle(&mut app, 160, 45);
+    assert_eq!(app.stack.last(), Some(&Node::View(ViewId::History)));
+    assert_eq!(app.selected_key().as_deref(), Some("r-2"));
+}
+
+#[test]
+fn file_changed_by_an_app() {
+    let mut world = fixture();
+    let items = world["status --all"]["items"].as_array_mut().unwrap();
+    items.push(serde_json::json!({
+        "area": "files", "name": "~/.claude/settings.json", "package": "claude",
+        "provider": "copy", "state": "modified", "detail": "changed since dots wrote it",
+        "hints": ["dots adopt ~/.claude/settings.json"]
+    }));
+    items.push(serde_json::json!({
+        "area": "files", "name": "~/.bashrc", "package": "bash", "provider": "link",
+        "state": "ok", "detail": "", "hints": []
+    }));
+    let b = Arc::new(backend().with_data(&["status", "--all"], world["status --all"].clone()));
+    let mut app = app_with(b.clone(), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('4'));
+    let screen = settle(&mut app, 160, 45);
+    // Listed first (before the ok ~/.bashrc, which sorts earlier by name).
+    assert_eq!(
+        app.selected_key().as_deref(),
+        Some("~/.claude/settings.json")
+    );
+    let list = column(&screen, 1);
+    let rows: Vec<&str> = list.lines().filter(|l| l.contains("~/.")).collect();
+    assert!(
+        rows[0].contains("✎ modified  ~/.claude/settings.json"),
+        "{screen}"
+    );
+    // `A` asks first, with "no" as the default: Enter cancels.
+    press(&mut app, KeyCode::Char('A'));
+    let confirm = render_to_string(&mut app, 160, 45);
+    assert!(
+        matches!(app.mode, Mode::Confirm { yes: false, .. }),
+        "{confirm}"
+    );
+    assert!(
+        confirm.contains("This runs `dots adopt ~/.claude/settings.json`"),
+        "{confirm}"
+    );
+    press(&mut app, KeyCode::Enter);
+    settle(&mut app, 160, 45);
+    assert_eq!(b.count(&["adopt", "~/.claude/settings.json"]), 0);
+    // `y` confirms: the command runs, and the status bar says so.
+    press(&mut app, KeyCode::Char('A'));
+    press(&mut app, KeyCode::Char('y'));
+    let screen = settle(&mut app, 160, 45);
+    assert_eq!(b.count(&["adopt", "~/.claude/settings.json"]), 1);
+    assert!(
+        screen.contains("dots adopt ~/.claude/settings.json"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn opening_with_a_warm_cache() {
+    // The inventory was checked 10 minutes ago (`checked_at`) and answers at once; doctor is
+    // still running.
+    let b = Arc::new(backend().delay_for(&["doctor"], Duration::from_secs(3)));
+    let mut app = app_with(b, TuiOptions::default());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut screen = render_to_string(&mut app, 120, 30);
+    while !screen.contains("need attention") {
+        assert!(Instant::now() < deadline, "{screen}");
+        app.pump_wait(Duration::from_millis(50));
+        screen = render_to_string(&mut app, 120, 30);
+    }
+    assert!(app.busy(), "doctor is still running");
+    assert!(screen.contains("neovim"), "{screen}");
+    assert!(screen.contains("checked 10m ago"), "{screen}");
+}
+
+#[test]
+fn unknown_package_in_a_bundle() {
+    // Captured from a sandbox whose `bundles/all.toml` lists `nope` on line 3.
+    let b = with_envelopes(FakeBackend::new(), "broken.json")
+        .with(&["sources"], Report::not_implemented("sources"));
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    let screen = settle(&mut app, 120, 20);
+    snapshot("broken-home-120", &screen);
+    assert_eq!(app.stack.last(), Some(&Node::View(ViewId::Home)));
+    let home = column(&screen, 1);
+    assert!(home.contains("1 thing needs attention"), "{screen}");
+    assert!(
+        home.contains("✗ failed  Unknown package `nope`  bundles/all.toml:3"),
+        "{screen}"
+    );
+    // Panels that need the model show the error instead of their content.
+    for (key, title) in [('3', "Packages"), ('4', "Files"), ('5', "Todo")] {
+        press(&mut app, KeyCode::Char(key));
+        let screen = settle(&mut app, 120, 20);
+        let col = column(&screen, 1);
+        assert!(col.contains(title), "{screen}");
+        assert!(col.contains("✗ Unknown package `nope`"), "{screen}");
+        assert!(
+            col.contains("unknown-package · bundles/all.toml:3"),
+            "{screen}"
+        );
+    }
+}
+
+#[test]
+fn home_groups_shorten_state_words_the_same_way_at_80_columns() {
+    let mut world = fixture();
+    let items = world["status --all"]["items"].as_array_mut().unwrap();
+    for n in 0..3 {
+        items.push(serde_json::json!({
+            "area": "packages", "name": format!("a-rather-long-package-{n}"),
+            "package": format!("a-rather-long-package-{n}"), "provider": "brew",
+            "state": "outdated", "have": "1.0.0", "latest": "2.0.0",
+            "detail": "1.0.0 → 2.0.0", "hints": []
+        }));
+    }
+    let b = backend().with_data(&["status", "--all"], world["status --all"].clone());
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    let screen = settle(&mut app, 80, 30);
+    snapshot("home-80-long-names", &screen);
+    let home = column(&screen, 0);
+    // Every state cell in the pane is its symbol alone, or every one keeps its word.
+    let rows: Vec<String> = home
+        .lines()
+        .map(|l| l.trim_start_matches(['›', ' ']).to_string())
+        .filter(|l| l.starts_with(['✗', '≠', '↑', '○', '✎']))
+        .collect();
+    assert!(rows.len() >= 6, "{screen}");
+    let with_word = rows
+        .iter()
+        .filter(|r| {
+            let rest: String = r.chars().skip(2).collect();
+            ["failed", "missing", "drift", "outdated"]
+                .iter()
+                .any(|w| rest.starts_with(w))
+        })
+        .count();
+    assert!(
+        with_word == 0 || with_word == rows.len(),
+        "mixed state cells:\n{screen}"
+    );
+}
+
+#[test]
+fn history_rows_keep_the_relative_time_when_narrow() {
+    let (mut app, _) = app();
+    settle(&mut app, 80, 30);
+    press(&mut app, KeyCode::Char('6'));
+    let screen = settle(&mut app, 80, 30);
+    let list = column(&screen, 0);
+    let row = list
+        .lines()
+        .find(|l| l.contains("2h ago"))
+        .unwrap_or_else(|| panic!("{screen}"));
+    assert!(!row.contains("Jun"), "the date goes first: {row}");
+    assert!(row.contains("apply"), "the command stays: {row}");
+    assert!(!row.contains("2h a…"), "{row}");
+    // Wide: date and relative time.
+    let screen = settle(&mut app, 160, 45);
+    assert!(screen.contains("Jun  1 10:00 · 2h ago"), "{screen}");
+}
+
+#[test]
+fn runs_without_a_recorded_command_are_labelled() {
+    let log = serde_json::json!({
+        "entries": [
+            { "kind": "journal", "run": "r-3", "ts": "2026-06-01T11:00:00Z", "op": "adopt",
+              "pkg": "jq", "to": "1.7", "exit": 0 },
+            { "kind": "journal", "run": "r-3", "ts": "2026-06-01T11:00:00Z", "op": "link",
+              "pkg": "jq", "to": "~/.jq", "exit": 0 },
+            { "kind": "journal", "run": "r-2", "ts": "2026-06-01T10:00:00Z", "op": "link",
+              "pkg": "fd", "to": "~/.fdignore", "exit": 0 },
+            { "kind": "journal", "run": "r-2", "ts": "2026-06-01T10:00:00Z",
+              "op": "hook-post_install", "pkg": "fd", "exit": 0 },
+            { "kind": "journal", "run": "r-1", "ts": "2026-05-30T08:00:00Z", "op": "adopt",
+              "pkg": "bat", "to": "0.24.0", "exit": 0 }
+        ],
+        "runs": [
+            { "run": "r-3", "ts": "2026-06-01T11:00:00Z", "command": null,
+              "changes": 2, "failures": 0 },
+            { "run": "r-2", "ts": "2026-06-01T10:00:00Z", "command": null,
+              "changes": 2, "failures": 0 },
+            { "run": "r-1", "ts": "2026-05-30T08:00:00Z", "command": null,
+              "changes": 1, "failures": 0 }
+        ]
+    });
+    let b = backend().with_data(&["log"], log);
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('6'));
+    let screen = settle(&mut app, 160, 45);
+    let list = column(&screen, 1);
+    let row = |ago: &str| {
+        list.lines()
+            .find(|l| l.contains(ago))
+            .unwrap_or_else(|| panic!("{screen}"))
+            .to_string()
+    };
+    assert!(
+        row("1h ago").contains("  run  "),
+        "mixed: {}",
+        row("1h ago")
+    );
+    assert!(row("2h ago").contains("apply (older run)"), "{screen}");
+    assert!(row("2d ago").contains("adopt (older run)"), "{screen}");
+    assert!(!list.contains("link 1"), "not the first op:\n{screen}");
+    // The run's own heading says the same.
+    assert!(column(&screen, 2).contains(" run  "), "{screen}");
+}
