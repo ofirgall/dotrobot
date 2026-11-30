@@ -16,13 +16,22 @@ fn actions(path: &str, pkg: &str, state: &str) -> Vec<RowAction> {
     let mut v = Vec::new();
     if state != "ok" {
         v.push(
-            RowAction::new(Some(Action::Adopt), "Adopt the file's current content", &["adopt", path])
-                .confirm(),
+            RowAction::new(
+                Some(Action::Adopt),
+                "Adopt the file's current content",
+                &["adopt", path],
+            )
+            .confirm(),
         );
     }
     if !pkg.is_empty() {
         v.push(
-            RowAction::new(Some(Action::Apply), "Put dots' version back", &["apply", pkg]).terminal(),
+            RowAction::new(
+                Some(Action::Apply),
+                "Put dots' version back",
+                &["apply", pkg],
+            )
+            .terminal(),
         );
     }
     v
@@ -96,7 +105,10 @@ fn list(d: &Value, cx: &Ctx) -> Pane {
     let n = attention.rows.len();
     let headline = if n == 0 {
         Line::new(vec![Span::new(
-            format!("All {} are as dots wrote them", plural(all.len(), "file", "files")),
+            format!(
+                "All {} are as dots wrote them",
+                plural(all.len(), "file", "files")
+            ),
             Tok::Ok,
         )])
     } else {
@@ -106,16 +118,23 @@ fn list(d: &Value, cx: &Ctx) -> Pane {
         )])
     };
     ok.summary = vec![Span::muted(ok.rows.len().to_string())];
-    Pane::new("Files").line(headline).section(attention).section(ok)
+    Pane::new("Files")
+        .line(headline)
+        .section(attention)
+        .section(ok)
 }
 
 fn file(path: &str, d: &Value, cx: &Ctx) -> Pane {
     let Some(i) = items(d, "files").find(|i| s(i, "name") == path) else {
-        return Pane::text(path, vec![Line::muted("dots does not manage this file any more.")]);
+        return Pane::text(
+            path,
+            vec![Line::muted("dots does not manage this file any more.")],
+        );
     };
     let pkg = s(i, "package");
     let mut pane = Pane::new(path);
-    pane.headline.push(Line::new(vec![Span::plain(path).bold()]));
+    pane.headline
+        .push(Line::new(vec![Span::plain(path).bold()]));
     let mut state = vec![cx.state_word(s(i, "state"))];
     if !s(i, "detail").is_empty() {
         state.push(Span::muted(format!("  {}", s(i, "detail"))));
@@ -132,7 +151,10 @@ fn file(path: &str, d: &Value, cx: &Ctx) -> Pane {
         Row::new("package", vec![Span::muted("package"), Span::accent(pkg)])
             .target(Node::Package(pkg.to_string())),
     );
-    sec.push(Row::new("mode", vec![Span::muted("mode"), Span::plain(s(i, "provider"))]));
+    sec.push(Row::new(
+        "mode",
+        vec![Span::muted("mode"), Span::plain(s(i, "provider"))],
+    ));
     pane.push_section(sec);
     pane.actions = actions(path, pkg, s(i, "state"));
     pane

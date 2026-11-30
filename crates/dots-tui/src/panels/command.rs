@@ -16,7 +16,8 @@ pub fn command_pane(argv: &[String], cx: &Ctx) -> Pane {
     if let Some(h) = &r.headline {
         pane.headline.push(Line::new(vec![Span::plain(h).bold()]));
     }
-    pane.headline.push(Line::muted(format!("exit {}", r.exit.code())));
+    pane.headline
+        .push(Line::muted(format!("exit {}", r.exit.code())));
     if !r.errors.is_empty() {
         pane.headline.push(Line::blank());
         pane.headline.extend(error_lines(r, cx.ascii));

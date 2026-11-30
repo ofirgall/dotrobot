@@ -23,17 +23,33 @@ fn show_argv(id: &str) -> Vec<String> {
 fn actions(id: &str, status: &str) -> Vec<RowAction> {
     let mut v = Vec::new();
     if status == "pending" {
-        v.push(RowAction::new(Some(Action::Tick), "Mark done", &["todo", "done", id]));
-        v.push(RowAction::new(Some(Action::Skip), "Skip", &["todo", "skip", id]));
+        v.push(RowAction::new(
+            Some(Action::Tick),
+            "Mark done",
+            &["todo", "done", id],
+        ));
+        v.push(RowAction::new(
+            Some(Action::Skip),
+            "Skip",
+            &["todo", "skip", id],
+        ));
     } else {
-        v.push(RowAction::new(Some(Action::Tick), "Mark pending again", &["todo", "reopen", id]));
+        v.push(RowAction::new(
+            Some(Action::Tick),
+            "Mark pending again",
+            &["todo", "reopen", id],
+        ));
     }
     v.push(check());
     v
 }
 
 fn check() -> RowAction {
-    RowAction::new(Some(Action::Check), "Run the self-checks", &["todo", "check"])
+    RowAction::new(
+        Some(Action::Check),
+        "Run the self-checks",
+        &["todo", "check"],
+    )
 }
 
 impl Panel for Todo {
@@ -89,7 +105,10 @@ fn list(cx: &Ctx) -> Pane {
         Line::new(vec![Span::new("Nothing left to do", Tok::Ok)])
     } else {
         Line::new(vec![Span::new(
-            format!("{} left", plural(pending.len(), "manual step", "manual steps")),
+            format!(
+                "{} left",
+                plural(pending.len(), "manual step", "manual steps")
+            ),
             Tok::Warn,
         )])
     });
@@ -145,8 +164,12 @@ fn detail(id: &str, cx: &Ctx) -> Pane {
         return loading(id, &format!("`todo show {id}`"));
     };
     let mut pane = Pane::new(id);
-    pane.headline.push(Line::new(vec![Span::plain(s(&a, "title")).bold()]));
-    let mut meta = vec![cx.state_word(s(&a, "status")), Span::muted(format!("  {}", s(&a, "package")))];
+    pane.headline
+        .push(Line::new(vec![Span::plain(s(&a, "title")).bold()]));
+    let mut meta = vec![
+        cx.state_word(s(&a, "status")),
+        Span::muted(format!("  {}", s(&a, "package"))),
+    ];
     if let Some(at) = opt(&a, "at") {
         meta.push(Span::muted(format!(" · {}", cx.ago(at))));
     }
@@ -159,8 +182,14 @@ fn detail(id: &str, cx: &Ctx) -> Pane {
         pane.headline.push(Line::muted(format!("Note: {note}")));
     }
     pane.headline.push(Line::blank());
-    match shown.as_ref().and_then(|d| opt(d, "body")).or(opt(&a, "body")) {
-        Some(body) => pane.headline.extend(crate::markdown::render(body, cx.ascii)),
+    match shown
+        .as_ref()
+        .and_then(|d| opt(d, "body"))
+        .or(opt(&a, "body"))
+    {
+        Some(body) => pane
+            .headline
+            .extend(crate::markdown::render(body, cx.ascii)),
         None if shown.is_none() => pane.headline.push(Line::muted("Loading the steps…")),
         None => {}
     }

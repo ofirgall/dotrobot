@@ -28,7 +28,10 @@ pub fn render(text: &str, ascii: bool) -> Vec<Line> {
             .strip_prefix("- ")
             .or_else(|| trimmed.strip_prefix("* "))
         {
-            (format!("{}{} ", " ".repeat(indent), if ascii { "-" } else { "•" }), r)
+            (
+                format!("{}{} ", " ".repeat(indent), if ascii { "-" } else { "•" }),
+                r,
+            )
         } else if let Some((n, r)) = ordered(trimmed) {
             (format!("{}{n}. ", " ".repeat(indent)), r)
         } else {
@@ -119,7 +122,17 @@ mod tests {
                 "• item",
             ]
         );
-        assert!(lines[1].spans.iter().any(|s| s.tok == Tok::Hint && s.text == "open -a X"));
-        assert!(lines[2].spans.iter().any(|s| s.bold && s.text == "Input Monitoring"));
+        assert!(
+            lines[1]
+                .spans
+                .iter()
+                .any(|s| s.tok == Tok::Hint && s.text == "open -a X")
+        );
+        assert!(
+            lines[2]
+                .spans
+                .iter()
+                .any(|s| s.bold && s.text == "Input Monitoring")
+        );
     }
 }

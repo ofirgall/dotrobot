@@ -8,7 +8,10 @@ use crate::keymap::Action;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hit {
     /// A row of a column; `col` is the index in the drill-down chain.
-    Row { col: usize, row: usize },
+    Row {
+        col: usize,
+        row: usize,
+    },
     /// A footer hint: clicking it performs the action.
     Footer(Action),
     /// The "checked … ago" label: clicking it refreshes.

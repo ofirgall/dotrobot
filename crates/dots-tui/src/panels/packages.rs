@@ -63,7 +63,9 @@ fn version_text(i: &Value, ascii: bool) -> String {
     let latest = opt(i, "latest");
     match (s(i, "state"), have, latest) {
         ("outdated", Some(h), Some(l)) => format!("{h} {} {l}", arrow(ascii)),
-        (_, _, _) if !s(i, "detail").is_empty() && s(i, "state") != "ok" => s(i, "detail").to_string(),
+        (_, _, _) if !s(i, "detail").is_empty() && s(i, "state") != "ok" => {
+            s(i, "detail").to_string()
+        }
         (_, Some(h), _) => h.to_string(),
         _ => s(i, "detail").to_string(),
     }
@@ -96,7 +98,11 @@ pub fn package_row(i: &Value, cx: &Ctx) -> Row {
             Line::blank(),
             Line::plain(format!(
                 "Installed by {}, but no package in the repo declares it.",
-                if s(i, "provider").is_empty() { "a provider" } else { s(i, "provider") }
+                if s(i, "provider").is_empty() {
+                    "a provider"
+                } else {
+                    s(i, "provider")
+                }
             )),
         ]);
     } else {
@@ -138,12 +144,17 @@ fn list(cx: &Ctx) -> Pane {
         .get("counts")
         .and_then(|c| c.get("packages"))
         .and_then(Value::as_object)
-        .map_or(0, |m| m.values().filter_map(Value::as_u64).sum::<u64>() as usize);
+        .map_or(0, |m| {
+            m.values().filter_map(Value::as_u64).sum::<u64>() as usize
+        });
     let headline = if n_attention == 0 {
         Line::new(vec![Span::new("All packages are up to date", Tok::Ok)])
     } else {
         Line::new(vec![Span::new(
-            format!("{} need attention", plural(n_attention, "package", "packages")),
+            format!(
+                "{} need attention",
+                plural(n_attention, "package", "packages")
+            ),
             Tok::Warn,
         )])
     };
@@ -153,7 +164,10 @@ fn list(cx: &Ctx) -> Pane {
     }
     Pane::new(title)
         .line(headline)
-        .line(Line::muted(format!("{} in the inventory", plural(total, "package", "packages"))))
+        .line(Line::muted(format!(
+            "{} in the inventory",
+            plural(total, "package", "packages")
+        )))
         .section(attention)
         .section(ok)
         .section(na)
@@ -244,7 +258,10 @@ fn package(name: &str, cx: &Ctx) -> Pane {
 
     // Conditions: verdicts on this machine (from the inclusion paths).
     let mut conditions = Section::new("Conditions");
-    if let Some(cs) = deep.and_then(|d| d.get("conditions")).and_then(Value::as_array) {
+    if let Some(cs) = deep
+        .and_then(|d| d.get("conditions"))
+        .and_then(Value::as_array)
+    {
         // `status <pkg>`: every condition on the package, with its verdict here.
         for (n, c) in cs.iter().enumerate() {
             let applies = c.get("applies").and_then(Value::as_bool).unwrap_or(false);
@@ -345,7 +362,10 @@ fn package(name: &str, cx: &Ctx) -> Pane {
     // Configuration, with where each value was set.
     if let Data::Ready(c, _) = cx.data(&argv(&["config", "list"])) {
         let mut sec = Section::new("Configuration");
-        for st in arr(c, "settings").iter().filter(|st| s(st, "package") == name) {
+        for st in arr(c, "settings")
+            .iter()
+            .filter(|st| s(st, "package") == name)
+        {
             let scope = opt(st, "scope");
             let value = st.get("value").map(scalar).unwrap_or_default();
             sec.push(Row::new(
@@ -400,8 +420,11 @@ fn package(name: &str, cx: &Ctx) -> Pane {
         for (n, b) in arr(&needed, "bundles").iter().enumerate() {
             let bn = name_of(b);
             by_bundle.push(
-                Row::new(format!("needed-bundle-{n}-{bn}"), vec![Span::accent(bn.clone())])
-                    .target(Node::Bundle(bn)),
+                Row::new(
+                    format!("needed-bundle-{n}-{bn}"),
+                    vec![Span::accent(bn.clone())],
+                )
+                .target(Node::Bundle(bn)),
             );
         }
         pane.push_section(by_bundle);

@@ -70,7 +70,10 @@ pub fn kind(argv: &[String]) -> Kind {
 
 /// Commands whose data comes from TTL caches and accept `--refresh` (`Ctrl-r`).
 pub fn supports_refresh(argv: &[String]) -> bool {
-    matches!(argv.first().map(String::as_str), Some("status" | "outdated"))
+    matches!(
+        argv.first().map(String::as_str),
+        Some("status" | "outdated")
+    )
 }
 
 /// `argv` plus `--refresh`, for the commands that take it.
@@ -113,7 +116,10 @@ mod tests {
 
     #[test]
     fn refresh_is_added_only_where_supported() {
-        assert_eq!(with_refresh(&v(&["status", "--all"])), v(&["status", "--all", "--refresh"]));
+        assert_eq!(
+            with_refresh(&v(&["status", "--all"])),
+            v(&["status", "--all", "--refresh"])
+        );
         assert_eq!(with_refresh(&v(&["todo"])), v(&["todo"]));
     }
 }

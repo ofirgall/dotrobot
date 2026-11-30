@@ -26,6 +26,7 @@ Inspect:
   log          Show the history of changes
   verify       Recompute checksums and report drift
   diff         Compare two roots
+  ui           Browse and act on everything in a full-screen view
 
 Share and reuse:
   add          Add a bundle or package from a source

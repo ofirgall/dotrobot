@@ -164,7 +164,12 @@ fn the_views_count_what_needs_attention() {
     assert!(line("5  Todo").contains(" 2"), "{screen}");
     assert!(line("6  History").contains(" 1"), "{screen}");
     // Zero is left out.
-    assert!(!line("8  Machine").chars().any(|c| c.is_ascii_digit() && c != '8'), "{screen}");
+    assert!(
+        !line("8  Machine")
+            .chars()
+            .any(|c| c.is_ascii_digit() && c != '8'),
+        "{screen}"
+    );
 }
 
 // ------------------------------------------------------------------ responsiveness and refresh
@@ -180,7 +185,10 @@ fn keys_work_while_a_slow_query_runs() {
     render_to_string(&mut app, 120, 30);
     press(&mut app, KeyCode::Char('j'));
     let screen = render_to_string(&mut app, 120, 30);
-    assert!(t.elapsed() < Duration::from_millis(500), "input waited for the query");
+    assert!(
+        t.elapsed() < Duration::from_millis(500),
+        "input waited for the query"
+    );
     assert_eq!(app.stack.last(), Some(&Node::View(ViewId::Todo)));
     assert!(app.busy(), "the slow query is still running");
     assert!(screen.contains("Todo"), "{screen}");
@@ -236,7 +244,11 @@ fn walking_from_a_bundle_to_a_dependency_and_back() {
     }
     settle(&mut app, 160, 45);
     assert_eq!(app.stack.last(), Some(&Node::View(ViewId::Bundles)));
-    assert_eq!(app.selected_key().as_deref(), Some("base"), "the cursor is where it was");
+    assert_eq!(
+        app.selected_key().as_deref(),
+        Some("base"),
+        "the cursor is where it was"
+    );
 }
 
 #[test]
@@ -336,8 +348,14 @@ fn undo_asks_first_and_enter_cancels() {
     press(&mut app, KeyCode::Enter);
     let confirm = render_to_string(&mut app, 160, 45);
     assert!(matches!(app.mode, Mode::Confirm { yes: false, .. }));
-    assert!(confirm.contains("This runs `dots restore r-2`"), "{confirm}");
-    assert!(confirm.contains("[ No ]") && confirm.contains("[ Yes ]"), "{confirm}");
+    assert!(
+        confirm.contains("This runs `dots restore r-2`"),
+        "{confirm}"
+    );
+    assert!(
+        confirm.contains("[ No ]") && confirm.contains("[ Yes ]"),
+        "{confirm}"
+    );
     snapshot("confirm-80", &render_to_string(&mut app, 80, 24));
     press(&mut app, KeyCode::Enter);
     let screen = settle(&mut app, 160, 45);
@@ -355,11 +373,17 @@ fn apply_hands_the_terminal_over() {
     settle(&mut app, 160, 45);
     select(&mut app, "fd");
     press(&mut app, KeyCode::Char('u'));
-    assert_eq!(app.take_terminal_request(), Some(vec!["upgrade".to_string(), "fd".to_string()]));
+    assert_eq!(
+        app.take_terminal_request(),
+        Some(vec!["upgrade".to_string(), "fd".to_string()])
+    );
     app.after_terminal(&["upgrade".into(), "fd".into()], 0);
     let screen = settle(&mut app, 160, 45);
     assert!(screen.contains("ran: dots upgrade fd"), "{screen}");
-    assert!(b.calls().iter().all(|c| c[0] != "upgrade"), "never in-process");
+    assert!(
+        b.calls().iter().all(|c| c[0] != "upgrade"),
+        "never in-process"
+    );
 }
 
 #[test]
@@ -376,7 +400,10 @@ fn ticking_off_and_back_on_keeps_the_row_highlighted() {
     press(&mut app, KeyCode::Char(' '));
     let screen = settle(&mut app, 160, 45);
     assert_eq!(b.count(&["todo", "done", "karabiner/permissions"]), 1);
-    assert!(screen.contains("ran: dots todo done karabiner/permissions"), "{screen}");
+    assert!(
+        screen.contains("ran: dots todo done karabiner/permissions"),
+        "{screen}"
+    );
     assert_eq!(app.selected_key().as_deref(), Some("karabiner/permissions"));
     todo["actions"][0]["status"] = "pending".into();
     todo["pending"] = 2.into();
@@ -408,11 +435,20 @@ fn click_selects_and_double_click_opens() {
     let todo = find(&screen, "5  Todo", 0);
     let t = Instant::now();
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), todo, t);
-    assert_eq!(app.stack.last(), Some(&Node::Views), "the views column takes the focus");
+    assert_eq!(
+        app.stack.last(),
+        Some(&Node::Views),
+        "the views column takes the focus"
+    );
     assert_eq!(app.selected_key().as_deref(), Some("Todo"));
     let screen = settle(&mut app, 160, 45);
     assert_eq!(find(&screen, "5  Todo", 0), todo);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), todo, t + Duration::from_millis(150));
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        todo,
+        t + Duration::from_millis(150),
+    );
     assert_eq!(app.stack.last(), Some(&Node::View(ViewId::Todo)));
 }
 
@@ -424,7 +460,12 @@ fn slow_clicks_do_not_open() {
     let t = Instant::now();
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), todo, t);
     settle(&mut app, 160, 45);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), todo, t + Duration::from_millis(900));
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        todo,
+        t + Duration::from_millis(900),
+    );
     assert_eq!(app.stack.last(), Some(&Node::Views));
 }
 
@@ -442,8 +483,15 @@ fn the_wheel_scrolls_the_column_under_the_pointer_without_focusing_it() {
     mouse(&mut app, MouseEventKind::ScrollDown, (x, y), Instant::now());
     let after = settle(&mut app, 160, 12);
     assert_eq!(app.stack, vec![Node::Views], "focus stays");
-    assert_eq!(app.selected_key().as_deref(), Some("Packages"), "the cursor stays");
-    assert!(!after.contains("packages need attention"), "the list scrolled:\n{after}");
+    assert_eq!(
+        app.selected_key().as_deref(),
+        Some("Packages"),
+        "the cursor stays"
+    );
+    assert!(
+        !after.contains("packages need attention"),
+        "the list scrolled:\n{after}"
+    );
 }
 
 #[test]
@@ -453,7 +501,12 @@ fn right_click_opens_the_action_menu() {
     press(&mut app, KeyCode::Char('3'));
     let screen = settle(&mut app, 160, 45);
     let fd = find(&screen, "fd ", 20);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Right), fd, Instant::now());
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Right),
+        fd,
+        Instant::now(),
+    );
     assert_eq!(app.selected_key().as_deref(), Some("fd"));
     let Mode::Menu { items, .. } = &app.mode else {
         panic!("no menu: {:?}", app.mode);
@@ -468,13 +521,23 @@ fn footer_hints_and_the_age_are_clickable() {
     let screen = settle(&mut app, 160, 45);
     let footer_y = screen.lines().count() as u16 - 1;
     let help_x = screen.lines().last().unwrap().find("? help").unwrap() as u16;
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), (help_x, footer_y), Instant::now());
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        (help_x, footer_y),
+        Instant::now(),
+    );
     assert!(matches!(app.mode, Mode::Help { .. }));
     press(&mut app, KeyCode::Esc);
     let screen = settle(&mut app, 160, 45);
     let age = find(&screen, "checked", 0);
     let n = b.count(&["status", "--all"]);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), age, Instant::now() + Duration::from_secs(1));
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        age,
+        Instant::now() + Duration::from_secs(1),
+    );
     settle(&mut app, 160, 45);
     assert_eq!(b.count(&["status", "--all"]), n + 1);
 }
@@ -491,7 +554,12 @@ fn with_the_mouse_off_clicks_do_nothing() {
     );
     let screen = settle(&mut app, 160, 45);
     let todo = find(&screen, "5  Todo", 0);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), todo, Instant::now());
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        todo,
+        Instant::now(),
+    );
     assert_eq!(app.stack.last(), Some(&Node::View(ViewId::Home)));
 }
 
@@ -510,13 +578,20 @@ fn no_color_draws_without_colors_and_keeps_the_words() {
     settle(&mut app, 160, 45);
     press(&mut app, KeyCode::Char('3'));
     settle(&mut app, 160, 45);
-    let mut term =
-        ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 45)).unwrap();
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 45)).unwrap();
     term.draw(|f| app.draw(f)).unwrap();
     let buf = term.backend().buffer().clone();
     for cell in buf.content() {
-        assert_eq!(cell.fg, ratatui::style::Color::Reset, "a colored cell: {cell:?}");
-        assert_eq!(cell.bg, ratatui::style::Color::Reset, "a colored cell: {cell:?}");
+        assert_eq!(
+            cell.fg,
+            ratatui::style::Color::Reset,
+            "a colored cell: {cell:?}"
+        );
+        assert_eq!(
+            cell.bg,
+            ratatui::style::Color::Reset,
+            "a colored cell: {cell:?}"
+        );
     }
     let text = dots_tui::buffer_text(&buf);
     for word in ["outdated", "drift", "missing", "ok"] {

@@ -101,7 +101,11 @@ fn home(cx: &Ctx) -> Pane {
                     vec![
                         cx.state(dots_core::State::Failed),
                         Span::accent(s(f, "pkg")),
-                        Span::muted(format!("{} {} failed in the last run", s(f, "op"), s(f, "to"))),
+                        Span::muted(format!(
+                            "{} {} failed in the last run",
+                            s(f, "op"),
+                            s(f, "to")
+                        )),
                     ],
                 )
                 .target(Node::Run(run.clone())),
@@ -116,7 +120,11 @@ fn home(cx: &Ctx) -> Pane {
                 if s(f, "severity") != "error" && s(f, "severity") != "err" {
                     continue;
                 }
-                let mut preview = vec![Line::plain(format!("{} {}", s(f, "subject"), s(f, "message")))];
+                let mut preview = vec![Line::plain(format!(
+                    "{} {}",
+                    s(f, "subject"),
+                    s(f, "message")
+                ))];
                 if let Some(fix) = opt(f, "fix") {
                     preview.push(Line::blank());
                     preview.push(Line::new(vec![
@@ -142,21 +150,25 @@ fn home(cx: &Ctx) -> Pane {
     let n_problems = problems.rows.len();
     let attention = data.map_or(0, |d| num(d, "attention") as usize) + n_problems;
     pane.headline.push(if attention == 0 {
-        Line::new(vec![Span::new(
-            format!("{} All good", state_symbol(dots_core::State::Ok, cx.ascii)),
-            Tok::Ok,
-        )
-        .bold()])
+        Line::new(vec![
+            Span::new(
+                format!("{} All good", state_symbol(dots_core::State::Ok, cx.ascii)),
+                Tok::Ok,
+            )
+            .bold(),
+        ])
     } else {
-        Line::new(vec![Span::new(
-            format!(
-                "{} {} need attention",
-                callout(cx.ascii),
-                plural(attention, "thing", "things")
-            ),
-            Tok::Warn,
-        )
-        .bold()])
+        Line::new(vec![
+            Span::new(
+                format!(
+                    "{} {} need attention",
+                    callout(cx.ascii),
+                    plural(attention, "thing", "things")
+                ),
+                Tok::Warn,
+            )
+            .bold(),
+        ])
     });
     if let Some(h) = data.and_then(|d| d.get("header")) {
         pane.headline.push(context_line(h));
@@ -238,7 +250,10 @@ fn home(cx: &Ctx) -> Pane {
     .collect();
     if !parts.is_empty() {
         pane.push_section(Section::new("Ok").line(Line::new(vec![
-            Span::new(format!("{} ", state_symbol(dots_core::State::Ok, cx.ascii)), Tok::Ok),
+            Span::new(
+                format!("{} ", state_symbol(dots_core::State::Ok, cx.ascii)),
+                Tok::Ok,
+            ),
             Span::muted(format!("{} ok", parts.join(" · "))),
         ])));
     }

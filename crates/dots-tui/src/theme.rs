@@ -52,8 +52,10 @@ impl From<Tone> for Tok {
     }
 }
 
+type Rgb = (u8, u8, u8);
+
 /// `(dark rgb, light rgb, 16-color)` per token; the same values as `dots-ui`'s theme.
-fn rgb(tok: Tok) -> Option<((u8, u8, u8), (u8, u8, u8), Color)> {
+fn rgb(tok: Tok) -> Option<(Rgb, Rgb, Color)> {
     Some(match tok {
         Tok::Text => return None,
         Tok::Ok => ((0x7e, 0xe7, 0x87), (0x1a, 0x7f, 0x37), Color::Green),
@@ -213,7 +215,13 @@ mod tests {
     fn rich_follows_the_theme() {
         let dark = Palette::new(ColorMode::Rich, ThemeKind::Dark);
         let light = Palette::new(ColorMode::Rich, ThemeKind::Light);
-        assert_eq!(dark.style(Tok::Ok, false).fg, Some(Color::Rgb(0x7e, 0xe7, 0x87)));
-        assert_eq!(light.style(Tok::Ok, false).fg, Some(Color::Rgb(0x1a, 0x7f, 0x37)));
+        assert_eq!(
+            dark.style(Tok::Ok, false).fg,
+            Some(Color::Rgb(0x7e, 0xe7, 0x87))
+        );
+        assert_eq!(
+            light.style(Tok::Ok, false).fg,
+            Some(Color::Rgb(0x1a, 0x7f, 0x37))
+        );
     }
 }

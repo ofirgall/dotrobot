@@ -193,7 +193,8 @@ impl Key {
     /// The key of a terminal event, normalized: `Shift` is folded into characters (`G`, `?`),
     /// and `BackTab` never carries it.
     pub fn from_event(ev: &KeyEvent) -> Key {
-        let mut mods = ev.modifiers & (KeyModifiers::CONTROL | KeyModifiers::SHIFT | KeyModifiers::ALT);
+        let mut mods =
+            ev.modifiers & (KeyModifiers::CONTROL | KeyModifiers::SHIFT | KeyModifiers::ALT);
         let code = match ev.code {
             KeyCode::Char(c) => {
                 mods.remove(KeyModifiers::SHIFT);
@@ -274,7 +275,9 @@ impl Key {
                 "end" => KeyCode::End,
                 "pgup" | "pageup" => KeyCode::PageUp,
                 "pgdn" | "pagedown" => KeyCode::PageDown,
-                f if f.starts_with('f') => KeyCode::F(f[1..].parse().ok().filter(|n| (1..=12).contains(n))?),
+                f if f.starts_with('f') => {
+                    KeyCode::F(f[1..].parse().ok().filter(|n| (1..=12).contains(n))?)
+                }
                 _ => return None,
             },
         };
@@ -448,7 +451,10 @@ impl Keymap {
 
     /// The first key of an action, as shown (`""` when unbound).
     pub fn label(&self, action: Action) -> String {
-        self.keys(action).first().map(Key::label).unwrap_or_default()
+        self.keys(action)
+            .first()
+            .map(Key::label)
+            .unwrap_or_default()
     }
 
     /// All keys of an action, as shown in help (`j Down`).
@@ -523,7 +529,10 @@ mod tests {
 
     #[test]
     fn a_rebound_key_leaves_its_old_action() {
-        let k = Keymap::with_overrides(&[("quit".into(), "x ctrl-c".into()), ("refresh".into(), "q".into())]);
+        let k = Keymap::with_overrides(&[
+            ("quit".into(), "x ctrl-c".into()),
+            ("refresh".into(), "q".into()),
+        ]);
         assert_eq!(k.lookup(Key::ch('q')), Some(Action::Refresh));
         assert_eq!(k.lookup(Key::ctrl('c')), Some(Action::Quit));
         assert_eq!(k.keys(Action::Quit), &[Key::ch('x'), Key::ctrl('c')]);

@@ -25,7 +25,11 @@ impl<'a> Run<'a> {
         self.entries
             .iter()
             .copied()
-            .filter(|e| e.get("exit").and_then(Value::as_i64).is_some_and(|c| c != 0))
+            .filter(|e| {
+                e.get("exit")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|c| c != 0)
+            })
             .collect()
     }
 }
@@ -135,7 +139,10 @@ fn list(log: &Value, cx: &Ctx) -> Pane {
 fn run_pane(id: &str, log: &Value, cx: &Ctx) -> Pane {
     let runs = runs(log);
     let Some(run) = runs.iter().find(|r| r.id == id) else {
-        return Pane::text(id, vec![Line::muted("This run is not in the log any more.")]);
+        return Pane::text(
+            id,
+            vec![Line::muted("This run is not in the log any more.")],
+        );
     };
     let first = run.entries.first().copied().unwrap_or(&Value::Null);
     let failures = run.failures();
@@ -182,7 +189,10 @@ fn run_pane(id: &str, log: &Value, cx: &Ctx) -> Pane {
     let mut fsec = Section::new("Failed");
     let mut csec = Section::new("Changes");
     for (n, e) in run.entries.iter().enumerate() {
-        let failed = e.get("exit").and_then(Value::as_i64).is_some_and(|c| c != 0);
+        let failed = e
+            .get("exit")
+            .and_then(Value::as_i64)
+            .is_some_and(|c| c != 0);
         if failed {
             fsec.push(row(n, e, true));
         } else {

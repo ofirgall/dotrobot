@@ -2,7 +2,7 @@
 //! results land in an in-memory cache keyed by argv, with the time they were fetched.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -145,10 +145,7 @@ impl Pool {
     }
 
     pub fn recv_timeout(&self, d: Duration) -> Option<Msg> {
-        match self.rx.recv_timeout(d) {
-            Ok(m) => Some(m),
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => None,
-        }
+        self.rx.recv_timeout(d).ok()
     }
 }
 
@@ -216,10 +213,31 @@ mod tests {
         // One worker, busy for a while with the first job: the next two wait in the queue.
         let fake = FakeBackend::new().delay_for(&["slow"], Duration::from_millis(300));
         let pool = Pool::new(Arc::new(fake), 1);
-        pool.submit(None, Job::Query { key: v(&["slow"]), run: v(&["slow"]) });
+        pool.submit(
+            None,
+            Job::Query {
+                key: v(&["slow"]),
+                run: v(&["slow"]),
+            },
+        );
         std::thread::sleep(Duration::from_millis(50));
-        assert!(pool.submit(Some(1), Job::Query { key: v(&["a"]), run: v(&["a"]) }).is_empty());
-        let dropped = pool.submit(Some(1), Job::Query { key: v(&["b"]), run: v(&["b"]) });
+        assert!(
+            pool.submit(
+                Some(1),
+                Job::Query {
+                    key: v(&["a"]),
+                    run: v(&["a"])
+                }
+            )
+            .is_empty()
+        );
+        let dropped = pool.submit(
+            Some(1),
+            Job::Query {
+                key: v(&["b"]),
+                run: v(&["b"]),
+            },
+        );
         assert_eq!(dropped, vec![v(&["a"])]);
         let mut got = Vec::new();
         while got.len() < 2 {
@@ -241,7 +259,13 @@ mod tests {
             .with(&["status", "--refresh"], usage)
             .with_data(&["status"], serde_json::json!({"ok": 1}));
         let pool = Pool::new(Arc::new(fake), 1);
-        pool.submit(None, Job::Query { key: v(&["status"]), run: v(&["status", "--refresh"]) });
+        pool.submit(
+            None,
+            Job::Query {
+                key: v(&["status"]),
+                run: v(&["status", "--refresh"]),
+            },
+        );
         match pool.recv_timeout(Duration::from_secs(5)) {
             Some(Msg::Loaded { key, report }) => {
                 assert_eq!(key, v(&["status"]));

@@ -122,7 +122,8 @@ impl<'a> Ctx<'a> {
     }
 
     pub fn ago(&self, ts: &str) -> String {
-        crate::util::parse_time(ts).map_or_else(|| ts.to_string(), |t| crate::util::ago(t, self.now))
+        crate::util::parse_time(ts)
+            .map_or_else(|| ts.to_string(), |t| crate::util::ago(t, self.now))
     }
 }
 
@@ -131,7 +132,10 @@ pub fn error_lines(r: &Report, ascii: bool) -> Vec<Line> {
     let mut out = Vec::new();
     for d in &r.errors {
         out.push(Line::new(vec![
-            Span::new(format!("{} ", crate::theme::state_symbol(State::Failed, ascii)), Tok::Err),
+            Span::new(
+                format!("{} ", crate::theme::state_symbol(State::Failed, ascii)),
+                Tok::Err,
+            ),
             Span::plain(sentence(&d.message)),
         ]));
         let mut detail = vec![d.code.clone()];

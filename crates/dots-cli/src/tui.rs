@@ -20,7 +20,10 @@ const HINT: &str = "Run `dots status` for the same overview as text.";
 fn usage_error(command: &str, detail: &str, hint: &str) -> Report {
     let mut d = Diagnostic::from_code(
         "usage-error",
-        &[("detail", detail), ("help", &format!("dots {command} --help"))],
+        &[
+            ("detail", detail),
+            ("help", &format!("dots {command} --help")),
+        ],
     );
     if !hint.is_empty() {
         d.hint = hint.to_string();
@@ -153,7 +156,11 @@ impl Backend for CliBackend {
             }
         };
         if matches!(cli.command, Some(Cmd::Ui { .. } | Cmd::Complete { .. })) {
-            return usage_error(name, &format!("`dots {name}` does not run inside `dots ui`."), "");
+            return usage_error(
+                name,
+                &format!("`dots {name}` does not run inside `dots ui`."),
+                "",
+            );
         }
         let mut opts = cli.global.to_options();
         if opts.home.is_none() {
@@ -196,5 +203,57 @@ impl Backend for CliBackend {
                 ExitCode::Error.code()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn backend(home: Option<&std::path::Path>) -> CliBackend {
+        CliBackend {
+            base: GlobalOptions {
+                home: home.map(|h| h.to_path_buf()),
+                ..GlobalOptions::default()
+            },
+        }
+    }
+
+    fn argv(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_bad_argument_is_a_usage_error_report() {
+        let r = backend(None).run(&argv(&["status", "--bogus"]));
+        assert_eq!(r.command, "status");
+        assert_eq!(r.exit, ExitCode::Usage);
+        assert_eq!(r.errors[0].code, "usage-error");
+    }
+
+    #[test]
+    fn ui_does_not_start_inside_ui() {
+        let r = backend(None).run(&argv(&["ui"]));
+        assert_eq!(r.exit, ExitCode::Usage);
+    }
+
+    #[test]
+    fn queries_run_in_process_under_the_same_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let r = backend(Some(tmp.path())).run(&argv(&["facts"]));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.command, "facts");
+        assert!(r.data.get("facts").is_some());
+    }
+
+    #[test]
+    fn the_terminal_command_carries_the_base_flags() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut b = backend(Some(tmp.path()));
+        b.base.offline = true;
+        let flags = b.base_flags();
+        assert_eq!(flags[0], "--home");
+        assert_eq!(flags[1], tmp.path().as_os_str());
+        assert_eq!(flags[2], "--offline");
     }
 }

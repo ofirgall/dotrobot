@@ -29,10 +29,15 @@ impl Panel for Machine {
             Data::Failed(lines, _) => return failed("Machine", lines),
             Data::Ready(d, _) => d,
         };
-        let fact = |k: &str| d.get("facts").and_then(|f| f.get(k)).and_then(|f| f.get("value"));
+        let fact = |k: &str| {
+            d.get("facts")
+                .and_then(|f| f.get(k))
+                .and_then(|f| f.get("value"))
+        };
         let host = fact("hostname").map(scalar).unwrap_or_default();
         let mut pane = Pane::new("Machine");
-        pane.headline.push(Line::new(vec![Span::accent(host).bold()]));
+        pane.headline
+            .push(Line::new(vec![Span::accent(host).bold()]));
         let chain: Vec<String> = arr(d, "platform_chain").iter().map(scalar).collect();
         let tags: Vec<String> = arr(d, "tags").iter().map(scalar).collect();
         let mut about = Section::new("This machine");
@@ -40,7 +45,10 @@ impl Panel for Machine {
             "platform",
             vec![Span::muted("platform"), Span::plain(chain.join(" › "))],
         ));
-        about.push(Row::new("arch", vec![Span::muted("arch"), Span::plain(s(d, "arch"))]));
+        about.push(Row::new(
+            "arch",
+            vec![Span::muted("arch"), Span::plain(s(d, "arch"))],
+        ));
         about.push(Row::new(
             "tags",
             vec![

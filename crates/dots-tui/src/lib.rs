@@ -88,8 +88,8 @@ fn run_in_terminal(backend: &dyn Backend, argv: &[String]) -> i32 {
 
 /// Render one frame into a string, one line per terminal row (for tests and snapshots).
 pub fn render_to_string(app: &mut App, width: u16, height: u16) -> String {
-    let mut term = Terminal::new(ratatui::backend::TestBackend::new(width, height))
-        .expect("a test terminal");
+    let mut term =
+        Terminal::new(ratatui::backend::TestBackend::new(width, height)).expect("a test terminal");
     term.draw(|f| app.draw(f)).expect("drawing");
     buffer_text(term.backend().buffer())
 }

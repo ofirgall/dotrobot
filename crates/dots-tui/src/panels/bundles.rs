@@ -104,7 +104,8 @@ fn bundle(b: &Value, all: &[Value], cx: &Ctx) -> Pane {
             let n = scalar(i);
             let known = all.iter().any(|x| s(x, "name") == n);
             let row = if known {
-                Row::new(format!("{key}-{n}"), vec![Span::accent(n.clone())]).target(Node::Bundle(n))
+                Row::new(format!("{key}-{n}"), vec![Span::accent(n.clone())])
+                    .target(Node::Bundle(n))
             } else {
                 // `machine` (machine.toml) includes bundles but is not one.
                 Row::new(
@@ -128,7 +129,9 @@ fn bundle(b: &Value, all: &[Value], cx: &Ctx) -> Pane {
                 Span::muted(if applies {
                     String::new()
                 } else {
-                    opt(p, "reason").unwrap_or("does not apply here").to_string()
+                    opt(p, "reason")
+                        .unwrap_or("does not apply here")
+                        .to_string()
                 }),
             ],
         )

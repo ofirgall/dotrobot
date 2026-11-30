@@ -40,11 +40,24 @@ pub struct ViewState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
     Normal,
-    Filter { input: String },
-    Command { input: String },
-    Menu { title: String, items: Vec<RowAction>, cursor: usize },
-    Confirm { action: RowAction, yes: bool },
-    Help { scroll: usize },
+    Filter {
+        input: String,
+    },
+    Command {
+        input: String,
+    },
+    Menu {
+        title: String,
+        items: Vec<RowAction>,
+        cursor: usize,
+    },
+    Confirm {
+        action: RowAction,
+        yes: bool,
+    },
+    Help {
+        scroll: usize,
+    },
 }
 
 /// The status bar message.
@@ -186,7 +199,10 @@ impl App {
     // ------------------------------------------------------------------ panes and the chain
 
     fn panel_for(&self, node: &Node) -> Option<&dyn Panel> {
-        self.panels.iter().find(|p| p.owns(node)).map(|p| p.as_ref())
+        self.panels
+            .iter()
+            .find(|p| p.owns(node))
+            .map(|p| p.as_ref())
     }
 
     pub(crate) fn queries_for(&self, node: &Node) -> Vec<Argv> {
@@ -206,7 +222,10 @@ impl App {
         let mut sec = Section::new("");
         for (i, p) in self.panels.iter().enumerate() {
             let n = p.attention(&cx);
-            let mut cells = vec![Span::muted(format!("{}", i + 1)), Span::plain(p.view().title())];
+            let mut cells = vec![
+                Span::muted(format!("{}", i + 1)),
+                Span::plain(p.view().title()),
+            ];
             cells.push(if n > 0 {
                 Span::new(n.to_string(), Tok::Warn)
             } else {
@@ -319,8 +338,15 @@ impl App {
     pub(crate) fn window(&mut self, ncols: usize) -> (usize, Vec<Column>) {
         let top = self.top();
         // Two columns or fewer: the focused list and what is under it; wider: its parent too.
-        let start = if ncols <= 2 { top } else { top.saturating_sub(1) };
-        let mut cols: Vec<Column> = self.stack[start..=top].iter().map(|n| self.column(n)).collect();
+        let start = if ncols <= 2 {
+            top
+        } else {
+            top.saturating_sub(1)
+        };
+        let mut cols: Vec<Column> = self.stack[start..=top]
+            .iter()
+            .map(|n| self.column(n))
+            .collect();
         // Make sure every stacked column's cursor sits on the next node (after a jump).
         while cols.len() < ncols {
             let Some(next) = self.child(cols.last().expect("at least the focused column")) else {
@@ -652,7 +678,9 @@ impl App {
                     self.scroll_key(&k, if a == Action::PreviewDown { 3 } else { -3 });
                 }
             }
-            Action::NextSection | Action::PrevSection => self.jump_section(a == Action::NextSection),
+            Action::NextSection | Action::PrevSection => {
+                self.jump_section(a == Action::NextSection)
+            }
             Action::Filter => {
                 let key = self.focused_node().key();
                 let input = self.filters.get(&key).cloned().unwrap_or_default();
@@ -739,7 +767,11 @@ impl App {
             return;
         }
         let next = if forward {
-            starts.iter().copied().find(|&s| s > cur).unwrap_or(starts[0])
+            starts
+                .iter()
+                .copied()
+                .find(|&s| s > cur)
+                .unwrap_or(starts[0])
         } else {
             let this = starts.iter().copied().rfind(|&s| s <= cur).unwrap_or(0);
             if this < cur {
@@ -768,7 +800,11 @@ impl App {
     }
 
     fn bound_action(&mut self, a: Action) {
-        match self.available_actions().into_iter().find(|x| x.action == Some(a)) {
+        match self
+            .available_actions()
+            .into_iter()
+            .find(|x| x.action == Some(a))
+        {
             Some(x) => self.trigger(x),
             None => self.say_plain(format!("Nothing to {} here.", a.name().replace('_', " "))),
         }
@@ -871,7 +907,11 @@ impl App {
                     self.wheel(c, down);
                 } else if let Mode::Help { scroll } = self.mode {
                     self.mode = Mode::Help {
-                        scroll: if down { scroll + WHEEL } else { scroll.saturating_sub(WHEEL) },
+                        scroll: if down {
+                            scroll + WHEEL
+                        } else {
+                            scroll.saturating_sub(WHEEL)
+                        },
                     };
                 }
             }
@@ -936,7 +976,11 @@ impl App {
             self.stack.truncate(col + 1);
         } else if col > top {
             for i in top + 1..=col {
-                match self.drawn.get(i - self.drawn_start()).and_then(|(_, n)| n.clone()) {
+                match self
+                    .drawn
+                    .get(i - self.drawn_start())
+                    .and_then(|(_, n)| n.clone())
+                {
                     Some(n) => self.stack.push(n),
                     None => return, // a text preview: nothing to focus
                 }
@@ -952,13 +996,21 @@ impl App {
     }
 
     fn wheel(&mut self, col: usize, down: bool) {
-        let delta = if down { WHEEL as isize } else { -(WHEEL as isize) };
+        let delta = if down {
+            WHEEL as isize
+        } else {
+            -(WHEEL as isize)
+        };
         if col == self.top() {
             self.move_cursor(delta);
             return;
         }
         // Another column scrolls without taking the focus.
-        if let Some((key, _)) = self.drawn.get(col.wrapping_sub(self.drawn_start())).cloned() {
+        if let Some((key, _)) = self
+            .drawn
+            .get(col.wrapping_sub(self.drawn_start()))
+            .cloned()
+        {
             self.scroll_key(&key, delta);
         }
     }

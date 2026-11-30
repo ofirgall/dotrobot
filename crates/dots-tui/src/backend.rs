@@ -76,7 +76,12 @@ impl FakeBackend {
 
     pub fn count(&self, argv: &[&str]) -> usize {
         let a = owned(argv);
-        self.calls.lock().unwrap().iter().filter(|c| **c == a).count()
+        self.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| **c == a)
+            .count()
     }
 }
 
