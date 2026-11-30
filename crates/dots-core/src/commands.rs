@@ -1395,11 +1395,27 @@ fn log_data_schema() -> Value {
     let s_null = || json!({ "type": ["string", "null"] });
     json!({
         "type": "object",
-        "required": ["package", "since", "host", "entries"],
+        "required": ["package", "since", "host", "entries", "runs"],
         "properties": {
             "package": { "type": ["string", "null"] },
             "since": { "type": ["string", "null"] },
             "host": { "type": ["string", "null"] },
+            "runs": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["run", "ts", "command", "changes", "failures", "machine", "rev"],
+                    "properties": {
+                        "run": { "type": "string" },
+                        "ts": { "type": "string" },
+                        "command": s_null(),
+                        "changes": { "type": "integer", "minimum": 0 },
+                        "failures": { "type": "integer", "minimum": 0 },
+                        "machine": { "type": "string" },
+                        "rev": s_null()
+                    }
+                }
+            },
             "entries": {
                 "type": "array",
                 "items": {
