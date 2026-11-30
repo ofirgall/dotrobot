@@ -16,5 +16,9 @@ exit: 2
    latest     2.0.0
    path       machine -> all -> o1
 
+ Needed by
+
+   all  bundle lists it
+
    -> dots upgrade o1
 --- stderr ---

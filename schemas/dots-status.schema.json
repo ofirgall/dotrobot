@@ -8,6 +8,160 @@
           "minimum": 0,
           "type": "integer"
         },
+        "bundles": {
+          "description": "`--all` only: every bundle of the repo.",
+          "items": {
+            "properties": {
+              "applies": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "included_by": {
+                "description": "`machine` (the machine's own list) and the bundles that include it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "includes": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "packages": {
+                "items": {
+                  "properties": {
+                    "applies": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "state": {
+                      "enum": [
+                        "ok",
+                        "outdated",
+                        "missing",
+                        "drift",
+                        "orphan",
+                        "unmanaged",
+                        "excluded",
+                        "n/a",
+                        "pending-restart",
+                        "blocked-by-policy",
+                        "conflict",
+                        "modified",
+                        "stale",
+                        "dangling",
+                        "foreign-entries",
+                        "tampered",
+                        "pending",
+                        "done",
+                        "skipped",
+                        "auto",
+                        "failed",
+                        "running",
+                        "unknown"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "applies",
+                    "reason",
+                    "state"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "applies",
+              "reason",
+              "included_by",
+              "includes",
+              "packages"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "checked_at": {
+          "properties": {
+            "installed": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "latest": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "installed",
+            "latest"
+          ],
+          "type": "object"
+        },
+        "conditions": {
+          "items": {
+            "properties": {
+              "applies": {
+                "description": "Its verdict on this machine.",
+                "type": "boolean"
+              },
+              "expr": {
+                "description": "The `when` as written.",
+                "type": "string"
+              },
+              "from": {
+                "description": "Where it is written: `package` or `bundle <name>`.",
+                "type": "string"
+              },
+              "text": {
+                "description": "The condition in plain language.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "expr",
+              "applies",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "counts": {
           "properties": {
             "bins": {
@@ -70,6 +224,82 @@
             "bins"
           ],
           "type": "object"
+        },
+        "depends_on": {
+          "description": "The package's requirements with their constraint and current state.",
+          "items": {
+            "properties": {
+              "condition": {
+                "properties": {
+                  "applies": {
+                    "description": "Its verdict on this machine.",
+                    "type": "boolean"
+                  },
+                  "expr": {
+                    "description": "The `when` as written.",
+                    "type": "string"
+                  },
+                  "from": {
+                    "description": "Where it is written: `package` or `bundle <name>`.",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "The condition in plain language.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "expr",
+                  "applies",
+                  "text"
+                ],
+                "type": "object"
+              },
+              "constraint": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "ok",
+                  "outdated",
+                  "missing",
+                  "drift",
+                  "orphan",
+                  "unmanaged",
+                  "excluded",
+                  "n/a",
+                  "pending-restart",
+                  "blocked-by-policy",
+                  "conflict",
+                  "modified",
+                  "stale",
+                  "dangling",
+                  "foreign-entries",
+                  "tampered",
+                  "pending",
+                  "done",
+                  "skipped",
+                  "auto",
+                  "failed",
+                  "running",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "constraint",
+              "state"
+            ],
+            "type": "object"
+          },
+          "type": "array"
         },
         "description": {
           "type": [
@@ -418,6 +648,50 @@
             "type": "object"
           },
           "type": "array"
+        },
+        "needed_by": {
+          "properties": {
+            "bundles": {
+              "items": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "packages": {
+              "items": {
+                "properties": {
+                  "constraint": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "constraint"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "packages",
+            "bundles"
+          ],
+          "type": "object"
         },
         "overrides": {
           "items": {

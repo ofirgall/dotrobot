@@ -12,7 +12,9 @@ mod theme;
 mod tier;
 mod ui;
 
-pub use config::{IconSet, ThemeChoice, Toggle, UiConfig};
+pub use config::{
+    CacheTtls, HomeChoice, IconSet, Previewers, ThemeChoice, Toggle, UiConfig, parse_duration,
+};
 pub use emit::{emit, load_config};
 pub use layout::{truncate_end, truncate_middle, width};
 pub use pager::{page, run_pager};

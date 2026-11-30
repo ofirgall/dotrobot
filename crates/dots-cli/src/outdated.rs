@@ -1,6 +1,7 @@
 //! `dots outdated`: packages with a newer version available. Refreshes the latest-version
-//! cache (`<cache>/latest/<provider>.json`, 6 hour TTL) unless `--offline`; `--refresh` forces
-//! a fetch. `status` reads the same cache and never fetches.
+//! cache (`<cache>/latest/<provider>.json`, 6 hour TTL, `ui.toml` `[cache] latest`) unless
+//! `--offline`; `--refresh` forces a fetch (and re-asks the providers what is installed).
+//! `status` reads the same cache and never fetches, except under its own `--refresh`.
 
 use std::collections::BTreeMap;
 
@@ -14,8 +15,8 @@ use serde_json::json;
 
 use crate::app::Context;
 use crate::inspect::{
-    CacheFile, LatestCache, LatestRequest, Loaded, cached_latest, is_outdated, load, now_secs,
-    par_map,
+    CacheFile, InstalledCachePolicy, LatestCache, LatestRequest, Loaded, cache_ttls, cached_latest,
+    checked_at, is_outdated, latest_checked, load_with, now_secs, par_map,
 };
 
 /// One provider call: the shared instance with all its specs, or a package's own instance.
@@ -26,11 +27,12 @@ struct Job<'a> {
 }
 
 /// Ask the providers whose cache is missing, stale or forced. Failures keep the old cache.
-fn refresh(
+pub(crate) fn refresh(
     l: &Loaded,
     cache: &LatestCache,
     reqs: &[LatestRequest],
     force: bool,
+    ttl_secs: u64,
     warnings: &mut Vec<Diagnostic>,
 ) {
     let now = now_secs();
@@ -41,7 +43,7 @@ fn refresh(
     let mut jobs: Vec<Job> = Vec::new();
     for (id, rs) in &by_provider {
         let covered = cache.load(id).is_some_and(|f| {
-            f.fresh(now) && rs.iter().all(|r| f.versions.contains_key(&r.spec.name))
+            f.fresh(now, ttl_secs) && rs.iter().all(|r| f.versions.contains_key(&r.spec.name))
         });
         if covered && !force {
             continue;
@@ -113,7 +115,8 @@ fn refresh(
 }
 
 pub fn run(ctx: &Context, pkgs: &[String], force: bool) -> Report {
-    let l = match load(ctx, "outdated") {
+    let policy = InstalledCachePolicy::new(ctx, force);
+    let l = match load_with(ctx, "outdated", Some(&policy)) {
         Ok(l) => l,
         Err(r) => return *r,
     };
@@ -140,7 +143,14 @@ pub fn run(ctx: &Context, pkgs: &[String], force: bool) -> Report {
         .collect();
     let mut warnings = l.warnings.clone();
     if !offline {
-        refresh(&l, &cache, &reqs, force, &mut warnings);
+        refresh(
+            &l,
+            &cache,
+            &reqs,
+            force,
+            cache_ttls(&ctx.dirs).latest.as_secs(),
+            &mut warnings,
+        );
     }
     let cached = cache.load_all();
 
@@ -190,6 +200,10 @@ pub fn run(ctx: &Context, pkgs: &[String], force: bool) -> Report {
     let data = json!({
         "offline": offline,
         "refreshed": !offline,
+        "checked_at": checked_at(
+            l.installed_checked,
+            latest_checked(&cached, reqs.iter().map(|r| r.provider.as_str())),
+        ),
         "packages": rows,
         "outdated": outdated.len(),
         "unknown": unknown,

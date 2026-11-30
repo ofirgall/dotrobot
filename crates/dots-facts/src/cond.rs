@@ -203,7 +203,7 @@ pub struct EvalCtx<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Key {
+pub enum Key {
     Fact(String),
     Provider(String),
     Tag,
@@ -212,7 +212,7 @@ enum Key {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Op {
+pub enum Op {
     Eq,
     Ne,
     Lt,
@@ -222,14 +222,14 @@ enum Op {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Lit {
+pub enum Lit {
     Str(String),
     Num(String),
     Bool(bool),
 }
 
 impl Lit {
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         match self {
             Lit::Str(s) | Lit::Num(s) => s.clone(),
             Lit::Bool(b) => b.to_string(),
@@ -238,7 +238,7 @@ impl Lit {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Node {
+pub enum Node {
     Const(bool),
     All(Vec<Node>),
     Any(Vec<Node>),
@@ -278,6 +278,11 @@ impl Condition {
             ));
         }
         Ok(Condition { root })
+    }
+
+    /// The parsed tree, for callers that phrase a condition in words.
+    pub fn root(&self) -> &Node {
+        &self.root
     }
 
     pub fn eval(&self, ctx: &EvalCtx) -> Result<bool, CondError> {

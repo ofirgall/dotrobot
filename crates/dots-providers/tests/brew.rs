@@ -648,7 +648,9 @@ fn real_brew_read_only() {
         return;
     };
     assert!(bin_path.ends_with("bin/brew"));
-    let rec = Arc::new(RecordingRunner::wrapping(Arc::new(dots_providers::RealRunner)));
+    let rec = Arc::new(RecordingRunner::wrapping(Arc::new(
+        dots_providers::RealRunner,
+    )));
     ctx.runner = rec.clone();
     let m = p.installed(&ctx).expect("brew info --json=v2 --installed");
     assert_eq!(rec.count(), 1);

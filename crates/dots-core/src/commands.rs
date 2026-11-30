@@ -85,6 +85,7 @@ pub fn schema_for(command: &str) -> Value {
     });
     let data = match command {
         "facts" => facts_data_schema(),
+        "todo" => todo_data_schema(),
         "why" => why_data_schema(),
         "lint" => lint_data_schema(),
         "init" => init_data_schema(),
@@ -131,8 +132,21 @@ pub fn schema_for(command: &str) -> Value {
 fn facts_data_schema() -> Value {
     json!({
         "type": "object",
-        "required": ["facts", "platform_chain", "arch", "tags"],
+        "required": ["facts", "platform_chain", "arch", "tags", "skipped"],
         "properties": {
+            "skipped": {
+                "description": "The bundles and packages the repo defines that do not apply on this machine, with the plain-language reason.",
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["kind", "name", "reason"],
+                    "properties": {
+                        "kind": { "enum": ["bundle", "package"] },
+                        "name": { "type": "string" },
+                        "reason": { "type": "string" }
+                    }
+                }
+            },
             "facts": {
                 "type": "object",
                 "additionalProperties": {
@@ -148,6 +162,54 @@ fn facts_data_schema() -> Value {
             "platform_chain": { "type": "array", "items": { "type": "string" } },
             "arch": { "type": "string" },
             "tags": { "type": "array", "items": { "type": "string" } }
+        }
+    })
+}
+
+/// `dots todo` data. The list has `pending`, `actions` and `settings`; `show`, `done`, `skip` and
+/// `reopen` return one action; `check` returns what it closed. Every action carries its markdown
+/// `body`, so the whole list can be read in one call.
+fn todo_data_schema() -> Value {
+    let nullable_str = json!({ "type": ["string", "null"] });
+    let action = json!({
+        "type": "object",
+        "required": ["id", "package", "title", "status", "revision", "after", "check",
+                     "requires", "interactive", "at", "note", "body"],
+        "properties": {
+            "id": { "type": "string" },
+            "package": { "type": "string" },
+            "title": { "type": "string" },
+            "status": { "enum": ["pending", "done", "skipped", "auto"] },
+            "revision": { "type": "integer", "minimum": 0 },
+            "after": { "type": "string" },
+            "check": { "type": "boolean" },
+            "requires": { "type": "array", "items": { "type": "string" } },
+            "interactive": { "type": "boolean" },
+            "at": nullable_str,
+            "note": nullable_str,
+            "body": { "type": "string", "description": "The markdown without its front matter." }
+        }
+    });
+    json!({
+        "type": "object",
+        "properties": {
+            "pending": { "type": "integer", "minimum": 0 },
+            "actions": { "type": "array", "items": action },
+            "settings": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["package", "reason"],
+                    "properties": {
+                        "package": { "type": "string" },
+                        "reason": { "type": "string" }
+                    }
+                }
+            },
+            "checked": { "type": "integer", "minimum": 0 },
+            "closed": { "type": "array", "items": { "type": "string" } },
+            "reopened": { "type": "array", "items": { "type": "string" } },
+            "not_yet": { "type": "array", "items": { "type": "string" } }
         }
     })
 }
@@ -1036,6 +1098,16 @@ fn state_words() -> Value {
     json!({ "enum": crate::State::ALL.iter().map(|s| s.word()).collect::<Vec<_>>() })
 }
 
+/// `checked_at`: the oldest fetch time of the cached installed and latest answers a report used.
+fn checked_at_schema() -> Value {
+    let ts = json!({ "type": ["string", "null"], "format": "date-time" });
+    json!({
+        "type": "object",
+        "required": ["installed", "latest"],
+        "properties": { "installed": ts, "latest": ts }
+    })
+}
+
 /// `dots status` data: the summary and `--all` views (`items`, `counts`) or one package's deep
 /// view (`view = "package"`).
 fn status_data_schema() -> Value {
@@ -1063,11 +1135,22 @@ fn status_data_schema() -> Value {
     });
     let counts =
         json!({ "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } });
+    let verdict = json!({
+        "type": "object",
+        "required": ["expr", "applies", "text"],
+        "properties": {
+            "expr": { "type": "string", "description": "The `when` as written." },
+            "applies": { "type": "boolean", "description": "Its verdict on this machine." },
+            "text": { "type": "string", "description": "The condition in plain language." },
+            "from": { "type": "string", "description": "Where it is written: `package` or `bundle <name>`." }
+        }
+    });
     json!({
         "type": "object",
         "required": ["view", "header"],
         "properties": {
             "view": { "enum": ["summary", "all", "package"] },
+            "checked_at": checked_at_schema(),
             "header": {
                 "type": "object",
                 "required": ["root", "branch", "commit", "dirty", "machine", "platform", "os",
@@ -1094,6 +1177,39 @@ fn status_data_schema() -> Value {
                 }
             },
             "items": { "type": "array", "items": item },
+            "bundles": {
+                "description": "`--all` only: every bundle of the repo.",
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["name", "description", "applies", "reason", "included_by",
+                                 "includes", "packages"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "description": nullable_str,
+                        "applies": { "type": "boolean" },
+                        "reason": nullable_str,
+                        "included_by": {
+                            "description": "`machine` (the machine's own list) and the bundles that include it.",
+                            "type": "array", "items": { "type": "string" }
+                        },
+                        "includes": { "type": "array", "items": { "type": "string" } },
+                        "packages": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["name", "applies", "reason", "state"],
+                                "properties": {
+                                    "name": { "type": "string" },
+                                    "applies": { "type": "boolean" },
+                                    "reason": nullable_str,
+                                    "state": state_words()
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "package": { "type": "string" },
             "description": nullable_str,
             "state": state_words(),
@@ -1110,6 +1226,46 @@ fn status_data_schema() -> Value {
                 }
             },
             "inclusion": nullable_str,
+            "depends_on": {
+                "description": "The package's requirements with their constraint and current state.",
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["name", "constraint", "state"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "constraint": nullable_str,
+                        "state": state_words(),
+                        "condition": verdict
+                    }
+                }
+            },
+            "needed_by": {
+                "type": "object",
+                "required": ["packages", "bundles"],
+                "properties": {
+                    "packages": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "constraint"],
+                            "properties": {
+                                "name": { "type": "string" },
+                                "constraint": nullable_str
+                            }
+                        }
+                    },
+                    "bundles": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["name"],
+                            "properties": { "name": { "type": "string" } }
+                        }
+                    }
+                }
+            },
+            "conditions": { "type": "array", "items": verdict },
             "files": { "type": "array", "items": item },
             "todos": { "type": "array", "items": item },
             "env": {
@@ -1157,10 +1313,11 @@ fn outdated_data_schema() -> Value {
     let nullable_str = json!({ "type": ["string", "null"] });
     json!({
         "type": "object",
-        "required": ["offline", "refreshed", "packages", "outdated", "unknown"],
+        "required": ["offline", "refreshed", "checked_at", "packages", "outdated", "unknown"],
         "properties": {
             "offline": { "type": "boolean" },
             "refreshed": { "type": "boolean" },
+            "checked_at": checked_at_schema(),
             "outdated": { "type": "integer", "minimum": 0 },
             "unknown": { "type": "array", "items": { "type": "string" } },
             "packages": {

@@ -2,6 +2,10 @@ exit: 2
 {
   "data": {
     "attention": 4,
+    "checked_at": {
+      "installed": "<ts>",
+      "latest": "<ts>"
+    },
     "counts": {
       "bins": {},
       "files": {

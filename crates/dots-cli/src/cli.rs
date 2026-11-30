@@ -127,13 +127,16 @@ pub enum Cmd {
         check: bool,
     },
     /// Show what is healthy and what needs attention
-    #[command(override_usage = "dots status [<pkg>] [--all] [--strict]")]
+    #[command(override_usage = "dots status [<pkg>] [--all] [--strict] [--refresh]")]
     Status {
         pkg: Option<String>,
         #[arg(long)]
         all: bool,
         #[arg(long)]
         strict: bool,
+        /// Ask providers again, ignoring the cache TTLs
+        #[arg(long)]
+        refresh: bool,
     },
     /// List packages with newer versions available
     #[command(override_usage = "dots outdated [<pkg>...] [--refresh]")]
@@ -521,6 +524,8 @@ pub enum TodoAction {
     },
     /// Skip a manual action
     Skip { id: String },
+    /// Make a done, skipped or closed manual action pending again
+    Reopen { id: String },
     /// Re-run the automatic checks
     Check,
 }

@@ -1,6 +1,12 @@
 exit: 2
 {
   "data": {
+    "checked_at": {
+      "installed": "<ts>",
+      "latest": "<ts>"
+    },
+    "conditions": [],
+    "depends_on": [],
     "description": null,
     "detail": "",
     "env": {
@@ -12,6 +18,14 @@ exit: 2
     "header": null,
     "history": [],
     "inclusion": "machine → all → o1",
+    "needed_by": {
+      "bundles": [
+        {
+          "name": "all"
+        }
+      ],
+      "packages": []
+    },
     "overrides": [],
     "package": "o1",
     "provider": {

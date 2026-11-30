@@ -27,9 +27,12 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
         Some(Cmd::Facts) => facts(ctx),
         Some(Cmd::Why { pkg }) => crate::why::run(ctx, pkg),
         None => crate::status::dashboard_cmd(ctx),
-        Some(Cmd::Status { pkg, all, strict }) => {
-            crate::status::run(ctx, pkg.as_deref(), *all, *strict)
-        }
+        Some(Cmd::Status {
+            pkg,
+            all,
+            strict,
+            refresh,
+        }) => crate::status::run(ctx, pkg.as_deref(), *all, *strict, *refresh),
         Some(Cmd::Outdated { pkgs, refresh }) => crate::outdated::run(ctx, pkgs, *refresh),
         Some(Cmd::Which { bin }) => crate::bins::which_cmd(ctx, bin),
         Some(Cmd::Bins {
@@ -207,13 +210,16 @@ fn facts(ctx: &Context) -> Report {
     let mut warnings = m.warnings.clone();
     // Platform parents live in the effective repo (overrides can declare `[platforms]`); a
     // missing or broken repo only costs those.
-    let chain = match crate::context::load_repo(ctx, None) {
-        Ok(rc) => rc.chain,
+    let (chain, skipped) = match crate::context::load_repo(ctx, None) {
+        Ok(rc) => {
+            let skipped = crate::inventory::skipped(&rc);
+            (rc.chain, skipped)
+        }
         Err((errors, _)) => {
             if m.root.join("dots.toml").is_file() {
                 warnings.extend(errors.into_iter().take(1));
             }
-            crate::context::build_chain(&m, None)
+            (crate::context::build_chain(&m, None), Vec::new())
         }
     };
     let f = &m.facts;
@@ -235,6 +241,7 @@ fn facts(ctx: &Context) -> Report {
             "platform_chain": chain.levels(),
             "arch": chain.arch(),
             "tags": tags,
+            "skipped": skipped,
         }),
     );
     report.warnings = warnings;
