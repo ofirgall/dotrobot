@@ -1501,3 +1501,24 @@ fn a_column_gets_all_its_queries_while_the_workers_are_busy() {
     assert_eq!(b.count(&["status", "git"]), 2, "{screen}");
     assert!(!screen.contains("What differs"), "{screen}");
 }
+
+#[test]
+fn a_files_only_package_has_no_provider_or_versions() {
+    let mut status = fixture()["status git"].clone();
+    status["detail"] = "files only".into();
+    status["provider"] = Value::Null;
+    status["versions"] = serde_json::json!({ "wanted": "latest" });
+    let b = backend();
+    b.set(&["status", "git"], Report::ok("status", status));
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    app.stack = vec![
+        Node::Views,
+        Node::View(ViewId::Packages),
+        Node::Package("git".into()),
+    ];
+    let screen = settle(&mut app, 160, 45);
+    assert!(screen.contains("~/.gitconfig"), "{screen}");
+    assert!(!screen.contains("Versions"), "{screen}");
+    assert!(!screen.contains("Provider"), "{screen}");
+}

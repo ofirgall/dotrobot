@@ -629,7 +629,7 @@ Keys are bound to action names. The defaults are below; `ui.toml` `[keys]` rebin
 | `command` | `:` | run any `dots` command (CLI syntax) |
 | `menu` | `.` | the action menu of the highlighted item |
 | `help` | `?` | every key as currently bound |
-| `quit` | `q` `Esc` | quit |
+| `quit` | `q` `Esc` | quit (`Esc` first closes an overlay, clears the filter, goes back, then returns to Home; it quits only from Home) |
 | `tick` | `Space` | todo: done, or pending again |
 | `skip` | `s` | todo: skip |
 | `check` | `c` | todo: run the self-checks |

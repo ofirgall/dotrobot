@@ -296,10 +296,11 @@ fn package(name: &str, cx: &Ctx) -> Pane {
 
     if let Some(d) = deep {
         // Provider choice.
-        // (A package of files only has no provider to choose.)
-        if let Some(p) = d.get("provider").filter(|p| !p.is_null()).filter(|p| {
+        // (A package of files only has no provider to choose, and no versions.)
+        let provider = d.get("provider").filter(|p| !p.is_null()).filter(|p| {
             p.get("chosen").is_some_and(|c| !c.is_null()) || !arr(p, "candidates").is_empty()
-        }) {
+        });
+        if let Some(p) = provider {
             let chosen = p.get("chosen").map(|c| s(c, "id")).unwrap_or("");
             let mut sec = Section::new("Provider").summary(vec![Span::accent(chosen)]);
             match opt(p, "ranking") {
@@ -339,7 +340,12 @@ fn package(name: &str, cx: &Ctx) -> Pane {
         }
 
         // Versions.
-        if let Some(v) = d.get("versions") {
+        if let Some(v) = d.get("versions").filter(|v| {
+            provider.is_some()
+                || ["installed", "locked", "latest"]
+                    .iter()
+                    .any(|k| opt(v, k).is_some())
+        }) {
             let mut sec = Section::new("Versions");
             for k in ["wanted", "installed", "locked", "latest"] {
                 let val = opt(v, k).unwrap_or("-");
