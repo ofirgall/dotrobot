@@ -115,8 +115,9 @@ impl RowAction {
         self.terminal = true;
         self
     }
+    /// The command this runs, as typed in a shell (`dots todo done x`).
     pub fn command_line(&self) -> String {
-        crate::cmdline::display(&self.argv)
+        format!("dots {}", crate::cmdline::display(&self.argv))
     }
 }
 

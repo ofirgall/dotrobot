@@ -31,6 +31,9 @@ pub struct ViewState {
     pub cursor: usize,
     pub key: Option<String>,
     pub scroll: usize,
+    /// The user put the cursor here (or acted on the row): it follows that row when the list
+    /// changes. Until then it stays on the first rows as data arrives.
+    pub chosen: bool,
 }
 
 /// What has the keyboard.
@@ -85,6 +88,8 @@ pub struct App {
     pending_terminal: Option<Argv>,
     /// A `:` query whose headline goes to the status bar when it arrives.
     awaiting: Option<Argv>,
+    /// Actions submitted and not finished yet.
+    acting: usize,
     pub(crate) dirty: bool,
 }
 
@@ -116,6 +121,7 @@ impl App {
             mouse: opts.mouse,
             pending_terminal: None,
             awaiting: None,
+            acting: 0,
             dirty: true,
         };
         let problems: Vec<String> = opts
@@ -252,7 +258,8 @@ impl App {
             st.cursor = 0;
             return 0;
         }
-        if let Some(k) = &st.key
+        if st.chosen
+            && let Some(k) = &st.key
             && let Some(i) = pane.rows().position(|(_, r)| &r.key == k)
         {
             st.cursor = i;
@@ -271,6 +278,7 @@ impl App {
         }
         st.cursor = i.min(n - 1);
         st.key = pane.row(st.cursor).map(|r| r.key.clone());
+        st.chosen = true;
         self.dirty = true;
     }
 
@@ -407,6 +415,7 @@ impl App {
                 self.cache.store(key, report, now);
             }
             Msg::Acted { argv, report } => {
+                self.acting = self.acting.saturating_sub(1);
                 let line = ran_line(&argv, Some(&report), self.ascii);
                 self.say(line);
                 self.cache.invalidate_all(false);
@@ -416,7 +425,7 @@ impl App {
 
     /// Something is still loading.
     pub fn busy(&self) -> bool {
-        self.cache.loading().next().is_some()
+        self.acting > 0 || self.cache.loading().next().is_some()
     }
 
     /// After a child `dots` had the terminal.
@@ -583,6 +592,11 @@ impl App {
         self.column(self.focused_node())
     }
 
+    /// The key of the highlighted row in the focused column (tests and scripts).
+    pub fn selected_key(&mut self) -> Option<String> {
+        self.selected_row().map(|r| r.key)
+    }
+
     fn selected_row(&mut self) -> Option<Row> {
         let col = self.focused_column();
         let i = self.cursor_of(&col.key, &col.pane);
@@ -704,6 +718,7 @@ impl App {
         let st = self.states.entry(Node::Views.key()).or_default();
         st.key = Some(v.title().to_string());
         st.cursor = v.index();
+        st.chosen = true;
     }
 
     fn jump_section(&mut self, forward: bool) {
@@ -789,6 +804,9 @@ impl App {
     }
 
     fn execute(&mut self, a: RowAction) {
+        // Keep the acted-on row highlighted when the action moves it.
+        let key = self.focused_node().key();
+        self.states.entry(key).or_default().chosen = true;
         if a.terminal {
             self.pending_terminal = Some(a.argv);
         } else {
@@ -827,6 +845,7 @@ impl App {
                     Span::muted("running: "),
                     Span::hint(format!("dots {}", cmdline::display(&argv))),
                 ]));
+                self.acting += 1;
                 self.pool.submit(None, Job::Action { argv });
             }
         }

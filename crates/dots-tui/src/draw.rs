@@ -121,15 +121,17 @@ pub fn wrap(line: &Line, w: usize) -> Vec<Line> {
     out
 }
 
-/// Narrow the widest cells until a row fits in `inner` (with two-cell gaps), keeping the
-/// last cell at least a third of the line so the text that matters stays readable.
+/// Narrow the widest leading cells until a row fits in `inner` (with two-cell gaps). The last
+/// cell keeps a few cells of its own and takes the cut beyond that; leading cells (the state
+/// word, the name) are never cut below 10 cells, so the words that matter stay readable.
 fn shrink(ws: &mut [usize], inner: usize) {
+    const FLOOR: usize = 10;
     let n = ws.len();
     if n < 2 {
         return;
     }
     let gaps = 2 * (n - 1);
-    let budget = inner.saturating_sub(gaps + (inner / 3).min(ws[n - 1]));
+    let budget = inner.saturating_sub(gaps + ws[n - 1].min(6));
     loop {
         let total: usize = ws[..n - 1].iter().sum();
         if total <= budget {
@@ -138,7 +140,7 @@ fn shrink(ws: &mut [usize], inner: usize) {
         let Some((i, w)) = ws[..n - 1].iter().copied().enumerate().max_by_key(|(_, w)| *w) else {
             return;
         };
-        if w <= 4 {
+        if w <= FLOOR {
             return;
         }
         ws[i] = w - 1;

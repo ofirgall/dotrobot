@@ -1,0 +1,130 @@
+{
+  "status --all": {
+    "view": "all",
+    "attention": 5,
+    "header": {
+      "root": "~/dotfiles",
+      "branch": "main",
+      "commit": "1a2b3c4",
+      "dirty": false,
+      "machine": "laptop",
+      "os": "macos",
+      "arch": "aarch64",
+      "platform": ["any", "unix", "macos"],
+      "tags": ["work"]
+    },
+    "checked_at": { "installed": "2026-06-01T11:50:00Z", "latest": "2026-06-01T09:00:00Z" },
+    "counts": {
+      "packages": { "ok": 2, "outdated": 1, "drift": 1, "missing": 1, "unmanaged": 1 },
+      "files": { "ok": 1, "drift": 1 }
+    },
+    "items": [
+      { "area": "packages", "name": "ripgrep", "package": "ripgrep", "provider": "brew", "state": "ok", "have": "14.1.0", "want": "latest", "latest": "14.1.0", "detail": "", "hints": [] },
+      { "area": "packages", "name": "fd", "package": "fd", "provider": "brew", "state": "outdated", "have": "10.1.0", "want": "latest", "latest": "10.2.0", "detail": "", "hints": ["dots upgrade fd"] },
+      { "area": "packages", "name": "jq", "package": "jq", "provider": "brew", "state": "drift", "have": "1.7.1", "want": "1.7.0", "detail": "locked 1.7.0, installed 1.7.1", "hints": ["dots apply jq"] },
+      { "area": "packages", "name": "neovim", "package": "neovim", "provider": "brew", "state": "missing", "want": "latest", "detail": "not installed", "hints": ["dots apply neovim"] },
+      { "area": "packages", "name": "bat", "package": "bat", "provider": "brew", "state": "ok", "have": "0.24.0", "want": "latest", "detail": "", "hints": [] },
+      { "area": "packages", "name": "htop", "package": "", "provider": "brew", "state": "unmanaged", "have": "3.3.0", "detail": "", "hints": [] },
+      { "area": "files", "name": "~/.zshrc", "package": "zsh", "provider": "", "state": "ok", "detail": "link", "hints": [] },
+      { "area": "files", "name": "~/.gitconfig", "package": "git", "provider": "", "state": "drift", "detail": "edited by hand", "hints": ["dots adopt ~/.gitconfig"] }
+    ],
+    "bundles": [
+      {
+        "name": "base", "description": "Everyday command-line tools", "applies": true, "reason": "",
+        "included_by": ["machine"], "includes": ["dev"],
+        "packages": [
+          { "name": "bat", "applies": true, "state": "ok" },
+          { "name": "fd", "applies": true, "state": "outdated" },
+          { "name": "jq", "applies": true, "state": "drift" },
+          { "name": "ripgrep", "applies": true, "state": "ok" }
+        ]
+      },
+      {
+        "name": "dev", "description": "Editors and language tools", "applies": true, "reason": "",
+        "included_by": ["base"], "includes": [],
+        "packages": [ { "name": "neovim", "applies": true, "state": "missing" } ]
+      },
+      {
+        "name": "linux-desktop", "description": "Desktop apps for Linux", "applies": false, "reason": "only on linux",
+        "included_by": [], "includes": [],
+        "packages": [ { "name": "alacritty", "applies": false, "state": "n/a", "reason": "only on linux" } ]
+      }
+    ]
+  },
+  "doctor": { "checks": [], "summary": { "ok": 5 } },
+  "log": {
+    "entries": [
+      { "kind": "journal", "run": "r-2", "ts": "2026-06-01T10:00:00Z", "op": "upgrade", "pkg": "fd", "to": "10.1.0", "exit": 1, "rev": "1a2b3c4" },
+      { "kind": "journal", "run": "r-2", "ts": "2026-06-01T10:00:00Z", "op": "install", "pkg": "bat", "to": "0.24.0", "exit": 0, "rev": "1a2b3c4" },
+      { "kind": "journal", "run": "r-1", "ts": "2026-05-30T08:00:00Z", "op": "install", "pkg": "ripgrep", "to": "14.1.0", "exit": 0, "rev": "0f0e0d0" }
+    ]
+  },
+  "todo": {
+    "pending": 2,
+    "settings": {},
+    "actions": [
+      { "id": "karabiner/permissions", "package": "karabiner", "title": "Grant Karabiner Input Monitoring", "status": "pending", "interactive": false, "requires": [], "at": "2026-05-31T12:00:00Z", "revision": 1, "after": "install", "check": null, "note": null },
+      { "id": "git/signing", "package": "git", "title": "Add the signing key to the forge", "status": "pending", "interactive": false, "requires": ["gui"], "at": "2026-05-31T12:00:00Z", "revision": 1, "after": "install", "check": null, "note": null },
+      { "id": "zsh/fonts", "package": "zsh", "title": "Pick the terminal font", "status": "done", "interactive": false, "requires": [], "at": "2026-05-20T12:00:00Z", "revision": 1, "after": "install", "check": null, "note": "done by hand" }
+    ]
+  },
+  "todo show karabiner/permissions": {
+    "id": "karabiner/permissions", "package": "karabiner", "title": "Grant Karabiner Input Monitoring", "status": "pending", "requires": [],
+    "body": "Open **System Settings** and allow:\n\n- Input Monitoring for `karabiner_grabber`\n- Accessibility for Karabiner-Elements\n"
+  },
+  "facts": {
+    "facts": {
+      "os": { "value": "macos", "source": "detected" },
+      "arch": { "value": "aarch64", "source": "detected" },
+      "hostname": { "value": "laptop", "source": "detected" },
+      "gui": { "value": true, "source": "detected" },
+      "work": { "value": true, "source": "machine.toml", "detail": "tags" }
+    },
+    "platform_chain": ["any", "unix", "macos"],
+    "arch": "aarch64",
+    "tags": ["work"],
+    "skipped": [ { "kind": "bundle", "name": "linux-desktop", "reason": "only on linux" } ]
+  },
+  "override list": { "action": "list", "scopes": [] },
+  "config list": { "settings": [] },
+  "status fd": {
+    "package": "fd",
+    "description": "A simple, fast alternative to find",
+    "state": "outdated",
+    "detail": "10.1.0 installed, 10.2.0 available",
+    "inclusion": "machine → base → fd",
+    "header": {},
+    "env": {},
+    "files": [],
+    "overrides": [],
+    "todos": [],
+    "history": [ { "ts": "2026-06-01T10:00:00Z", "op": "upgrade", "to": "10.1.0", "exit": 1, "run": "r-2" } ],
+    "versions": { "installed": "10.1.0", "latest": "10.2.0", "locked": "10.1.0", "wanted": "latest" },
+    "provider": {
+      "chosen": { "id": "brew" },
+      "ranking": ["brew", "cargo"],
+      "reasons": ["first usable in the priority list for `macos`"],
+      "candidates": [ { "id": "brew", "installed": "10.1.0", "outcome": "chosen" }, { "id": "cargo", "installed": null, "outcome": "skipped", "reason": "lower in the list" } ]
+    },
+    "depends_on": [ { "name": "ripgrep", "constraint": ">=14", "state": "ok" } ],
+    "needed_by": { "packages": [], "bundles": [ { "name": "base" } ] },
+    "conditions": [ { "expr": "os == 'macos'", "applies": true, "text": "on macOS", "from": "packages/fd/package.toml" } ]
+  },
+  "why fd": {
+    "package": "fd", "status": "active", "constraints": [],
+    "provider": { "chosen": "brew" },
+    "paths": [ { "active": true, "text": "machine → base → fd", "conditions": [], "steps": [ { "kind": "machine", "name": "machine", "label": "machine" }, { "kind": "bundle", "name": "base", "label": "base" }, { "kind": "package", "name": "fd", "label": "fd" } ] } ]
+  },
+  "status ripgrep": {
+    "package": "ripgrep", "description": "Search file contents fast", "state": "ok", "detail": "", "inclusion": "machine → base → ripgrep",
+    "header": {}, "env": {}, "files": [], "overrides": [], "todos": [], "history": [],
+    "versions": { "installed": "14.1.0", "latest": "14.1.0", "locked": "14.1.0", "wanted": "latest" },
+    "provider": { "chosen": { "id": "brew" }, "ranking": ["brew"], "reasons": [], "candidates": [] },
+    "depends_on": [], "needed_by": { "packages": [ { "name": "fd", "constraint": ">=14" } ], "bundles": [ { "name": "base" } ] },
+    "conditions": []
+  },
+  "why ripgrep": {
+    "package": "ripgrep", "status": "active", "constraints": [],
+    "paths": [ { "active": true, "text": "machine → base → ripgrep", "conditions": [], "steps": [ { "kind": "bundle", "name": "base", "label": "base" } ] } ]
+  }
+}

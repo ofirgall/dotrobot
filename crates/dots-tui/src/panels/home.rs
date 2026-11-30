@@ -32,7 +32,15 @@ impl Panel for Home {
 
     fn attention(&self, cx: &Ctx) -> usize {
         match cx.data(&status_all()) {
-            Data::Ready(d, _) => num(d, "attention") as usize,
+            // The same number as the headline: status's count plus the problems found here.
+            Data::Ready(d, _) => {
+                let problems = home(cx)
+                    .sections
+                    .iter()
+                    .find(|s| s.title == "Problems")
+                    .map_or(0, |s| s.rows.len());
+                num(d, "attention") as usize + problems
+            }
             Data::Failed(_, r) => r.errors.len(),
             Data::Loading => 0,
         }

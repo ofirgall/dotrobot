@@ -1,0 +1,24 @@
+ dots  Packages › fd
+ fd
+
+ fd  A simple, fast alternative to find
+ ↑ outdated  10.1.0 installed, 10.2.0 available
+ → dots upgrade fd
+
+ Why it's here
+›active  machine → base → fd
+
+ Conditions
+ applies  on macOS  packages/fd/package.toml
+
+ Provider  brew
+ chosen   brew   installed 10.1.0
+ skipped  cargo  lower in the list
+
+ Versions
+ wanted     latest
+ installed  10.1.0
+ locked     10.1.0
+ latest     10.2.0
+                                 checked just now
+ j/k move  l open  h back  u upgrade
