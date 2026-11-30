@@ -143,8 +143,30 @@ pub fn ago(t: SystemTime, now: SystemTime) -> String {
     }
 }
 
+/// A version as a list shows it: a full commit hash (git sources) shortened to 8 characters,
+/// like the run revisions; anything else as is.
+pub fn short_version(v: &str) -> &str {
+    if v.len() >= 20 && v.bytes().all(|b| b.is_ascii_hexdigit()) {
+        &v[..8]
+    } else {
+        v
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn commit_hashes_are_shortened() {
+        use super::short_version;
+        assert_eq!(
+            short_version("8d0522ed5da45b53aa0e3c5c2f6bd0d4d0e8d0f1"),
+            "8d0522ed"
+        );
+        assert_eq!(short_version("10.2.0"), "10.2.0");
+        assert_eq!(short_version("4f67db6"), "4f67db6");
+        assert_eq!(short_version("0.1.0.11+b631cca"), "0.1.0.11+b631cca");
+    }
+
     use super::*;
 
     #[test]

@@ -148,7 +148,7 @@ impl Action {
             Action::Command => "Run a dots command (CLI syntax)",
             Action::Menu => "Actions for the highlighted item",
             Action::Help => "This help",
-            Action::Quit => "Quit",
+            Action::Quit => "Quit (Esc closes, clears the filter and goes back first)",
             Action::Tick => "Tick a todo off, or back on",
             Action::Skip => "Skip a todo",
             Action::Check => "Run the todo self-checks",

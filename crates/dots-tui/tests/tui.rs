@@ -204,9 +204,18 @@ fn ctrl_r_refreshes_everything_and_passes_refresh_to_status() {
     assert_eq!(b.count(&["status", "--all"]), 1);
     assert_eq!(b.count(&["log"]), 1);
     ctrl(&mut app, 'r');
-    settle(&mut app, 160, 45);
+    let screen = render_to_string(&mut app, 160, 45);
+    assert!(screen.contains("Refreshing everything"), "{screen}");
+    let screen = settle(&mut app, 160, 45);
     assert_eq!(b.count(&["status", "--all", "--refresh"]), 1);
     assert_eq!(b.count(&["log"]), 2, "every query runs again");
+    // The status bar says when it is done.
+    app.pump();
+    let screen2 = render_to_string(&mut app, 160, 45);
+    assert!(
+        screen2.contains("Refreshed everything."),
+        "{screen}\n{screen2}"
+    );
     // `r` refreshes only the focused column, without --refresh.
     press(&mut app, KeyCode::Char('8'));
     settle(&mut app, 160, 45);
@@ -216,6 +225,12 @@ fn ctrl_r_refreshes_everything_and_passes_refresh_to_status() {
     settle(&mut app, 160, 45);
     assert_eq!(b.count(&["facts"]), facts + 1);
     assert_eq!(b.count(&["log"]), logs);
+    app.pump();
+    let screen = render_to_string(&mut app, 160, 45);
+    assert!(
+        screen.contains("Refreshed Machine (installed versions from the cache; Ctrl-r asks again)"),
+        "{screen}"
+    );
 }
 
 // ------------------------------------------------------------------ navigation
@@ -443,6 +458,57 @@ fn help_lists_every_key_and_the_text_selection_note() {
     assert!(screen.contains("hold Shift (Option on iTerm2)"), "{screen}");
     press(&mut app, KeyCode::Esc);
     assert_eq!(app.mode, Mode::Normal);
+}
+
+#[test]
+fn esc_steps_out_and_quits_only_from_home() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('3'));
+    settle(&mut app, 160, 45);
+    select(&mut app, "fd");
+    press(&mut app, KeyCode::Enter);
+    settle(&mut app, 160, 45);
+    let at_fd = app.stack.clone();
+    // Overlays close without leaving the package.
+    for open in ['?', '.', ':', '/'] {
+        press(&mut app, KeyCode::Char(open));
+        assert_ne!(app.mode, Mode::Normal, "{open} opens something");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.mode, Mode::Normal, "Esc closes what {open} opened");
+        assert_eq!(app.stack, at_fd, "Esc after {open} stays on fd");
+        assert!(!app.quit);
+    }
+    // The drill-down, then the panel, then Home, then out.
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.stack.last(), Some(&Node::View(ViewId::Packages)));
+    press(&mut app, KeyCode::Char('/'));
+    typ(&mut app, "rip");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        app.stack.last(),
+        Some(&Node::View(ViewId::Packages)),
+        "the filter goes first"
+    );
+    let screen = settle(&mut app, 160, 45);
+    assert!(!screen.contains("filter: rip"), "{screen}");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.stack.last(), Some(&Node::View(ViewId::Home)));
+    assert!(!app.quit);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.quit);
+}
+
+#[test]
+fn q_quits_from_anywhere_in_normal_mode() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('3'));
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('q'));
+    assert!(app.quit);
 }
 
 // ------------------------------------------------------------------ mouse
@@ -734,6 +800,90 @@ fn a_bundle_member_that_does_not_apply_says_why_in_full() {
         text.contains(
             "only on Linux and on machines tagged desktop or laptop (this machine: work)"
         ),
+        "{screen}"
+    );
+}
+
+#[test]
+fn s_skips_the_highlighted_todo() {
+    let (mut app, b) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('5'));
+    settle(&mut app, 160, 45);
+    assert_eq!(app.selected_key().as_deref(), Some("karabiner/permissions"));
+    press(&mut app, KeyCode::Char('s'));
+    let screen = settle(&mut app, 160, 45);
+    assert_eq!(b.count(&["todo", "skip", "karabiner/permissions"]), 1);
+    assert!(
+        screen.contains("ran: dots todo skip karabiner/permissions"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn tab_moves_between_the_sections_of_a_package() {
+    let (mut app, _) = app();
+    open_fd(&mut app);
+    assert_eq!(app.selected_key().as_deref(), Some("path-0"));
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.selected_key().as_deref(), Some("cond-0"));
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.selected_key().as_deref(), Some("provider-brew"));
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(app.selected_key().as_deref(), Some("cond-0"));
+}
+
+#[test]
+fn a_typed_upgrade_runs_the_same_command_in_the_terminal() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char(':'));
+    typ(&mut app, "upgrade bottom");
+    press(&mut app, KeyCode::Enter);
+    let job = TerminalJob::Dots(vec!["upgrade".into(), "bottom".into()]);
+    assert_eq!(app.take_terminal_request(), Some(job.clone()));
+    app.after_terminal(&job, 0);
+    let screen = settle(&mut app, 160, 45);
+    assert!(
+        screen.contains("ran: dots upgrade bottom  exit 0"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn bundle_rows_line_up_across_sections() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('2'));
+    let screen = settle(&mut app, 160, 45);
+    let list = column(&screen, 1);
+    let at = |name: &str| {
+        let line = list
+            .lines()
+            .find(|l| l.contains(&format!("{name} ")))
+            .unwrap_or_else(|| panic!("no {name}:\n{screen}"));
+        line.chars().count() - line[line.find("package").expect(&screen)..].chars().count()
+    };
+    assert_eq!(at("base"), at("linux-desktop"), "{screen}");
+}
+
+#[test]
+fn an_opened_todo_keeps_its_list_beside_it_at_80_columns() {
+    let (mut app, _) = app();
+    settle(&mut app, 80, 24);
+    press(&mut app, KeyCode::Char('5'));
+    settle(&mut app, 80, 24);
+    select(&mut app, "karabiner/permissions");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 80, 24);
+    assert_eq!(
+        app.stack.last(),
+        Some(&Node::Todo("karabiner/permissions".into()))
+    );
+    // Two columns: the Todo list, then the opened action.
+    assert!(column(&screen, 0).contains("left"), "{screen}");
+    assert!(
+        column(&screen, 1).contains("karabiner/permissions"),
         "{screen}"
     );
 }
@@ -1449,4 +1599,141 @@ fn a_column_gets_all_its_queries_while_the_workers_are_busy() {
     let screen = settle(&mut app, 160, 45);
     assert_eq!(b.count(&["status", "git"]), 2, "{screen}");
     assert!(!screen.contains("What differs"), "{screen}");
+}
+
+#[test]
+fn a_files_only_package_has_no_provider_or_versions() {
+    let mut status = fixture()["status git"].clone();
+    status["detail"] = "files only".into();
+    status["provider"] = Value::Null;
+    status["versions"] = serde_json::json!({ "wanted": "latest" });
+    let b = backend();
+    b.set(&["status", "git"], Report::ok("status", status));
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    app.stack = vec![
+        Node::Views,
+        Node::View(ViewId::Packages),
+        Node::Package("git".into()),
+    ];
+    let screen = settle(&mut app, 160, 45);
+    assert!(screen.contains("~/.gitconfig"), "{screen}");
+    assert!(!screen.contains("Versions"), "{screen}");
+    assert!(!screen.contains("Provider"), "{screen}");
+}
+
+#[test]
+fn needed_by_lists_packages_and_bundles_apart_and_opens_them() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    app.stack = vec![
+        Node::Views,
+        Node::View(ViewId::Packages),
+        Node::Package("ripgrep".into()),
+    ];
+    let screen = settle(&mut app, 160, 45);
+    let details = column(&screen, 1);
+    let pkgs = details.find("Needed by packages").expect(&screen);
+    let bundles = details.find("Needed by bundles").expect(&screen);
+    assert!(details[pkgs..bundles].contains("fd"), "{screen}");
+    assert!(details[bundles..].contains("base"), "{screen}");
+    select(&mut app, "needed-pkg-0-fd");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.stack.last(), Some(&Node::Package("fd".into())));
+    press(&mut app, KeyCode::Char('h'));
+    settle(&mut app, 160, 45);
+    select(&mut app, "needed-bundle-0-base");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.stack.last(), Some(&Node::Bundle("base".into())));
+}
+
+#[test]
+fn a_setting_says_where_it_was_set() {
+    let b = backend();
+    let setting = |key: &str, value: &str, scope: Value| serde_json::json!({ "package": "fd", "key": key, "value": value, "scope": scope });
+    b.set(
+        &["config", "list"],
+        Report::ok(
+            "config",
+            serde_json::json!({ "settings": [
+                setting("github_user", "octocat", "machine".into()),
+                setting("theme", "dark", "bundle".into()),
+                setting("hidden", "true", Value::Null),
+            ] }),
+        ),
+    );
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    app.stack = vec![
+        Node::Views,
+        Node::View(ViewId::Packages),
+        Node::Package("fd".into()),
+    ];
+    let screen = settle(&mut app, 160, 45);
+    let line = |k: &str| {
+        screen
+            .lines()
+            .find(|l| l.contains(k))
+            .unwrap_or_else(|| panic!("no {k}:\n{screen}"))
+            .to_string()
+    };
+    assert!(screen.contains("Configuration"), "{screen}");
+    assert!(line("github_user").contains("octocat"), "{screen}");
+    assert!(
+        line("github_user").contains("set in machine.toml"),
+        "{screen}"
+    );
+    assert!(line("theme").contains("set by a bundle"), "{screen}");
+    assert!(line("hidden").contains("default"), "{screen}");
+}
+
+#[test]
+fn files_show_their_mode() {
+    let mut all = fixture()["status --all"].clone();
+    for i in all["items"].as_array_mut().unwrap() {
+        if i["area"] == "files" {
+            i["provider"] = "link".into();
+            i["detail"] = "".into();
+            if i["name"] == "~/.gitconfig" {
+                // As long as real ones get, with a long package name.
+                i["name"] = "~/Library/Application Support/bottom/bottom-full.toml".into();
+                i["package"] = "a-rather-long-pkg-name".into();
+            }
+        }
+    }
+    let b = backend();
+    b.set(&["status", "--all"], Report::ok("status", all));
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('4'));
+    for w in [160, 120, 80] {
+        let screen = settle(&mut app, w, 45);
+        let list = column(&screen, if w >= 100 { 1 } else { 0 });
+        for path in ["~/.zshrc", "~/Library"] {
+            let row = list.lines().find(|l| l.contains(path)).expect(&screen);
+            assert!(row.trim_end().ends_with("link"), "{w}: {screen}");
+        }
+    }
+}
+
+#[test]
+fn the_machine_lists_bundles_active_and_skipped_here() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('8'));
+    let screen = settle(&mut app, 160, 45);
+    let list = column(&screen, 1);
+    let here = list.find("Bundles here").expect(&screen);
+    let skipped = list.find("Skipped here").expect(&screen);
+    assert!(here < skipped, "{screen}");
+    assert!(list[here..skipped].contains("base"), "{screen}");
+    assert!(
+        list[here..skipped].contains("Everyday command-line tools"),
+        "{screen}"
+    );
+    assert!(!list[here..skipped].contains("linux-desktop"), "{screen}");
+    assert!(list[skipped..].contains("only on linux"), "{screen}");
+    select(&mut app, "bundle-base");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.stack.last(), Some(&Node::Bundle("base".into())));
 }
