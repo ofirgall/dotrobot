@@ -7,8 +7,8 @@
 - [x] 1.3 Add `depends_on` (constraint and state), `needed_by.packages` (with constraint) and `needed_by.bundles`, and condition verdicts to `dots status <pkg>` (JSON and the human deep view). Update the status schema and goldens. Verify with the required-and-listed and requirement-state scenarios.
 - [x] 1.4 Add the `bundles` inventory to `dots status --all --json` (name, description, applies with reason, included_by, includes, packages with verdict and state). Update the schema. Verify with the conditional-member scenario.
 - [x] 1.5 Add the per-provider installed-version cache (default TTL 15m, replaced by `apply`/`upgrade` for the providers they ran), `ui.toml` `[cache]` (`installed`, `latest` durations, with file-and-line errors for invalid values), `checked_at` in `status` and `outdated` JSON, and `--refresh` on `status`. Verify with the warm-cache, apply-refreshes, forced-refresh, custom-TTL and invalid-duration scenarios.
-- [ ] 1.6 Record the command line of each journal run, and add `runs` (id, start time, command or null, changes, failures; newest first) to `dots log --json`. Update the log schema. Verify with the run-summary and old-runs scenarios.
-- [ ] 1.7 Add `diff` (structural for structured formats, line diff for text, reusing the plan/adopt diff code) to non-ok files in `dots status <pkg>` JSON and the human deep view. Verify with the modified-settings-file scenario.
+- [x] 1.6 Record the command line of each journal run, and add `runs` (id, start time, command or null, changes, failures; newest first) to `dots log --json`. Update the log schema. Verify with the run-summary and old-runs scenarios.
+- [x] 1.7 Add `diff` (structural for structured formats, line diff for text, reusing the plan/adopt diff code) to non-ok files in `dots status <pkg>` JSON and the human deep view. Verify with the modified-settings-file scenario.
 
 ## 2. TUI foundation
 
