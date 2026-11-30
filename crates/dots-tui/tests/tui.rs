@@ -805,6 +805,52 @@ fn a_bundle_member_that_does_not_apply_says_why_in_full() {
 }
 
 #[test]
+fn s_skips_the_highlighted_todo() {
+    let (mut app, b) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('5'));
+    settle(&mut app, 160, 45);
+    assert_eq!(app.selected_key().as_deref(), Some("karabiner/permissions"));
+    press(&mut app, KeyCode::Char('s'));
+    let screen = settle(&mut app, 160, 45);
+    assert_eq!(b.count(&["todo", "skip", "karabiner/permissions"]), 1);
+    assert!(
+        screen.contains("ran: dots todo skip karabiner/permissions"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn tab_moves_between_the_sections_of_a_package() {
+    let (mut app, _) = app();
+    open_fd(&mut app);
+    assert_eq!(app.selected_key().as_deref(), Some("path-0"));
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.selected_key().as_deref(), Some("cond-0"));
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.selected_key().as_deref(), Some("provider-brew"));
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(app.selected_key().as_deref(), Some("cond-0"));
+}
+
+#[test]
+fn a_typed_upgrade_runs_the_same_command_in_the_terminal() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char(':'));
+    typ(&mut app, "upgrade bottom");
+    press(&mut app, KeyCode::Enter);
+    let job = TerminalJob::Dots(vec!["upgrade".into(), "bottom".into()]);
+    assert_eq!(app.take_terminal_request(), Some(job.clone()));
+    app.after_terminal(&job, 0);
+    let screen = settle(&mut app, 160, 45);
+    assert!(
+        screen.contains("ran: dots upgrade bottom  exit 0"),
+        "{screen}"
+    );
+}
+
+#[test]
 fn bundle_rows_line_up_across_sections() {
     let (mut app, _) = app();
     settle(&mut app, 160, 45);
