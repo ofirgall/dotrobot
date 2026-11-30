@@ -9,12 +9,14 @@ use crate::pager::page;
 use crate::render::render_with;
 use crate::ui::{Term, Ui};
 
-/// Read `ui.toml` from the config dir. A missing file is the default configuration.
-pub fn load_config(dirs: &Dirs) -> Result<UiConfig, Diagnostic> {
+/// Read `ui.toml` from the config dir. A missing file is the default configuration. Each
+/// invalid or unknown key is a diagnostic and falls back to its own default; the valid keys
+/// keep their values. Only a TOML syntax error discards the whole file.
+pub fn load_config(dirs: &Dirs) -> (UiConfig, Vec<Diagnostic>) {
     let path = dirs.ui_toml();
     match std::fs::read_to_string(&path) {
-        Ok(text) => UiConfig::parse(&text, &path.to_string_lossy()),
-        Err(_) => Ok(UiConfig::default()),
+        Ok(text) => UiConfig::parse_lenient(&text, &path.to_string_lossy()),
+        Err(_) => (UiConfig::default(), Vec::new()),
     }
 }
 
@@ -22,7 +24,7 @@ pub fn load_config(dirs: &Dirs) -> Result<UiConfig, Diagnostic> {
 /// flag > env > `ui.toml` > detection, pages long human output, and returns the exit code.
 ///
 /// A broken `ui.toml` (for example an unknown key) is reported as an error and turns a
-/// successful run into exit 1; output still renders with default preferences. JSON output
+/// successful run into exit 1; output still renders, with the default for each bad key. JSON output
 /// never depends on `ui.toml`.
 pub fn emit(report: &Report, opts: &GlobalOptions, env: &dyn Env, dirs: &Dirs) -> i32 {
     let mut exit = report.exit;
@@ -31,19 +33,17 @@ pub fn emit(report: &Report, opts: &GlobalOptions, env: &dyn Env, dirs: &Dirs) -
     let cfg = if opts.json {
         UiConfig::default()
     } else {
-        match load_config(dirs) {
-            Ok(c) => c,
-            Err(d) => {
-                with_config_error = report.clone();
-                with_config_error.errors.push(d);
-                if exit == ExitCode::Success {
-                    exit = ExitCode::Error;
-                    with_config_error.exit = exit;
-                }
-                report = &with_config_error;
-                UiConfig::default()
+        let (c, diags) = load_config(dirs);
+        if !diags.is_empty() {
+            with_config_error = report.clone();
+            with_config_error.errors.extend(diags);
+            if exit == ExitCode::Success {
+                exit = ExitCode::Error;
+                with_config_error.exit = exit;
             }
+            report = &with_config_error;
         }
+        c
     };
     let ui = Ui::resolve(opts, env, &cfg, &Term::detect());
     let out = render_with(report, &ui, opts);

@@ -4,7 +4,7 @@ use dots_core::report::Provenance;
 use dots_core::{ColorChoice, Diagnostic};
 use std::time::Duration;
 
-use toml_edit::{DocumentMut, Item, Table};
+use toml_edit::{DocumentMut, Item};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IconSet {
@@ -171,13 +171,32 @@ fn closest(key: &str, keys: &[&str]) -> String {
 }
 
 impl UiConfig {
-    /// Parse the file's text. `file` is only used for diagnostics.
+    /// Parse the file's text strictly: the first problem is the error. `file` is only used for
+    /// diagnostics. Use [`UiConfig::parse_lenient`] to keep the valid keys of a flawed file.
     pub fn parse(text: &str, file: &str) -> Result<UiConfig, Diagnostic> {
-        let doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
-            let line = e.span().map_or(1, |s| line_of(text, s.start));
-            invalid("(syntax)", file, line, e.message(), "Fix the TOML syntax.")
-        })?;
+        let (cfg, mut diags) = Self::parse_lenient(text, file);
+        if diags.is_empty() {
+            Ok(cfg)
+        } else {
+            Err(diags.swap_remove(0))
+        }
+    }
+
+    /// Parse the file's text key by key. Every invalid or unknown key yields a diagnostic and
+    /// its default; every valid key keeps its value. A TOML syntax error yields the defaults
+    /// and one diagnostic.
+    pub fn parse_lenient(text: &str, file: &str) -> (UiConfig, Vec<Diagnostic>) {
+        let doc: DocumentMut = match text.parse() {
+            Ok(d) => d,
+            Err(e) => {
+                let e: toml_edit::TomlError = e;
+                let line = e.span().map_or(1, |s| line_of(text, s.start));
+                let d = invalid("(syntax)", file, line, e.message(), "Fix the TOML syntax.");
+                return (UiConfig::default(), vec![d]);
+            }
+        };
         let mut cfg = UiConfig::default();
+        let mut diags = Vec::new();
         for (key, item) in doc.iter() {
             let line = text
                 .lines()
@@ -193,122 +212,132 @@ impl UiConfig {
                 )
             };
             match key {
-                "color" => {
-                    cfg.color = Some(match str_of(item) {
-                        Some("auto") => ColorChoice::Auto,
-                        Some("always") => ColorChoice::Always,
-                        Some("never") => ColorChoice::Never,
-                        _ => return Err(bad("auto, always or never")),
-                    })
-                }
-                "icons" => {
-                    cfg.icons = Some(match str_of(item) {
-                        Some("unicode") => IconSet::Unicode,
-                        Some("nerd") => IconSet::Nerd,
-                        Some("ascii") => IconSet::Ascii,
-                        _ => return Err(bad("unicode, nerd or ascii")),
-                    })
-                }
-                "theme" => {
-                    cfg.theme = match str_of(item) {
-                        Some("auto") => ThemeChoice::Auto,
-                        Some("dark") => ThemeChoice::Dark,
-                        Some("light") => ThemeChoice::Light,
-                        _ => return Err(bad("auto, dark or light")),
-                    }
-                }
-                "hyperlinks" => {
-                    cfg.hyperlinks = match (str_of(item), item.as_bool()) {
-                        (Some("auto"), _) => Toggle::Auto,
-                        (Some("always"), _) | (_, Some(true)) => Toggle::Always,
-                        (Some("never"), _) | (_, Some(false)) => Toggle::Never,
-                        _ => return Err(bad("auto, always, never, true or false")),
-                    }
-                }
-                "notify" => {
-                    cfg.notify = Some(item.as_bool().ok_or_else(|| bad("true or false"))?);
-                }
-                "pager" => {
-                    cfg.pager = Some(
-                        str_of(item)
-                            .ok_or_else(|| bad("a command string"))?
-                            .to_string(),
-                    );
-                }
-                "mouse" => {
-                    cfg.mouse = item.as_bool().ok_or_else(|| bad("true or false"))?;
-                }
-                "home" => {
-                    cfg.home = match str_of(item) {
-                        Some("dashboard") => HomeChoice::Dashboard,
-                        Some("ui") => HomeChoice::Ui,
-                        _ => return Err(bad("dashboard or ui")),
-                    }
-                }
-                "previewer" => {
-                    let t = item.as_table().ok_or_else(|| bad("a [previewer] table"))?;
-                    check_keys(t, "previewer", &PREVIEWER_KEYS, text, file)?;
-                    for (k, v) in t.iter() {
-                        let line = nested_line(text, "previewer", k);
-                        let cmd = v
-                            .as_str()
-                            .ok_or_else(|| {
-                                invalid(
+                "color" => match str_of(item) {
+                    Some("auto") => cfg.color = Some(ColorChoice::Auto),
+                    Some("always") => cfg.color = Some(ColorChoice::Always),
+                    Some("never") => cfg.color = Some(ColorChoice::Never),
+                    _ => diags.push(bad("auto, always or never")),
+                },
+                "icons" => match str_of(item) {
+                    Some("unicode") => cfg.icons = Some(IconSet::Unicode),
+                    Some("nerd") => cfg.icons = Some(IconSet::Nerd),
+                    Some("ascii") => cfg.icons = Some(IconSet::Ascii),
+                    _ => diags.push(bad("unicode, nerd or ascii")),
+                },
+                "theme" => match str_of(item) {
+                    Some("auto") => cfg.theme = ThemeChoice::Auto,
+                    Some("dark") => cfg.theme = ThemeChoice::Dark,
+                    Some("light") => cfg.theme = ThemeChoice::Light,
+                    _ => diags.push(bad("auto, dark or light")),
+                },
+                "hyperlinks" => match (str_of(item), item.as_bool()) {
+                    (Some("auto"), _) => cfg.hyperlinks = Toggle::Auto,
+                    (Some("always"), _) | (_, Some(true)) => cfg.hyperlinks = Toggle::Always,
+                    (Some("never"), _) | (_, Some(false)) => cfg.hyperlinks = Toggle::Never,
+                    _ => diags.push(bad("auto, always, never, true or false")),
+                },
+                "notify" => match item.as_bool() {
+                    Some(b) => cfg.notify = Some(b),
+                    None => diags.push(bad("true or false")),
+                },
+                "pager" => match str_of(item) {
+                    Some(p) => cfg.pager = Some(p.to_string()),
+                    None => diags.push(bad("a command string")),
+                },
+                "mouse" => match item.as_bool() {
+                    Some(b) => cfg.mouse = b,
+                    None => diags.push(bad("true or false")),
+                },
+                "home" => match str_of(item) {
+                    Some("dashboard") => cfg.home = HomeChoice::Dashboard,
+                    Some("ui") => cfg.home = HomeChoice::Ui,
+                    _ => diags.push(bad("dashboard or ui")),
+                },
+                "previewer" => match item.as_table() {
+                    None => diags.push(bad("a [previewer] table")),
+                    Some(t) => {
+                        for (k, v) in t.iter() {
+                            let line = nested_line(text, "previewer", k);
+                            if !PREVIEWER_KEYS.contains(&k) {
+                                diags.push(unknown_key(
+                                    &format!("previewer.{k}"),
+                                    file,
+                                    line,
+                                    &PREVIEWER_KEYS,
+                                ));
+                                continue;
+                            }
+                            let Some(cmd) = v.as_str() else {
+                                diags.push(invalid(
                                     &format!("previewer.{k}"),
                                     file,
                                     line,
                                     "expected a command string",
                                     &format!("Set `{k}` to a command string."),
-                                )
-                            })?
-                            .to_string();
-                        match k {
-                            "markdown" => cfg.previewer.markdown = Some(cmd),
-                            "text" => cfg.previewer.text = Some(cmd),
-                            _ => cfg.previewer.diff = Some(cmd),
+                                ));
+                                continue;
+                            };
+                            let cmd = Some(cmd.to_string());
+                            match k {
+                                "markdown" => cfg.previewer.markdown = cmd,
+                                "text" => cfg.previewer.text = cmd,
+                                _ => cfg.previewer.diff = cmd,
+                            }
                         }
                     }
-                }
-                "keys" => {
-                    let t = item.as_table().ok_or_else(|| bad("a [keys] table"))?;
-                    for (k, v) in t.iter() {
-                        let line = nested_line(text, "keys", k);
-                        let key = v.as_str().ok_or_else(|| {
-                            invalid(
-                                &format!("keys.{k}"),
-                                file,
-                                line,
-                                "expected a key string",
-                                &format!("Set `{k}` to a key such as \"ctrl-r\"."),
-                            )
-                        })?;
-                        cfg.keys.push((k.to_string(), key.to_string()));
-                    }
-                }
-                "cache" => {
-                    let t = item.as_table().ok_or_else(|| bad("a [cache] table"))?;
-                    check_keys(t, "cache", &CACHE_KEYS, text, file)?;
-                    for (k, v) in t.iter() {
-                        let line = nested_line(text, "cache", k);
-                        let d = v.as_str().and_then(parse_duration).ok_or_else(|| {
-                            invalid(
-                                &format!("cache.{k}"),
-                                file,
-                                line,
-                                "expected a duration such as 30s, 15m, 6h or 1d",
-                                &format!("Set `{k}` to a duration such as 15m."),
-                            )
-                        })?;
-                        match k {
-                            "installed" => cfg.cache.installed = d,
-                            _ => cfg.cache.latest = d,
+                },
+                "keys" => match item.as_table() {
+                    None => diags.push(bad("a [keys] table")),
+                    Some(t) => {
+                        for (k, v) in t.iter() {
+                            match v.as_str() {
+                                Some(key) => cfg.keys.push((k.to_string(), key.to_string())),
+                                None => diags.push(invalid(
+                                    &format!("keys.{k}"),
+                                    file,
+                                    nested_line(text, "keys", k),
+                                    "expected a key string",
+                                    &format!("Set `{k}` to a key such as \"ctrl-r\"."),
+                                )),
+                            }
                         }
                     }
-                }
-                other => return Err(unknown_key(other, file, line, &KEYS)),
+                },
+                "cache" => match item.as_table() {
+                    None => diags.push(bad("a [cache] table")),
+                    Some(t) => {
+                        for (k, v) in t.iter() {
+                            let line = nested_line(text, "cache", k);
+                            if !CACHE_KEYS.contains(&k) {
+                                diags.push(unknown_key(
+                                    &format!("cache.{k}"),
+                                    file,
+                                    line,
+                                    &CACHE_KEYS,
+                                ));
+                                continue;
+                            }
+                            let Some(d) = v.as_str().and_then(parse_duration) else {
+                                diags.push(invalid(
+                                    &format!("cache.{k}"),
+                                    file,
+                                    line,
+                                    "expected a duration such as 30s, 15m, 6h or 1d",
+                                    &format!("Set `{k}` to a duration such as 15m."),
+                                ));
+                                continue;
+                            };
+                            match k {
+                                "installed" => cfg.cache.installed = d,
+                                _ => cfg.cache.latest = d,
+                            }
+                        }
+                    }
+                },
+                other => diags.push(unknown_key(other, file, line, &KEYS)),
             }
         }
-        Ok(cfg)
+        (cfg, diags)
     }
 }
 
@@ -324,24 +353,6 @@ fn unknown_key(key: &str, file: &str, line: usize, known: &[&str]) -> Diagnostic
     );
     d.provenance.push(prov(file, line));
     d
-}
-
-fn check_keys(
-    t: &Table,
-    name: &str,
-    known: &[&str],
-    text: &str,
-    file: &str,
-) -> Result<(), Diagnostic> {
-    match t.iter().find(|(k, _)| !known.contains(k)) {
-        Some((k, _)) => Err(unknown_key(
-            &format!("{name}.{k}"),
-            file,
-            nested_line(text, name, k),
-            known,
-        )),
-        None => Ok(()),
-    }
 }
 
 fn str_of(item: &Item) -> Option<&str> {
@@ -480,5 +491,55 @@ mod tests {
     fn bad_value_is_reported() {
         let d = UiConfig::parse("icons = \"emoji\"", "ui.toml").unwrap_err();
         assert_eq!(d.code, "schema-invalid-value");
+    }
+
+    #[test]
+    fn a_bad_cache_value_keeps_the_other_valid_keys() {
+        let text = "mouse = false\n[cache]\ninstalled = \"5m\"\nlatest = \"soon\"\n";
+        let (c, diags) = UiConfig::parse_lenient(text, "ui.toml");
+        assert!(!c.mouse);
+        assert_eq!(c.cache.installed, Duration::from_secs(300));
+        assert_eq!(c.cache.latest, Duration::from_secs(6 * 3600));
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, "schema-invalid-value");
+        assert!(
+            diags[0].message.contains("ui.toml:4"),
+            "{}",
+            diags[0].message
+        );
+    }
+
+    #[test]
+    fn unknown_previewer_key_keeps_the_valid_one() {
+        let text = "[previewer]\nmarkdwn = \"x\"\nmarkdown = \"glow -\"\n";
+        let (c, diags) = UiConfig::parse_lenient(text, "ui.toml");
+        assert_eq!(c.previewer.markdown.as_deref(), Some("glow -"));
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, "schema-unknown-key");
+        assert!(diags[0].hint.contains("`markdown`"), "{}", diags[0].hint);
+    }
+
+    #[test]
+    fn every_bad_key_is_reported_and_older_keys_survive() {
+        let text = "color = \"never\"\nicons = \"emoji\"\ntheme = \"light\"\nhome = \"x\"\ncolour = 1\nnotify = false\n";
+        let (c, diags) = UiConfig::parse_lenient(text, "ui.toml");
+        assert_eq!(c.color, Some(ColorChoice::Never));
+        assert_eq!(c.icons, None);
+        assert_eq!(c.theme, ThemeChoice::Light);
+        assert_eq!(c.home, HomeChoice::Dashboard);
+        assert_eq!(c.notify, Some(false));
+        assert_eq!(diags.len(), 3);
+    }
+
+    #[test]
+    fn a_syntax_error_falls_back_entirely() {
+        let (c, diags) = UiConfig::parse_lenient("mouse = false\n[cache\n", "ui.toml");
+        assert_eq!(c, UiConfig::default());
+        assert_eq!(diags.len(), 1);
+        assert!(
+            diags[0].message.contains("ui.toml:"),
+            "{}",
+            diags[0].message
+        );
     }
 }

@@ -287,8 +287,9 @@ text. With `NO_COLOR` it draws without color, using words and symbols for every 
 
 ### `ui.toml`
 
-Preferences live in `~/.config/dots/ui.toml`, per user and not in the repo. A syntax error, an
-unknown key or an invalid value is reported with the file and line, and the defaults are used.
+Preferences live in `~/.config/dots/ui.toml`, per user and not in the repo. An unknown key or an
+invalid value is reported with the file and line, and the default is used for that key only; the
+other keys keep their values. Only a TOML syntax error discards the whole file.
 The keys that affect the output of every command are `color`, `icons`, `theme`, `hyperlinks`,
 `notify` and `pager` (see UX.md §2). These are the ones for `dots ui`:
 

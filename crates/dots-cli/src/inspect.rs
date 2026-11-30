@@ -24,11 +24,9 @@ use crate::providers;
 const WORKERS: usize = 16;
 
 /// How long cached answers live, read from `ui.toml` `[cache]`. A `ui.toml` that does not
-/// parse gives the defaults (`emit` reports the file's error).
+/// parse gives the defaults, and an invalid value its own default (`emit` reports the errors).
 pub fn cache_ttls(dirs: &Dirs) -> dots_ui::CacheTtls {
-    dots_ui::load_config(dirs)
-        .map(|c| c.cache)
-        .unwrap_or_default()
+    dots_ui::load_config(dirs).0.cache
 }
 
 /// Run `f` over `items` on a small thread pool; results come back in input order.
