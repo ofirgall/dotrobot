@@ -204,9 +204,18 @@ fn ctrl_r_refreshes_everything_and_passes_refresh_to_status() {
     assert_eq!(b.count(&["status", "--all"]), 1);
     assert_eq!(b.count(&["log"]), 1);
     ctrl(&mut app, 'r');
-    settle(&mut app, 160, 45);
+    let screen = render_to_string(&mut app, 160, 45);
+    assert!(screen.contains("Refreshing everything"), "{screen}");
+    let screen = settle(&mut app, 160, 45);
     assert_eq!(b.count(&["status", "--all", "--refresh"]), 1);
     assert_eq!(b.count(&["log"]), 2, "every query runs again");
+    // The status bar says when it is done.
+    app.pump();
+    let screen2 = render_to_string(&mut app, 160, 45);
+    assert!(
+        screen2.contains("Refreshed everything."),
+        "{screen}\n{screen2}"
+    );
     // `r` refreshes only the focused column, without --refresh.
     press(&mut app, KeyCode::Char('8'));
     settle(&mut app, 160, 45);
@@ -216,6 +225,12 @@ fn ctrl_r_refreshes_everything_and_passes_refresh_to_status() {
     settle(&mut app, 160, 45);
     assert_eq!(b.count(&["facts"]), facts + 1);
     assert_eq!(b.count(&["log"]), logs);
+    app.pump();
+    let screen = render_to_string(&mut app, 160, 45);
+    assert!(
+        screen.contains("Refreshed Machine (installed versions from the cache; Ctrl-r asks again)"),
+        "{screen}"
+    );
 }
 
 // ------------------------------------------------------------------ navigation
@@ -1551,9 +1566,7 @@ fn needed_by_lists_packages_and_bundles_apart_and_opens_them() {
 #[test]
 fn a_setting_says_where_it_was_set() {
     let b = backend();
-    let setting = |key: &str, value: &str, scope: Value| {
-        serde_json::json!({ "package": "fd", "key": key, "value": value, "scope": scope })
-    };
+    let setting = |key: &str, value: &str, scope: Value| serde_json::json!({ "package": "fd", "key": key, "value": value, "scope": scope });
     b.set(
         &["config", "list"],
         Report::ok(
@@ -1582,7 +1595,10 @@ fn a_setting_says_where_it_was_set() {
     };
     assert!(screen.contains("Configuration"), "{screen}");
     assert!(line("github_user").contains("octocat"), "{screen}");
-    assert!(line("github_user").contains("set in machine.toml"), "{screen}");
+    assert!(
+        line("github_user").contains("set in machine.toml"),
+        "{screen}"
+    );
     assert!(line("theme").contains("set by a bundle"), "{screen}");
     assert!(line("hidden").contains("default"), "{screen}");
 }

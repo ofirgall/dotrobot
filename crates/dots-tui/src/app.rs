@@ -149,7 +149,17 @@ pub struct App {
     awaiting: Option<Argv>,
     /// Actions submitted and not finished yet.
     acting: usize,
+    /// `r`/`Ctrl-r`: what is being refreshed (for the status bar), and whether its queries
+    /// were seen loading yet.
+    refreshing: Option<(Refresh, bool)>,
     pub(crate) dirty: bool,
+}
+
+/// What `r` or `Ctrl-r` refreshes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Refresh {
+    Panel(String),
+    Everything,
 }
 
 impl App {
@@ -198,6 +208,7 @@ impl App {
             pending_terminal: None,
             awaiting: None,
             acting: 0,
+            refreshing: None,
             dirty: true,
         };
         let problems: Vec<String> = opts
@@ -531,8 +542,25 @@ impl App {
     /// Take in finished queries and actions. Returns whether anything changed.
     pub fn pump(&mut self) -> bool {
         let mut any = false;
+        if let Some((_, started)) = &mut self.refreshing {
+            *started |= self.cache.loading().next().is_some();
+        }
         while let Some(m) = self.pool.try_recv() {
             self.on_msg(m);
+            any = true;
+        }
+        if let Some((what, true)) = &self.refreshing
+            && self.cache.loading().next().is_none()
+        {
+            let line = match what {
+                Refresh::Panel(title) => format!(
+                    "Refreshed {title} (installed versions from the cache; {} asks again)",
+                    self.keymap.label(Action::RefreshAll)
+                ),
+                Refresh::Everything => "Refreshed everything.".to_string(),
+            };
+            self.refreshing = None;
+            self.say_plain(line);
             any = true;
         }
         let (rendered, msgs) = self.previewer.pump();
@@ -939,10 +967,12 @@ impl App {
                     self.cache.entry(q).stale = true;
                 }
                 self.say_plain(format!("Refreshing {}…", col.pane.title));
+                self.refreshing = Some((Refresh::Panel(col.pane.title.clone()), false));
             }
             Action::RefreshAll => {
                 self.cache.invalidate_all(true);
                 self.say_plain("Refreshing everything (installed and latest versions too)…");
+                self.refreshing = Some((Refresh::Everything, false));
             }
             Action::View(n) => {
                 if let Some(v) = ViewId::ALL.get(n as usize) {
