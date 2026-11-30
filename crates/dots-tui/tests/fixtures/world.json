@@ -66,6 +66,10 @@
       { "kind": "journal", "run": "r-2", "ts": "2026-06-01T10:00:00Z", "op": "upgrade", "pkg": "fd", "to": "10.1.0", "exit": 1, "rev": "1a2b3c4" },
       { "kind": "journal", "run": "r-2", "ts": "2026-06-01T10:00:00Z", "op": "install", "pkg": "bat", "to": "0.24.0", "exit": 0, "rev": "1a2b3c4" },
       { "kind": "journal", "run": "r-1", "ts": "2026-05-30T08:00:00Z", "op": "install", "pkg": "ripgrep", "to": "14.1.0", "exit": 0, "rev": "0f0e0d0" }
+    ],
+    "runs": [
+      { "run": "r-2", "ts": "2026-06-01T10:00:00Z", "command": "apply", "changes": 2, "failures": 1, "machine": "laptop", "rev": "1a2b3c4" },
+      { "run": "r-1", "ts": "2026-05-30T08:00:00Z", "command": null, "changes": 1, "failures": 0, "machine": "laptop", "rev": "0f0e0d0" }
     ]
   },
   "todo": {

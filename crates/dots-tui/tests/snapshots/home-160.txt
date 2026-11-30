@@ -1,45 +1,45 @@
  dots  Home                                                                                  ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
- Views            │ Home                                                          │ r-2                                     │ fd
-                  │                                                               │                                         │
-›1  Home       6  │ ▲ 6 things need attention                                     │ r-2  2h ago · at 1a2b3c4                │ fd  A simple, fast alternative to
- 2  Bundles       │ ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags │ 2 changes, 1 failed                     │ find
- 3  Packages   3  │ work                                                          │                                         │ ↑ outdated  10.1.0 installed,
- 4  Files      1  │                                                               │ Failed                                  │ 10.2.0 available
- 5  Todo       2  │ Problems  1                                                   │›✗ failed  upgrade  fd  10.1.0           │ → dots upgrade fd
- 6  History    1  │›✗ failed  fd  upgrade 10.1.0 failed in the last run           │                                         │
- 7  Sources       │                                                               │ Changes                                 │ Why it's here
- 8  Machine       │ Packages                                                      │ ✓ ok  install  bat  0.24.0              │›active  machine → base → fd
- 9  Overrides     │ ✗ missing  neovim  brew  not installed                        │                                         │
-                  │ ≠ drift    jq      brew  locked 1.7.0, installed 1.7.1        │                                         │ Conditions
-                  │                                                               │                                         │ applies  on macOS  packages/fd/p…
-                  │ Updates  1                                                    │                                         │
-                  │ ↑ outdated  fd  brew  10.1.0 → 10.2.0                         │                                         │ Provider  brew
-                  │                                                               │                                         │ chosen   brew   installed 10.1.0
-                  │ Files                                                         │                                         │ skipped  cargo  lower in the list
-                  │ ≠ drift  ~/.gitconfig  git                                    │                                         │
-                  │                                                               │                                         │ Versions
-                  │ Ok                                                            │                                         │ wanted     latest
-                  │ ✓ 2 packages · 1 file ok                                      │                                         │ installed  10.1.0
-                  │                                                               │                                         │ locked     10.1.0
-                  │                                                               │                                         │ latest     10.2.0
-                  │                                                               │                                         │
-                  │                                                               │                                         │ Depends on
-                  │                                                               │                                         │ ✓ ok  ripgrep  >=14
-                  │                                                               │                                         │
-                  │                                                               │                                         │ Needed by bundles
-                  │                                                               │                                         │ base
-                  │                                                               │                                         │
-                  │                                                               │                                         │ History
-                  │                                                               │                                         │ 2h ago  upgrade  10.1.0
-                  │                                                               │                                         │
-                  │                                                               │                                         │
-                  │                                                               │                                         │
-                  │                                                               │                                         │
-                  │                                                               │                                         │
-                  │                                                               │                                         │
-                  │                                                               │                                         │
-                  │                                                               │                                         │
-                  │                                                               │                                         │
-                  │                                                               │                                         │
+ Views            │ Home                                                    │ r-2                                         │ fd
+                  │                                                         │                                             │
+›1  Home       6  │ ▲ 6 things need attention                               │ dots apply  Jun  1 10:00 · 2h ago           │ fd  A simple, fast alternative to
+ 2  Bundles       │                                                         │ 2 changes · 1 failed  ·  run r-2 at 1a2b3c4 │ find
+ 3  Packages   3  │ Problems  1                                             │ → open a failed package to see why, or run  │ ↑ outdated  10.1.0 installed,
+ 4  Files      1  │›✗ failed  fd  upgrade 10.1.0 failed in the last run     │ `dots apply` again                          │ 10.2.0 available
+ 5  Todo       2  │                                                         │                                             │ → dots upgrade fd
+ 6  History    1  │ Needs attention  2                                      │ Failed  1                                   │
+ 7  Sources       │ ✗ missing  neovim  brew  not installed                  │›✗ failed  upgrade  fd  10.1.0               │ Why it's here
+ 8  Machine       │ ≠ drift    jq      brew  locked 1.7.0, installed 1.7.1  │                                             │›active  machine → base → fd
+ 9  Overrides     │                                                         │ Changes                                     │
+                  │ Updates  1                                              │ ✓ ok  install  bat  0.24.0                  │ Conditions
+                  │ ↑ outdated  fd  brew  10.1.0 → 10.2.0                   │                                             │ ✓  only on macOS — this machine:
+                  │                                                         │                                             │    yes   (from the package)
+                  │ Files  1                                                │                                             │ ✗  only on machines tagged remote
+                  │ ≠ drift  ~/.gitconfig  git                              │                                             │    (this machine: work)   (from
+                  │                                                         │                                             │    bundle cli)
+                  │ Ok                                                      │                                             │
+                  │ ✓ 2 packages · 1 file ok                                │                                             │ Provider  brew
+                  │                                                         │                                             │ chosen   brew   installed 10.1.0
+                  │                                                         │                                             │ skipped  cargo  lower in the list
+                  │                                                         │                                             │
+                  │                                                         │                                             │ Versions
+                  │                                                         │                                             │ wanted     latest
+                  │                                                         │                                             │ installed  10.1.0
+                  │                                                         │                                             │ locked     10.1.0
+                  │                                                         │                                             │ latest     10.2.0
+                  │                                                         │                                             │
+                  │                                                         │                                             │ Depends on
+                  │                                                         │                                             │ ✓ ok  ripgrep  >=14
+                  │                                                         │                                             │
+                  │                                                         │                                             │ Needed by bundles
+                  │                                                         │                                             │ base
+                  │                                                         │                                             │
+                  │                                                         │                                             │ History
+                  │                                                         │                                             │ 2h ago  upgrade  10.1.0
+                  │                                                         │                                             │
+                  │                                                         │                                             │
+                  │                                                         │                                             │
+                  │                                                         │                                             │
+                  │                                                         │                                             │
+                  │                                                         │                                             │
                                                                                                                                                checked just now
  j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

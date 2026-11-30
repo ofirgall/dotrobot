@@ -1,4 +1,4 @@
- dots  Packages › fd
+ dots  Packages › fd     ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64
  fd                                    │ base
                                        │
  fd  A simple, fast alternative to     │ base  Everyday command-line tools
@@ -11,10 +11,14 @@
 ›active  machine → base → fd           │ dev
                                        │
  Conditions                            │ Packages
- applies  on macOS  packages/fd/packa… │ ✓ ok        bat
-                                       │ ↑ outdated  fd
- Provider  brew                        │ ≠ drift     jq
- chosen   brew   installed 10.1.0      │ ✓ ok        ripgrep
+ ✓  only on macOS — this machine: yes  │ ✓ ok        bat
+    (from the package)                 │ ↑ outdated  fd
+ ✗  only on machines tagged remote     │ ≠ drift     jq
+    (this machine: work)   (from       │ ✓ ok        ripgrep
+    bundle cli)                        │
+                                       │
+ Provider  brew                        │
+ chosen   brew   installed 10.1.0      │
  skipped  cargo  lower in the list     │
                                        │
  Versions                              │
@@ -22,9 +26,5 @@
  installed  10.1.0                     │
  locked     10.1.0                     │
  latest     10.2.0                     │
-                                       │
- Depends on                            │
- ✓ ok  ripgrep  >=14                   │
-                                       │
                                                                checked just now
  j/k move  l open  h back  ? help  u upgrade  a apply this package  . actions

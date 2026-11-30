@@ -99,6 +99,8 @@ pub struct RowAction {
     /// `argv` is another program (`$EDITOR <file>`), not a `dots` command. With `terminal` it
     /// gets the terminal; without it, it is started in the background (`open <url>`).
     pub program: bool,
+    /// Text for the program's stdin (the pager).
+    pub stdin: Option<String>,
 }
 
 impl RowAction {
@@ -110,6 +112,7 @@ impl RowAction {
             confirm: false,
             terminal: false,
             program: false,
+            stdin: None,
         }
     }
     /// Another program, given the terminal (an editor).
@@ -125,6 +128,7 @@ impl RowAction {
             confirm: false,
             terminal: true,
             program: true,
+            stdin: None,
         }
     }
     /// Another program, started in the background (`open <url>`).
@@ -137,6 +141,11 @@ impl RowAction {
             terminal: false,
             ..RowAction::program(action, label, argv)
         }
+    }
+    /// Feed `text` to the program's stdin.
+    pub fn stdin(mut self, text: String) -> RowAction {
+        self.stdin = Some(text);
+        self
     }
     pub fn confirm(mut self) -> RowAction {
         self.confirm = true;

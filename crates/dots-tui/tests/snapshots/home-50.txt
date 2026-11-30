@@ -2,23 +2,23 @@
  Home
 
  ▲ 6 things need attention
- ~/dotfiles · main @ 1a2b3c4 · laptop · macos ·
- aarch64 · tags work
 
  Problems  1
 ›✗ failed  fd  upgrade 10.1.0 failed in the last…
 
- Packages
+ Needs attention  2
  ✗ missing  neovim  brew  not installed
  ≠ drift    jq      brew  locked 1.7.0, installe…
 
  Updates  1
  ↑ outdated  fd  brew  10.1.0 → 10.2.0
 
- Files
+ Files  1
  ≠ drift  ~/.gitconfig  git
 
  Ok
  ✓ 2 packages · 1 file ok
+
+
                                  checked just now
  j/k move  l open  h back  ? help  . actions

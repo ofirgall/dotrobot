@@ -29,6 +29,7 @@ impl Panel for Packages {
                 argv(&["status", name]),
                 argv(&["why", name]),
                 argv(&["config", "list"]),
+                super::show_argv(name),
             ],
             _ => vec![status_all()],
         }
@@ -222,6 +223,11 @@ fn package(name: &str, cx: &Ctx) -> Pane {
         }
     }
     pane.actions = package_actions(name, &state);
+    if let Some(rel) = super::definition_file(cx, name)
+        && let Some(e) = super::edit_action(cx, &rel, &format!("Edit {rel}"))
+    {
+        pane.actions.push(e);
+    }
 
     // Why it's here.
     let mut why = Section::new("Why it's here");

@@ -161,15 +161,34 @@ pub fn fit_cells(ws: &mut [usize], inner: usize, reserve: usize) {
             }
         }
     }
-    // Then the name, then the state, down to a floor.
+    // Then the name, down to a floor; then the state, to its symbol alone.
     for j in (0..lead.min(2)).rev() {
         let over = used(ws).saturating_sub(budget);
         if over == 0 {
             return;
         }
+        if j == 0 && lead >= 2 {
+            ws[0] = 1;
+            continue;
+        }
         let floor = 6.min(ws[j]);
         ws[j] -= over.min(ws[j] - floor);
     }
+}
+
+/// A cell's text in `w` columns: cut with an ellipsis, except that a state cell (`✓ ok`) too
+/// narrow for its word keeps its symbol.
+fn cell_text(text: &str, w: usize, ascii: bool) -> String {
+    if unicode_width::UnicodeWidthStr::width(text) > w {
+        let mut cs = text.chars();
+        if let (Some(sym), Some(' ')) = (cs.next(), cs.next())
+            && sym.width() == Some(1)
+            && w < 6
+        {
+            return sym.to_string();
+        }
+    }
+    fit(text, w, ascii)
 }
 
 /// The cell widths of each section: the widest cell per position, fitted into `inner`.
@@ -184,7 +203,10 @@ fn section_widths(pane: &Pane, inner: usize) -> Vec<Vec<usize>> {
                     ws[j] = ws[j].max(c.width());
                 }
             }
-            let reserve = if s.rows.iter().any(|r| r.wrap) { 16 } else { 0 };
+            let wraps = s.rows.iter().any(|r| {
+                r.wrap && (r.cells.last().is_some_and(|c| !c.text.is_empty()) || !r.tail.is_empty())
+            });
+            let reserve = if wraps { 16.min(inner / 3) } else { 0 };
             fit_cells(&mut ws, inner, reserve);
             ws
         })
@@ -344,7 +366,7 @@ pub fn widths(total: u16, cols: &[Column], focus: usize, nat: &[usize]) -> Vec<u
         rest -= out[0];
         first = 1;
     }
-    const FLOOR: usize = 20;
+    const FLOOR: usize = 26;
     let after = n - 1 - focus.min(n - 1);
     // The focused column and its parents.
     for (i, w) in out
@@ -660,7 +682,7 @@ impl App {
                                 }
                                 let cw = cw.min((end - x) as usize);
                                 let style = base.patch(self.style(c, dim));
-                                put(buf, x, y, cw, &fit(&c.text, cw, self.ascii), style);
+                                put(buf, x, y, cw, &cell_text(&c.text, cw, self.ascii), style);
                                 x += (cw + GAP) as u16;
                             }
                         } else {
@@ -688,7 +710,7 @@ impl App {
                             if last && cw < 6 && c.width() > cw {
                                 break;
                             }
-                            let text = fit(&c.text, cw, self.ascii);
+                            let text = cell_text(&c.text, cw, self.ascii);
                             let style = base.patch(self.style(c, dim));
                             put(buf, x, y, cw, &text, style);
                             x += cw as u16;

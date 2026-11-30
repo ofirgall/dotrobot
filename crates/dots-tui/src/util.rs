@@ -105,6 +105,31 @@ pub fn format_time(t: SystemTime) -> String {
     )
 }
 
+/// `Nov 29 14:02` in local time (`offset` seconds east of UTC), with the year when it is not
+/// the year of `now`.
+pub fn format_local(t: SystemTime, offset: i64, now: SystemTime) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let local =
+        |t: SystemTime| t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64 + offset;
+    let secs = local(t);
+    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
+    let (ny, _, _) = civil_from_days(local(now).div_euclid(86_400));
+    let rem = secs.rem_euclid(86_400);
+    let month = MONTHS[(m as usize).clamp(1, 12) - 1];
+    let year = if y == ny {
+        String::new()
+    } else {
+        format!(" {y}")
+    };
+    format!(
+        "{month} {d:>2}{year} {:02}:{:02}",
+        rem / 3600,
+        rem % 3600 / 60
+    )
+}
+
 /// `just now`, `5m ago`, `3h ago`, `yesterday`, `4d ago`, then the date (UX §3.3).
 pub fn ago(t: SystemTime, now: SystemTime) -> String {
     let secs = now.duration_since(t).map_or(0, |d| d.as_secs());
@@ -128,6 +153,16 @@ mod tests {
         assert_eq!(format_time(t), "2026-11-29 17:32");
         assert_eq!(parse_time("2026-11-29T19:32:58.123+02:00"), Some(t));
         assert_eq!(parse_time("soon"), None);
+    }
+
+    #[test]
+    fn local_times() {
+        let t = parse_time("2026-11-29T12:02:00Z").unwrap();
+        let now = parse_time("2026-11-30T09:00:00Z").unwrap();
+        assert_eq!(format_local(t, 7200, now), "Nov 29 14:02");
+        assert_eq!(format_local(t, -13 * 3600, now), "Nov 28 23:02");
+        let later = parse_time("2027-01-02T00:00:00Z").unwrap();
+        assert_eq!(format_local(t, 0, later), "Nov 29 2026 12:02");
     }
 
     #[test]

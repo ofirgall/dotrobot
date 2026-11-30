@@ -31,6 +31,8 @@ pub struct TuiOptions {
     pub editor: Option<String>,
     /// `$DOTS_PAGER`/`$PAGER` (`p` pages the preview with it; `less -R` when unset).
     pub pager: Option<String>,
+    /// The home directory `~` stands for in paths the reports print (`--home` when given).
+    pub home: Option<std::path::PathBuf>,
 }
 
 impl Default for TuiOptions {
@@ -46,6 +48,7 @@ impl Default for TuiOptions {
             utc_offset: 0,
             editor: None,
             pager: None,
+            home: None,
         }
     }
 }

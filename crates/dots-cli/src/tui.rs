@@ -115,6 +115,7 @@ fn options(ctx: &Context, no_mouse: bool, env: &dyn Env) -> TuiOptions {
         pager: ["DOTS_PAGER", "PAGER"]
             .iter()
             .find_map(|k| env.get_str(k).filter(|v| !v.trim().is_empty())),
+        home: Some(ctx.dirs.home.clone()),
     }
 }
 

@@ -140,8 +140,10 @@ pub struct App {
     /// Rows acted on in this session (see [`Ctx::touched`]).
     pub(crate) touched: HashSet<String>,
     utc_offset: i64,
-    editor: Option<String>,
-    pager: Option<String>,
+    editor_words: Option<Vec<String>>,
+    home: Option<std::path::PathBuf>,
+    /// The pager's words (`less -R` when unset).
+    pager: Vec<String>,
     backend: Arc<dyn Backend>,
     /// A `:` query whose headline goes to the status bar when it arrives.
     awaiting: Option<Argv>,
@@ -163,8 +165,18 @@ impl App {
             expanded: HashSet::new(),
             touched: HashSet::new(),
             utc_offset: opts.utc_offset,
-            editor: opts.editor.clone(),
-            pager: opts.pager.clone(),
+            editor_words: opts
+                .editor
+                .as_deref()
+                .and_then(shlex::split)
+                .filter(|a| !a.is_empty()),
+            home: opts.home.clone(),
+            pager: opts
+                .pager
+                .as_deref()
+                .and_then(shlex::split)
+                .filter(|a| !a.is_empty())
+                .unwrap_or_else(|| vec!["less".into(), "-R".into()]),
             backend,
             cache: Cache::default(),
             panels: panels::registry(),
@@ -219,6 +231,9 @@ impl App {
             expanded: &self.expanded,
             touched: &self.touched,
             utc_offset: self.utc_offset,
+            home: self.home.as_deref(),
+            editor: self.editor_words.as_deref(),
+            pager: &self.pager,
         }
     }
 
@@ -276,7 +291,14 @@ impl App {
                 .flat_map(|p| p.queries(&Node::View(p.view())))
                 .collect(),
             Node::Command(argv) => vec![argv.clone()],
-            n => self.panel_for(n).map(|p| p.queries(n)).unwrap_or_default(),
+            n => match self.panel_for(n) {
+                Some(p) => {
+                    let mut v = p.queries(n);
+                    v.extend(p.queries_after(n, &self.ctx()));
+                    v
+                }
+                None => Vec::new(),
+            },
         }
     }
 
@@ -967,12 +989,7 @@ impl App {
             }
         };
         let text = pane_text(&pane);
-        let argv = self
-            .pager
-            .as_deref()
-            .and_then(shlex::split)
-            .filter(|a| !a.is_empty())
-            .unwrap_or_else(|| vec!["less".into(), "-R".into()]);
+        let argv = self.pager.clone();
         self.pending_terminal = Some(TerminalJob::Program {
             argv,
             stdin: Some(text),
@@ -1027,8 +1044,15 @@ impl App {
     /// The actions for the highlighted row, then the focused pane's own.
     pub(crate) fn available_actions(&mut self) -> Vec<RowAction> {
         let col = self.focused_column();
-        let mut v: Vec<RowAction> = self.selected_row().map(|r| r.actions).unwrap_or_default();
-        for a in col.pane.actions {
+        let row = self.selected_row();
+        let mut v: Vec<RowAction> = row.as_ref().map(|r| r.actions.clone()).unwrap_or_default();
+        // What the highlighted item's own pane offers (a todo's links, editing a package's
+        // source), then the focused pane's.
+        let target = row
+            .and_then(|r| r.target)
+            .map(|t| self.pane_for(&t).actions)
+            .unwrap_or_default();
+        for a in target.into_iter().chain(col.pane.actions) {
             if !v.iter().any(|x| x.argv == a.argv) {
                 v.push(a);
             }
@@ -1037,10 +1061,21 @@ impl App {
     }
 
     fn bound_action(&mut self, a: Action) {
-        let found = self
+        let mut all: Vec<RowAction> = self
             .available_actions()
             .into_iter()
-            .find(|x| x.action == Some(a));
+            .filter(|x| x.action == Some(a))
+            .collect();
+        // Several links: pick one.
+        if all.len() > 1 && a == Action::OpenLink {
+            self.mode = Mode::Menu {
+                title: "Open a link".into(),
+                items: all,
+                cursor: 0,
+            };
+            return;
+        }
+        let found = (!all.is_empty()).then(|| all.remove(0));
         // `a` and `u` without a package apply or upgrade everything.
         let found = found.or_else(|| match a {
             Action::Apply => {
@@ -1062,10 +1097,7 @@ impl App {
 
     /// `$VISUAL`/`$EDITOR`, split like a shell.
     pub(crate) fn editor_argv(&self) -> Option<Vec<String>> {
-        self.editor
-            .as_deref()
-            .and_then(shlex::split)
-            .filter(|a| !a.is_empty())
+        self.editor_words.clone()
     }
 
     fn open_menu(&mut self) {
@@ -1123,7 +1155,7 @@ impl App {
             (true, true) => {
                 self.pending_terminal = Some(TerminalJob::Program {
                     argv: a.argv,
-                    stdin: None,
+                    stdin: a.stdin,
                 })
             }
             (true, false) => {

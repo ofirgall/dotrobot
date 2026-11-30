@@ -1,40 +1,40 @@
  dots  Packages › fd                                 ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
- Packages                          │ fd                                              │ base
-                                   │                                                 │
- 3 packages need attention         │ fd  A simple, fast alternative to find          │ base  Everyday command-line
- 6 packages in the inventory       │ ↑ outdated  10.1.0 installed, 10.2.0 available  │ tools
-                                   │ → dots upgrade fd                               │ Applies on this machine
- Needs attention  3                │                                                 │
- ✗ missing   neovim  brew  not in… │ Why it's here                                   │ Included by
- ≠ drift     jq      brew  locked… │›active  machine → base → fd                     │›machine  machine.toml
-›↑ outdated  fd      brew  10.1.0… │                                                 │
-                                   │ Conditions                                      │ Includes
- Up to date  2                     │ applies  on macOS  packages/fd/package.toml     │ dev
- ✓ ok  bat      brew  0.24.0       │                                                 │
- ✓ ok  ripgrep  brew  14.1.0       │ Provider  brew                                  │ Packages
-                                   │ chosen   brew   installed 10.1.0                │ ✓ ok        bat
- Installed, not in the repo  1     │ skipped  cargo  lower in the list               │ ↑ outdated  fd
- ? unmanaged  htop  brew  3.3.0    │                                                 │ ≠ drift     jq
-                                   │ Versions                                        │ ✓ ok        ripgrep
-                                   │ wanted     latest                               │
-                                   │ installed  10.1.0                               │
-                                   │ locked     10.1.0                               │
-                                   │ latest     10.2.0                               │
-                                   │                                                 │
-                                   │ Depends on                                      │
-                                   │ ✓ ok  ripgrep  >=14                             │
-                                   │                                                 │
-                                   │ Needed by bundles                               │
-                                   │ base                                            │
-                                   │                                                 │
-                                   │ History                                         │
-                                   │ 2h ago  upgrade  10.1.0                         │
-                                   │                                                 │
-                                   │                                                 │
-                                   │                                                 │
-                                   │                                                 │
-                                   │                                                 │
-                                   │                                                 │
-                                   │                                                 │
+ Packages                        │ fd                                                        │ base
+                                 │                                                           │
+ 3 packages need attention       │ fd  A simple, fast alternative to find                    │ base  Everyday
+ 6 packages in the inventory     │ ↑ outdated  10.1.0 installed, 10.2.0 available            │ command-line tools
+                                 │ → dots upgrade fd                                         │ Applies on this machine
+ Needs attention  3              │                                                           │
+ ✗ missing   neovim  brew        │ Why it's here                                             │ Included by
+ ≠ drift     jq      brew        │›active  machine → base → fd                               │›machine  machine.toml
+›↑ outdated  fd      brew        │                                                           │
+                                 │ Conditions                                                │ Includes
+ Up to date  2                   │ ✓  only on macOS — this machine: yes   (from the package) │ dev
+ ✓ ok  bat      brew  0.24.0     │ ✗  only on machines tagged remote (this machine: work)    │
+ ✓ ok  ripgrep  brew  14.1.0     │    (from bundle cli)                                      │ Packages
+                                 │                                                           │ ✓ ok        bat
+ Installed, not in the repo  1   │ Provider  brew                                            │ ↑ outdated  fd
+ ? unmanaged  htop  brew  3.3.0  │ chosen   brew   installed 10.1.0                          │ ≠ drift     jq
+                                 │ skipped  cargo  lower in the list                         │ ✓ ok        ripgrep
+                                 │                                                           │
+                                 │ Versions                                                  │
+                                 │ wanted     latest                                         │
+                                 │ installed  10.1.0                                         │
+                                 │ locked     10.1.0                                         │
+                                 │ latest     10.2.0                                         │
+                                 │                                                           │
+                                 │ Depends on                                                │
+                                 │ ✓ ok  ripgrep  >=14                                       │
+                                 │                                                           │
+                                 │ Needed by bundles                                         │
+                                 │ base                                                      │
+                                 │                                                           │
+                                 │ History                                                   │
+                                 │ 2h ago  upgrade  10.1.0                                   │
+                                 │                                                           │
+                                 │                                                           │
+                                 │                                                           │
+                                 │                                                           │
+                                 │                                                           │
                                                                                                        checked just now
  j/k move  l open  h back  ? help  u upgrade  a apply this package  . actions  / filter  : command  r refresh
