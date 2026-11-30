@@ -969,11 +969,6 @@ pub fn fetch_item(pkg: &str) -> String {
     format!("fetch:{pkg}")
 }
 
-/// One batched `installed()` call per provider instance; a failing provider contributes
-/// nothing (the status commands report provider problems themselves).
-pub fn installed(registry: &Registry, ctx: &Ctx) -> InstalledMap {
-    installed_with_problems(registry, ctx).0
-}
 
 /// What the provider queries of one planning pass reported besides the answers.
 #[derive(Default)]
@@ -1010,9 +1005,9 @@ pub fn take_query_warnings() -> Vec<dots_core::report::Diagnostic> {
         .collect()
 }
 
-/// [`installed`], also returning the queries that timed out. A hung `check` is not the same
-/// as a package that is missing, so it is an error for that package instead of silently
-/// planning its install.
+/// One batched `installed()` call per provider instance, with the queries that timed out. A
+/// hung `check` is not the same as a package that is missing, so it is an error for that
+/// package instead of silently planning its install.
 pub fn installed_with_problems(registry: &Registry, ctx: &Ctx) -> (InstalledMap, QueryProblems) {
     let mut errors = Vec::new();
     let mut out = InstalledMap::new();

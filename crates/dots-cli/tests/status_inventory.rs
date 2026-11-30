@@ -1087,9 +1087,15 @@ fn warm_installed_cache_asks_no_provider() {
     assert!(d["data"]["checked_at"]["installed"].is_string());
     assert!(d["data"]["checked_at"]["latest"].is_null());
 
-    // 5 minutes later: still warm, for the summary, `--all` and the deep view
+    // 5 minutes later: still warm, for the summary, `--all`, the deep view and `why` (which
+    // `dots ui` asks for every package it shows)
     age_installed_cache(&b, 300);
-    for args in [&["status"][..], &["status", "--all"], &["status", "kv"]] {
+    for args in [
+        &["status"][..],
+        &["status", "--all"],
+        &["status", "kv"],
+        &["why", "kv"],
+    ] {
         run(&b, args);
         assert_eq!(asks(&b), n, "{args:?} asked a provider");
     }
