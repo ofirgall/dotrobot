@@ -5,6 +5,7 @@
 //! To add a panel: implement [`Panel`] (its list is `Node::View(id)`; claim the item nodes it
 //! draws with `owns`) and add it to [`registry`].
 
+use std::collections::HashSet;
 use std::time::SystemTime;
 
 use dots_core::{Report, State};
@@ -23,6 +24,7 @@ mod home;
 mod machine;
 mod overrides;
 mod packages;
+pub mod plan;
 mod sources;
 mod todo;
 
@@ -39,6 +41,11 @@ pub trait Panel: Send + Sync {
 
     /// The commands whose reports `node`'s pane is built from.
     fn queries(&self, node: &Node) -> Vec<Argv>;
+
+    /// Queries that depend on what the first ones returned (a file's package details).
+    fn queries_after(&self, _node: &Node, _cx: &Ctx) -> Vec<Argv> {
+        Vec::new()
+    }
 
     fn pane(&self, node: &Node, cx: &Ctx) -> Pane;
 
@@ -77,6 +84,19 @@ pub struct Ctx<'a> {
     pub cache: &'a Cache,
     pub now: SystemTime,
     pub ascii: bool,
+    /// Collapsed groups the user opened (`Enter` on their header row).
+    pub expanded: &'a HashSet<String>,
+    /// Rows acted on in this session: they stay visible in a collapsed group, so the highlight
+    /// can follow them.
+    pub touched: &'a HashSet<String>,
+    /// Seconds east of UTC, for absolute times.
+    pub utc_offset: i64,
+    /// What `~` stands for in the paths reports print.
+    pub home: Option<&'a std::path::Path>,
+    /// `$EDITOR`, split into words (no edit actions without it).
+    pub editor: Option<&'a [String]>,
+    /// The pager's words.
+    pub pager: &'a [String],
 }
 
 /// A query's result, as a pane sees it.
@@ -125,6 +145,66 @@ impl<'a> Ctx<'a> {
         crate::util::parse_time(ts)
             .map_or_else(|| ts.to_string(), |t| crate::util::ago(t, self.now))
     }
+}
+
+/// `path` (`~/…` or absolute) as an absolute path, when `~` is known.
+pub fn expand(path: &str, home: Option<&std::path::Path>) -> Option<String> {
+    if let Some(rest) = path.strip_prefix("~/") {
+        return home.map(|h| h.join(rest).to_string_lossy().into_owned());
+    }
+    path.starts_with('/').then(|| path.to_string())
+}
+
+/// `e` on a package or a file: its source in the repo (`rel` is relative to the repo root)
+/// in `$EDITOR`. `None` without an editor or before the repo root is known.
+pub fn edit_action(cx: &Ctx, rel: &str, label: &str) -> Option<crate::model::RowAction> {
+    let editor = cx.editor?;
+    let root = match cx.data(&status_all()) {
+        Data::Ready(d, _) => d.get("header").map(|h| crate::util::s(h, "root"))?,
+        _ => return None,
+    };
+    let root = expand(root, cx.home)?;
+    let path = std::path::Path::new(&root).join(rel);
+    let mut argv = editor.to_vec();
+    argv.push(path.to_string_lossy().into_owned());
+    Some(crate::model::RowAction::program(
+        Some(crate::keymap::Action::Edit),
+        label,
+        argv,
+    ))
+}
+
+/// `show <pkg> --effective`: where the package and its files are defined.
+pub fn show_argv(pkg: &str) -> Argv {
+    argv(&["show", pkg, "--effective"])
+}
+
+/// The package's definition file, relative to the repo root (`packages/git/package.toml`).
+pub fn definition_file(cx: &Ctx, pkg: &str) -> Option<String> {
+    let Data::Ready(d, _) = cx.data(&show_argv(pkg)) else {
+        return None;
+    };
+    crate::util::arr(d, "provenance")
+        .iter()
+        .find(|p| crate::util::s(p, "scope") == "definition")
+        .or_else(|| crate::util::arr(d, "provenance").first())
+        .and_then(|p| crate::util::opt(p, "file"))
+        .map(str::to_string)
+}
+
+/// A managed file's source in the repo, relative to the root (`packages/git/gitconfig`).
+pub fn file_source(cx: &Ctx, pkg: &str, dst: &str) -> Option<String> {
+    let def = definition_file(cx, pkg)?;
+    let Data::Ready(d, _) = cx.data(&show_argv(pkg)) else {
+        return None;
+    };
+    let files = d.get("value").map(|v| crate::util::arr(v, "files"))?;
+    let src = files
+        .iter()
+        .find(|f| crate::util::s(f, "dst") == dst)
+        .and_then(|f| crate::util::opt(f, "src"))?;
+    let dir = std::path::Path::new(&def).parent()?;
+    Some(dir.join(src).to_string_lossy().into_owned())
 }
 
 /// Errors as sentences: the message, then muted detail (code, file and line), then the hint.

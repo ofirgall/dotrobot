@@ -95,79 +95,185 @@ impl Panel for History {
     }
 }
 
+/// One line's worth of a run: from `runs` in `dots log --json`, or worked out from its
+/// entries when this dots does not report runs.
+pub struct Summary {
+    pub id: String,
+    pub ts: String,
+    pub command: Option<String>,
+    pub changes: usize,
+    pub failures: usize,
+    pub rev: Option<String>,
+}
+
+pub fn summaries(log: &Value) -> Vec<Summary> {
+    if let Some(rs) = log.get("runs").and_then(Value::as_array) {
+        return rs
+            .iter()
+            .map(|r| Summary {
+                id: s(r, "run").to_string(),
+                ts: s(r, "ts").to_string(),
+                command: opt(r, "command").map(str::to_string),
+                changes: r.get("changes").and_then(Value::as_u64).unwrap_or(0) as usize,
+                failures: r.get("failures").and_then(Value::as_u64).unwrap_or(0) as usize,
+                rev: opt(r, "rev").map(str::to_string),
+            })
+            .collect();
+    }
+    runs(log)
+        .iter()
+        .map(|r| {
+            let first = r
+                .entries
+                .iter()
+                .min_by_key(|e| s(e, "ts"))
+                .copied()
+                .unwrap_or(&Value::Null);
+            Summary {
+                id: r.id.clone(),
+                ts: s(first, "ts").to_string(),
+                command: None,
+                changes: r.entries.len(),
+                failures: r.failures().len(),
+                rev: r
+                    .entries
+                    .iter()
+                    .find_map(|e| opt(e, "rev"))
+                    .map(str::to_string),
+            }
+        })
+        .collect()
+}
+
+/// `Nov 29 14:02 · 20m ago`.
+fn when(ts: &str, cx: &Ctx) -> String {
+    match crate::util::parse_time(ts) {
+        Some(t) => format!(
+            "{} · {}",
+            crate::util::format_local(t, cx.utc_offset, cx.now),
+            crate::util::ago(t, cx.now)
+        ),
+        None => ts.to_string(),
+    }
+}
+
+/// What a run did when its command was not recorded: `install 3, upgrade 1`.
+fn ops_summary(run: Option<&Run>) -> String {
+    let Some(run) = run else {
+        return String::new();
+    };
+    let mut ops: Vec<(&str, usize)> = Vec::new();
+    for e in &run.entries {
+        let op = s(e, "op");
+        match ops.iter_mut().find(|(o, _)| *o == op) {
+            Some((_, n)) => *n += 1,
+            None => ops.push((op, 1)),
+        }
+    }
+    ops.iter()
+        .map(|(o, n)| format!("{} {n}", o.replace(['_', '-'], " ")))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `5 changes · 2 failed`.
+fn outcome(changes: usize, failures: usize) -> Vec<Span> {
+    let mut v = vec![Span::plain(plural(changes, "change", "changes"))];
+    if failures > 0 {
+        v.push(Span::muted(" · "));
+        v.push(Span::new(format!("{failures} failed"), Tok::Err));
+    }
+    v
+}
+
 fn list(log: &Value, cx: &Ctx) -> Pane {
-    let runs = runs(log);
-    let mut sec = Section::new("Runs").summary(vec![Span::muted(runs.len().to_string())]);
-    for r in &runs {
-        let first = r.entries.first().copied().unwrap_or(&Value::Null);
-        let failures = r.failures().len();
-        let mut pkgs: Vec<&str> = r.entries.iter().filter_map(|e| opt(e, "pkg")).collect();
-        pkgs.dedup();
-        let shown = pkgs.iter().take(3).copied().collect::<Vec<_>>().join(", ");
-        let more = pkgs.len().saturating_sub(3);
+    let sums = summaries(log);
+    let grouped = runs(log);
+    let mut sec = Section::new("Runs").summary(vec![Span::muted(sums.len().to_string())]);
+    for r in &sums {
+        let run = grouped.iter().find(|g| g.id == r.id);
+        let mut cells = vec![
+            if r.failures > 0 {
+                Span::new(
+                    crate::theme::state_symbol(dots_core::State::Failed, cx.ascii),
+                    Tok::Err,
+                )
+            } else {
+                Span::muted(" ")
+            },
+            Span::muted(when(&r.ts, cx)),
+            match &r.command {
+                Some(c) => Span::plain(c.clone()),
+                None => Span::muted(ops_summary(run)),
+            },
+        ];
+        let out = outcome(r.changes, r.failures);
+        cells.push(Span::new(
+            out.iter().map(|s| s.text.as_str()).collect::<String>(),
+            if r.failures > 0 { Tok::Err } else { Tok::Text },
+        ));
         sec.push(
-            Row::new(
-                &r.id,
-                vec![
-                    Span::muted(cx.ago(s(first, "ts"))),
-                    Span::plain(&r.id),
-                    Span::plain(plural(r.entries.len(), "change", "changes")),
-                    if failures > 0 {
-                        Span::new(format!("{failures} failed"), Tok::Err)
-                    } else {
-                        Span::muted("")
-                    },
-                    Span::muted(if more > 0 {
-                        format!("{shown} +{more}")
-                    } else {
-                        shown
-                    }),
-                ],
-            )
-            .target(Node::Run(r.id.clone()))
-            .action(undo(&r.id)),
+            Row::new(&r.id, cells)
+                .target(Node::Run(r.id.clone()))
+                .action(undo(&r.id)),
         );
     }
-    Pane::new("History")
-        .line(Line::plain(format!(
-            "{} recorded on this machine",
-            plural(runs.len(), "run", "runs")
-        )))
-        .section(sec)
+    let failed = sums.iter().filter(|r| r.failures > 0).count();
+    let mut head = vec![Span::plain(format!(
+        "{} recorded on this machine",
+        plural(sums.len(), "run", "runs")
+    ))];
+    if failed > 0 {
+        head.push(Span::muted(" · "));
+        head.push(Span::new(
+            format!("{} with failures", plural(failed, "run", "runs")),
+            Tok::Err,
+        ));
+    }
+    Pane::new("History").line(Line::new(head)).section(sec)
 }
 
 fn run_pane(id: &str, log: &Value, cx: &Ctx) -> Pane {
-    let runs = runs(log);
-    let Some(run) = runs.iter().find(|r| r.id == id) else {
+    let grouped = runs(log);
+    let sums = summaries(log);
+    let run = grouped.iter().find(|r| r.id == id);
+    let sum = sums.iter().find(|r| r.id == id);
+    let (Some(run), Some(sum)) = (run, sum) else {
         return Pane::text(
             id,
             vec![Line::muted("This run is not in the log any more.")],
         );
     };
-    let first = run.entries.first().copied().unwrap_or(&Value::Null);
-    let failures = run.failures();
     let mut pane = Pane::new(id);
-    pane.headline.push(Line::new(vec![
-        Span::plain(id).bold(),
-        Span::muted(format!(
-            "  {} · {}",
-            cx.ago(s(first, "ts")),
-            opt(first, "rev").map_or(String::new(), |r| format!("at {r}"))
-        )),
-    ]));
-    pane.headline.push(if failures.is_empty() {
-        Line::new(vec![Span::new(
-            plural(run.entries.len(), "change", "changes"),
-            Tok::Ok,
-        )])
-    } else {
-        Line::new(vec![
-            Span::plain(plural(run.entries.len(), "change", "changes")),
-            Span::plain(", "),
-            Span::new(format!("{} failed", failures.len()), Tok::Err),
-        ])
-    });
+    let mut head = vec![
+        Span::plain(
+            sum.command
+                .as_deref()
+                .map_or_else(|| id.to_string(), |c| format!("dots {c}")),
+        )
+        .bold(),
+    ];
+    head.push(Span::muted(format!("  {}", when(&sum.ts, cx))));
+    pane.headline.push(Line::new(head));
+    let mut meta = outcome(sum.changes, sum.failures);
+    meta.push(Span::muted(format!("  ·  run {id}")));
+    if let Some(r) = &sum.rev {
+        meta.push(Span::muted(format!(" at {r}")));
+    }
+    pane.headline.push(Line::new(meta));
+    let failures = run.failures();
+    if !failures.is_empty() {
+        pane.headline.push(Line::new(vec![
+            Span::hint(format!("{} ", crate::theme::arrow(cx.ascii))),
+            Span::hint("open a failed package to see why, or run `dots apply` again"),
+        ]));
+    }
     let row = |n: usize, e: &Value, failed: bool| {
+        let version = match (opt(e, "from"), opt(e, "to")) {
+            (Some(f), Some(t)) => format!("{f} {} {t}", crate::theme::arrow(cx.ascii)),
+            (None, Some(t)) => t.to_string(),
+            _ => String::new(),
+        };
         let mut r = Row::new(
             format!("{n}"),
             vec![
@@ -176,9 +282,9 @@ fn run_pane(id: &str, log: &Value, cx: &Ctx) -> Pane {
                 } else {
                     cx.state(dots_core::State::Ok)
                 },
-                Span::plain(s(e, "op")),
                 Span::accent(s(e, "pkg")),
-                Span::muted(s(e, "to")),
+                Span::plain(s(e, "op").replace(['_', '-'], " ")),
+                Span::muted(version),
             ],
         );
         if let Some(p) = opt(e, "pkg") {
@@ -198,6 +304,9 @@ fn run_pane(id: &str, log: &Value, cx: &Ctx) -> Pane {
         } else {
             csec.push(row(n, e, false));
         }
+    }
+    if !fsec.rows.is_empty() {
+        fsec.summary = vec![Span::new(fsec.rows.len().to_string(), Tok::Err)];
     }
     pane.push_section(fsec);
     pane.push_section(csec);

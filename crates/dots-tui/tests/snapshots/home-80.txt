@@ -1,30 +1,30 @@
- dots  Home
- Home                          │ r-2
-                               │
- ▲ 6 things need attention     │ r-2  2h ago · at 1a2b3c4
- ~/dotfiles · main @ 1a2b3c4 · │ 2 changes, 1 failed
- laptop · macos · aarch64 ·    │
- tags work                     │ Failed
-                               │›✗ failed  upgrade  fd  10.1.0
- Problems  1                   │
-›✗ failed  fd  upgrade 10.1.0… │ Changes
-                               │ ✓ ok  install  bat  0.24.0
- Packages                      │
- ✗ missing  neovim  brew  not… │
- ≠ drift    jq      brew  loc… │
-                               │
- Updates  1                    │
- ↑ outdated  fd  brew  10.1.0… │
-                               │
- Files                         │
- ≠ drift  ~/.gitconfig  git    │
-                               │
- Ok                            │
- ✓ 2 packages · 1 file ok      │
-                               │
-                               │
-                               │
-                               │
-                               │
+ dots  Home              ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64
+ Home                                  │ r-2
+                                       │
+ ▲ 6 things need attention             │ dots apply  Jun  1 10:00 · 2h ago
+                                       │ 2 changes · 1 failed  ·  run r-2 at
+ Problems  1                           │ 1a2b3c4
+›✗ failed  fd  upgrade 10.1.0 failed … │ → open a failed package to see why, or
+                                       │ run `dots apply` again
+ Needs attention  2                    │
+ ✗ missing  neovim  brew  not install… │ Failed  1
+ ≠ drift    jq      brew  locked 1.7.… │›✗ failed  fd  upgrade  10.1.0
+                                       │
+ Updates  1                            │ Changes
+ ↑ outdated  fd  brew  10.1.0 → 10.2.0 │ ✓ ok  bat  install  0.24.0
+                                       │
+ Files  1                              │
+ ≠ drift  ~/.gitconfig  git            │
+                                       │
+ Ok                                    │
+ ✓ 2 packages · 1 file ok              │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
                                                                checked just now
  j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh

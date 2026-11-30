@@ -9,7 +9,10 @@
 ›active  machine → base → fd
 
  Conditions
- applies  on macOS  packages/fd/package.toml
+ ✓  only on macOS — this machine: yes
+    (from the package)
+ ✗  only on machines tagged remote (this machine:
+    work)   (from bundle cli)
 
  Provider  brew
  chosen   brew   installed 10.1.0
@@ -17,8 +20,5 @@
 
  Versions
  wanted     latest
- installed  10.1.0
- locked     10.1.0
- latest     10.2.0
                                  checked just now
  j/k move  l open  h back  ? help  u upgrade

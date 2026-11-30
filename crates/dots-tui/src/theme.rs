@@ -36,6 +36,8 @@ pub enum Tok {
     Accent,
     Muted,
     Hint,
+    /// A color an external previewer chose (kept as it is; dropped without color).
+    Fg(Color),
 }
 
 impl From<Tone> for Tok {
@@ -57,7 +59,7 @@ type Rgb = (u8, u8, u8);
 /// `(dark rgb, light rgb, 16-color)` per token; the same values as `dots-ui`'s theme.
 fn rgb(tok: Tok) -> Option<(Rgb, Rgb, Color)> {
     Some(match tok {
-        Tok::Text => return None,
+        Tok::Text | Tok::Fg(_) => return None,
         Tok::Ok => ((0x7e, 0xe7, 0x87), (0x1a, 0x7f, 0x37), Color::Green),
         Tok::Warn => ((0xe3, 0xb3, 0x41), (0x9a, 0x67, 0x00), Color::Yellow),
         Tok::Err => ((0xff, 0x7b, 0x72), (0xcf, 0x22, 0x2e), Color::Red),
@@ -83,6 +85,13 @@ impl Palette {
         let mut s = Style::default();
         if bold {
             s = s.add_modifier(Modifier::BOLD);
+        }
+        if let Tok::Fg(c) = tok {
+            return if self.color == ColorMode::None {
+                s
+            } else {
+                s.fg(c)
+            };
         }
         let Some((dark, light, basic)) = rgb(tok) else {
             return s;
@@ -181,6 +190,17 @@ pub fn state_symbol(s: State, ascii: bool) -> &'static str {
         State::Unknown => ("?", "[?]"),
     };
     if ascii { a } else { u }
+}
+
+/// The state word as lists show it: the shared word, shortened where it is long
+/// (`pending-restart` is `restart`).
+pub fn short_word(s: State) -> &'static str {
+    match s {
+        State::PendingRestart => "restart",
+        State::BlockedByPolicy => "blocked",
+        State::ForeignEntries => "foreign",
+        other => other.word(),
+    }
 }
 
 /// `▲`, the warning callout.

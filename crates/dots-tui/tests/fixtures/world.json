@@ -1,4 +1,13 @@
 {
+  "plan fd": {
+    "batches": [], "empty": false, "files": [], "hooks": [], "lock": [], "services": [],
+    "settings": [], "shims": [],
+    "manual": { "count": 0, "ids": [], "requires_logout": 0, "requires_reboot": 0 },
+    "steps": [
+      { "action": "install", "package": "fd", "provider": "brew", "from": null, "to": "10.2.0",
+        "note": null, "needs_root": false, "interactive": false }
+    ]
+  },
   "status --all": {
     "view": "all",
     "attention": 5,
@@ -42,7 +51,10 @@
       {
         "name": "dev", "description": "Editors and language tools", "applies": true, "reason": "",
         "included_by": ["base"], "includes": [],
-        "packages": [ { "name": "neovim", "applies": true, "state": "missing" } ]
+        "packages": [
+          { "name": "neovim", "applies": true, "state": "missing" },
+          { "name": "vscode", "applies": false, "state": "n/a", "reason": "only on Linux and on machines tagged desktop or laptop (this machine: work)" }
+        ]
       },
       {
         "name": "linux-desktop", "description": "Desktop apps for Linux", "applies": false, "reason": "only on linux",
@@ -57,6 +69,10 @@
       { "kind": "journal", "run": "r-2", "ts": "2026-06-01T10:00:00Z", "op": "upgrade", "pkg": "fd", "to": "10.1.0", "exit": 1, "rev": "1a2b3c4" },
       { "kind": "journal", "run": "r-2", "ts": "2026-06-01T10:00:00Z", "op": "install", "pkg": "bat", "to": "0.24.0", "exit": 0, "rev": "1a2b3c4" },
       { "kind": "journal", "run": "r-1", "ts": "2026-05-30T08:00:00Z", "op": "install", "pkg": "ripgrep", "to": "14.1.0", "exit": 0, "rev": "0f0e0d0" }
+    ],
+    "runs": [
+      { "run": "r-2", "ts": "2026-06-01T10:00:00Z", "command": "apply", "changes": 2, "failures": 1, "machine": "laptop", "rev": "1a2b3c4" },
+      { "run": "r-1", "ts": "2026-05-30T08:00:00Z", "command": null, "changes": 1, "failures": 0, "machine": "laptop", "rev": "0f0e0d0" }
     ]
   },
   "todo": {
@@ -70,7 +86,31 @@
   },
   "todo show karabiner/permissions": {
     "id": "karabiner/permissions", "package": "karabiner", "title": "Grant Karabiner Input Monitoring", "status": "pending", "requires": [],
-    "body": "Open **System Settings** and allow:\n\n- Input Monitoring for `karabiner_grabber`\n- Accessibility for Karabiner-Elements\n"
+    "open": "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
+    "body": "Open **System Settings** and allow:\n\n- Input Monitoring for `karabiner_grabber`\n- Accessibility for Karabiner-Elements\n\nSee [the guide](https://karabiner-elements.pqrs.org/docs/getting-started/).\n"
+  },
+  "show fd --effective": {
+    "address": "pkg:fd", "effective": true, "overrides": [], "text": [],
+    "value": { "name": "fd" },
+    "provenance": [ { "file": "packages/fd/package.toml", "line": null, "path": "name", "scope": "definition", "source": "definition (packages/fd/package.toml)" } ]
+  },
+  "show git --effective": {
+    "address": "pkg:git", "effective": true, "overrides": [], "text": [],
+    "value": { "name": "git", "files": [ { "dst": "~/.gitconfig", "src": "gitconfig", "mode": "render" } ] },
+    "provenance": [ { "file": "packages/git/package.toml", "line": null, "path": "name", "scope": "definition", "source": "definition (packages/git/package.toml)" } ]
+  },
+  "status git": {
+    "package": "git", "description": "Version control", "state": "drift", "detail": "", "inclusion": "machine → base → git",
+    "header": {}, "env": {}, "overrides": [], "todos": [], "history": [], "conditions": [], "depends_on": [],
+    "needed_by": { "packages": [], "bundles": [] },
+    "files": [
+      { "area": "files", "name": "~/.gitconfig", "package": "git", "state": "drift", "detail": "edited by hand", "hints": [],
+        "diff": { "kind": "text", "lines": [
+          { "tag": " ", "text": "[user]" },
+          { "tag": "-", "text": "  email = me@work.example" },
+          { "tag": "+", "text": "  email = me@example.com" }
+        ] } }
+    ]
   },
   "facts": {
     "facts": {
@@ -108,7 +148,7 @@
     },
     "depends_on": [ { "name": "ripgrep", "constraint": ">=14", "state": "ok" } ],
     "needed_by": { "packages": [], "bundles": [ { "name": "base" } ] },
-    "conditions": [ { "expr": "os == 'macos'", "applies": true, "text": "on macOS", "from": "packages/fd/package.toml" } ]
+    "conditions": [ { "expr": "os = \"macos\"", "applies": true, "text": "only on macOS", "from": "package" }, { "expr": "tags contains \"remote\"", "applies": false, "text": "only on machines tagged remote (this machine: work)", "from": "bundle cli" } ]
   },
   "why fd": {
     "package": "fd", "status": "active", "constraints": [],

@@ -170,9 +170,6 @@ fn home(cx: &Ctx) -> Pane {
             .bold(),
         ])
     });
-    if let Some(h) = data.and_then(|d| d.get("header")) {
-        pane.headline.push(context_line(h));
-    }
     if n_problems > 0 {
         problems.summary = vec![Span::new(n_problems.to_string(), Tok::Err)];
     }
@@ -181,51 +178,87 @@ fn home(cx: &Ctx) -> Pane {
         return pane;
     };
 
-    // Packages that need attention (other than updates).
+    // Packages and other things that need someone (updates have their own group).
     let mut pkgs: Vec<&Value> = items(data, "packages")
         .filter(|i| needs_attention(s(i, "state")) && s(i, "state") != "outdated")
         .collect();
     pkgs.sort_by_key(|i| (urgency(s(i, "state")), s(i, "name")));
-    let mut sec = Section::new("Packages");
-    for i in pkgs {
-        sec.push(super::packages::package_row(i, cx));
+    let mut others: Vec<&Value> = ["bins", "settings", "services"]
+        .iter()
+        .flat_map(|a| items(data, a))
+        .filter(|i| needs_attention(s(i, "state")))
+        .collect();
+    others.sort_by_key(|i| (urgency(s(i, "state")), s(i, "area"), s(i, "name")));
+    let mut sec = Section::new("Needs attention");
+    let rows: Vec<Row> = pkgs
+        .iter()
+        .map(|i| super::packages::package_row(i, cx))
+        .chain(others.iter().map(|i| other_row(i, cx)))
+        .collect();
+    let n = rows.len();
+    capped(cx, &mut sec, rows, ViewId::Packages, None, "packages");
+    if n > 0 {
+        sec.summary = vec![Span::new(n.to_string(), Tok::Warn)];
     }
     pane.push_section(sec);
 
     // Updates.
     let mut updates = Section::new("Updates");
-    for i in items(data, "packages").filter(|i| s(i, "state") == "outdated") {
-        updates.push(super::packages::package_row(i, cx));
-    }
-    if !updates.rows.is_empty() {
-        updates.summary = vec![Span::new(updates.rows.len().to_string(), Tok::Warn)];
+    let rows: Vec<Row> = items(data, "packages")
+        .filter(|i| s(i, "state") == "outdated")
+        .map(|i| super::packages::package_row(i, cx))
+        .collect();
+    let n = rows.len();
+    capped(
+        cx,
+        &mut updates,
+        rows,
+        ViewId::Packages,
+        Some("outdated"),
+        "updates",
+    );
+    if n > 0 {
+        updates.summary = vec![Span::new(n.to_string(), Tok::Warn)];
     }
     pane.push_section(updates);
 
     // Todos left.
     let mut todos = Section::new("Todo");
-    for i in items(data, "todos").filter(|i| s(i, "state") == "pending") {
-        todos.push(
+    let rows: Vec<Row> = items(data, "todos")
+        .filter(|i| s(i, "state") == "pending")
+        .map(|i| {
             Row::new(
                 s(i, "name"),
                 vec![
                     cx.state_word("pending"),
+                    Span::plain(if s(i, "detail").is_empty() {
+                        s(i, "name")
+                    } else {
+                        s(i, "detail")
+                    }),
                     Span::accent(s(i, "package")),
-                    Span::plain(s(i, "detail")),
                 ],
             )
-            .target(Node::Todo(s(i, "name").to_string())),
-        );
-    }
-    if !todos.rows.is_empty() {
-        todos.summary = vec![Span::new(todos.rows.len().to_string(), Tok::Warn)];
+            .target(Node::Todo(s(i, "name").to_string()))
+        })
+        .collect();
+    let n = rows.len();
+    capped(cx, &mut todos, rows, ViewId::Todo, None, "todos");
+    if n > 0 {
+        todos.summary = vec![Span::new(n.to_string(), Tok::Warn)];
     }
     pane.push_section(todos);
 
     // Files that need attention.
     let mut files = Section::new("Files");
-    for i in items(data, "files").filter(|i| needs_attention(s(i, "state"))) {
-        files.push(super::files::file_row(i, cx));
+    let rows: Vec<Row> = items(data, "files")
+        .filter(|i| needs_attention(s(i, "state")))
+        .map(|i| super::files::file_row(i, cx))
+        .collect();
+    let n = rows.len();
+    capped(cx, &mut files, rows, ViewId::Files, None, "files");
+    if n > 0 {
+        files.summary = vec![Span::new(n.to_string(), Tok::Warn)];
     }
     pane.push_section(files);
 
@@ -260,26 +293,108 @@ fn home(cx: &Ctx) -> Pane {
     pane
 }
 
+/// Rows a Home group shows before "and N more".
+pub const GROUP_ROWS: usize = 6;
+
+/// The first [`GROUP_ROWS`] rows, then a row that opens the full list in its view.
+fn capped(
+    cx: &Ctx,
+    sec: &mut Section,
+    rows: Vec<Row>,
+    view: ViewId,
+    filter: Option<&str>,
+    key: &str,
+) {
+    let n = rows.len();
+    for r in rows.into_iter().take(GROUP_ROWS) {
+        sec.push(r);
+    }
+    if n > GROUP_ROWS {
+        sec.push(
+            Row::new(
+                format!("more-{key}"),
+                vec![Span::hint(format!(
+                    "and {} more {} {}",
+                    n - GROUP_ROWS,
+                    arrow(cx.ascii),
+                    view.title()
+                ))],
+            )
+            .jump(view, filter),
+        );
+    }
+}
+
+/// A bin, setting or service that needs attention: what is wrong and what to run.
+fn other_row(i: &Value, cx: &Ctx) -> Row {
+    let area = s(i, "area");
+    let kind = match area {
+        "bins" => "command",
+        "settings" => "setting",
+        "services" => "service",
+        a => a,
+    };
+    let mut preview = vec![
+        Line::new(vec![
+            Span::accent(s(i, "name")).bold(),
+            Span::muted(format!("  {kind}")),
+        ]),
+        Line::new(vec![
+            cx.state_word(s(i, "state")),
+            Span::muted(format!("  {}", s(i, "detail"))),
+        ]),
+    ];
+    if let Some(p) = opt(i, "package") {
+        preview.push(Line::muted(format!("from the package {p}")));
+    }
+    for h in arr(i, "hints") {
+        preview.push(Line::blank());
+        preview.push(Line::new(vec![
+            Span::hint(format!("{} ", arrow(cx.ascii))),
+            Span::hint(crate::util::scalar(h)),
+        ]));
+    }
+    Row::new(
+        format!("{area}:{}", s(i, "name")),
+        vec![
+            cx.state_word(s(i, "state")),
+            Span::accent(s(i, "name")),
+            Span::muted(kind),
+            Span::muted(s(i, "detail")),
+        ],
+    )
+    .preview(preview)
+}
+
 /// `~/dotfiles · master @ f9d383c · host · macos aarch64`.
-pub fn context_line(h: &Value) -> Line {
+/// `level` drops parts for narrow screens: 0 is everything, 1 drops the tags, 2 the OS and
+/// architecture, 3 the machine, 4 the commit.
+pub fn context_line(h: &Value, level: usize) -> Line {
     let mut spans = vec![Span::muted(s(h, "root").to_string())];
     if let Some(b) = opt(h, "branch") {
         spans.push(Span::muted(" · "));
         spans.push(Span::accent(b));
-        if let Some(c) = opt(h, "commit") {
+        if level < 4
+            && let Some(c) = opt(h, "commit")
+        {
             spans.push(Span::muted(format!(" @ {c}")));
         }
         if h.get("dirty").and_then(Value::as_bool) == Some(true) {
             spans.push(Span::new(" dirty", Tok::Warn));
         }
     }
-    for k in ["machine", "os", "arch"] {
+    let keys: &[&str] = match level {
+        0 | 1 => &["machine", "os", "arch"],
+        2 => &["machine"],
+        _ => &[],
+    };
+    for k in keys {
         if let Some(v) = opt(h, k) {
             spans.push(Span::muted(format!(" · {v}")));
         }
     }
     let tags: Vec<String> = arr(h, "tags").iter().map(crate::util::scalar).collect();
-    if !tags.is_empty() {
+    if level == 0 && !tags.is_empty() {
         spans.push(Span::muted(format!(" · tags {}", tags.join(", "))));
     }
     Line::new(spans)

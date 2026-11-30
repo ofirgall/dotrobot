@@ -135,7 +135,8 @@ fn bundle(b: &Value, all: &[Value], cx: &Ctx) -> Pane {
                 }),
             ],
         )
-        .target(Node::Package(pn));
+        .target(Node::Package(pn))
+        .wrap();
         if !applies {
             row = row.dim();
         }

@@ -25,6 +25,14 @@ pub struct TuiOptions {
     pub previewer: Previewers,
     /// Problems found while reading the preferences, shown in the status bar at start.
     pub config_errors: Vec<String>,
+    /// The local time zone, in seconds east of UTC (History shows local times).
+    pub utc_offset: i64,
+    /// `$VISUAL`/`$EDITOR`, as a command line (`e` edits sources with it).
+    pub editor: Option<String>,
+    /// `$DOTS_PAGER`/`$PAGER` (`p` pages the preview with it; `less -R` when unset).
+    pub pager: Option<String>,
+    /// The home directory `~` stands for in paths the reports print (`--home` when given).
+    pub home: Option<std::path::PathBuf>,
 }
 
 impl Default for TuiOptions {
@@ -37,6 +45,10 @@ impl Default for TuiOptions {
             keys: Vec::new(),
             previewer: Previewers::default(),
             config_errors: Vec::new(),
+            utc_offset: 0,
+            editor: None,
+            pager: None,
+            home: None,
         }
     }
 }
