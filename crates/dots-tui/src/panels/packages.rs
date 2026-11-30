@@ -244,7 +244,27 @@ fn package(name: &str, cx: &Ctx) -> Pane {
 
     // Conditions: verdicts on this machine (from the inclusion paths).
     let mut conditions = Section::new("Conditions");
-    if let Data::Ready(w, _) = cx.data(&argv(&["why", name])) {
+    if let Some(cs) = deep.and_then(|d| d.get("conditions")).and_then(Value::as_array) {
+        // `status <pkg>`: every condition on the package, with its verdict here.
+        for (n, c) in cs.iter().enumerate() {
+            let applies = c.get("applies").and_then(Value::as_bool).unwrap_or(false);
+            let text = opt(c, "text")
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("when {}", s(c, "expr")));
+            conditions.push(Row::new(
+                format!("cond-{n}"),
+                vec![
+                    if applies {
+                        Span::new("applies", Tok::Ok)
+                    } else {
+                        Span::muted("does not apply")
+                    },
+                    Span::plain(text),
+                    Span::muted(s(c, "from")),
+                ],
+            ));
+        }
+    } else if let Data::Ready(w, _) = cx.data(&argv(&["why", name])) {
         for (n, c) in arr(w, "paths")
             .iter()
             .flat_map(|p| arr(p, "conditions"))

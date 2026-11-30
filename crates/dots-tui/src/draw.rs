@@ -121,6 +121,30 @@ pub fn wrap(line: &Line, w: usize) -> Vec<Line> {
     out
 }
 
+/// Narrow the widest cells until a row fits in `inner` (with two-cell gaps), keeping the
+/// last cell at least a third of the line so the text that matters stays readable.
+fn shrink(ws: &mut [usize], inner: usize) {
+    let n = ws.len();
+    if n < 2 {
+        return;
+    }
+    let gaps = 2 * (n - 1);
+    let budget = inner.saturating_sub(gaps + (inner / 3).min(ws[n - 1]));
+    loop {
+        let total: usize = ws[..n - 1].iter().sum();
+        if total <= budget {
+            return;
+        }
+        let Some((i, w)) = ws[..n - 1].iter().copied().enumerate().max_by_key(|(_, w)| *w) else {
+            return;
+        };
+        if w <= 4 {
+            return;
+        }
+        ws[i] = w - 1;
+    }
+}
+
 /// One drawn line of a column.
 enum DLine {
     Text(Line),
@@ -313,10 +337,7 @@ impl App {
                     ws[j] = ws[j].max(c.width());
                 }
             }
-            let cap = (inner / 2).max(6);
-            for v in ws.iter_mut() {
-                *v = (*v).min(cap);
-            }
+            shrink(&mut ws, inner);
             sec_widths.push(ws);
         }
 
@@ -472,13 +493,13 @@ impl App {
         for (a, label) in &bound {
             push(*a, label);
         }
-        push(Action::Filter, "filter");
+        push(Action::Help, "help");
         push(Action::Menu, "actions");
+        push(Action::Filter, "filter");
         push(Action::Command, "command");
         push(Action::Refresh, "refresh");
-        push(Action::Help, "help");
-        push(Action::Quit, "quit");
         push(Action::NextSection, "section");
+        push(Action::Quit, "quit");
         v
     }
 
@@ -574,7 +595,7 @@ impl App {
             }
             Mode::Help { scroll } => {
                 let lines = self.help_lines();
-                let w = 72u16;
+                let w = 100u16;
                 let h = area.height.saturating_sub(4);
                 let inner = self.overlay_box(buf, area, w, h, "Keys");
                 let max = lines.len().saturating_sub(inner.height as usize);
@@ -587,7 +608,7 @@ impl App {
                     let y = inner.y + i as u16;
                     for sp in &l.spans {
                         let left = (inner.x + inner.width).saturating_sub(x) as usize;
-                        x = put(buf, x, y, left, &sp.text, st.patch(self.style(sp, false)));
+                        x = put(buf, x, y, left, &fit(&sp.text, left, self.ascii), st.patch(self.style(sp, false)));
                     }
                 }
             }

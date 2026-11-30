@@ -208,7 +208,7 @@ impl App {
             });
             sec.push(Row::new(p.view().title(), cells).target(Node::View(p.view())));
         }
-        Pane::new("dots").section(sec)
+        Pane::new("Views").section(sec)
     }
 
     /// Build the pane for a node, with its data age and staleness.
@@ -310,7 +310,8 @@ impl App {
     /// of derived (not yet opened) columns after the focused one.
     pub(crate) fn window(&mut self, ncols: usize) -> (usize, Vec<Column>) {
         let top = self.top();
-        let start = if ncols <= 1 { top } else { top.saturating_sub(1) };
+        // Two columns or fewer: the focused list and what is under it; wider: its parent too.
+        let start = if ncols <= 2 { top } else { top.saturating_sub(1) };
         let mut cols: Vec<Column> = self.stack[start..=top].iter().map(|n| self.column(n)).collect();
         // Make sure every stacked column's cursor sits on the next node (after a jump).
         while cols.len() < ncols {
@@ -330,7 +331,7 @@ impl App {
         let mut wanted: Vec<(Argv, Option<Slot>)> = Vec::new();
         for (i, c) in cols.iter().enumerate() {
             let chain = start + i;
-            let slot = (chain > top).then_some((chain - top) as Slot);
+            let slot = (chain > top).then(|| (chain - top) as Slot);
             for q in &c.pane.queries {
                 wanted.push((q.clone(), slot));
             }

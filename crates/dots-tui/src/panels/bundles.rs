@@ -44,7 +44,7 @@ impl Panel for Bundles {
         };
         match node {
             Node::Bundle(name) => match bundles.iter().find(|b| s(b, "name") == name) {
-                Some(b) => bundle(b, cx),
+                Some(b) => bundle(b, bundles, cx),
                 None => Pane::text(name, vec![Line::muted("No bundle has this name.")]),
             },
             _ => list(bundles),
@@ -82,7 +82,7 @@ fn list(bundles: &[Value]) -> Pane {
         .section(skipped)
 }
 
-fn bundle(b: &Value, cx: &Ctx) -> Pane {
+fn bundle(b: &Value, all: &[Value], cx: &Ctx) -> Pane {
     let name = s(b, "name");
     let mut pane = Pane::new(name);
     let mut head = vec![Span::accent(name).bold()];
@@ -102,9 +102,17 @@ fn bundle(b: &Value, cx: &Ctx) -> Pane {
         let mut sec = Section::new(title);
         for i in arr(b, key) {
             let n = scalar(i);
-            sec.push(
-                Row::new(format!("{key}-{n}"), vec![Span::accent(n.clone())]).target(Node::Bundle(n)),
-            );
+            let known = all.iter().any(|x| s(x, "name") == n);
+            let row = if known {
+                Row::new(format!("{key}-{n}"), vec![Span::accent(n.clone())]).target(Node::Bundle(n))
+            } else {
+                // `machine` (machine.toml) includes bundles but is not one.
+                Row::new(
+                    format!("{key}-{n}"),
+                    vec![Span::plain(n.clone()), Span::muted("machine.toml")],
+                )
+            };
+            sec.push(row);
         }
         pane.push_section(sec);
     }
