@@ -58,3 +58,10 @@ Reports that use cached data (`status`, `outdated`) SHALL include `checked_at` (
 #### Scenario: Custom TTL
 - **WHEN** `ui.toml` has `[cache] latest = "1h"`
 - **THEN** latest versions older than an hour are fetched again
+
+### Requirement: File differences in the deep view
+In `dots status <pkg>`, each file that is not `ok` SHALL include the difference between the file on disk and what dots would write: a structural diff for structured formats and a line diff for text, in the JSON as `diff` (null when there is nothing to compare). The human deep view SHALL print it.
+
+#### Scenario: Modified settings file
+- **WHEN** an app changed 2 keys in `~/.claude/settings.json`
+- **THEN** `dots status claude --json` has a `diff` for that file showing the 2 keys

@@ -30,6 +30,7 @@
 - `tui`: the full-screen interactive browser: layout, panels, navigation (keyboard and mouse), actions and how they map to CLI commands, previews, background loading and refresh, behavior on a broken repo and in a terminal that can't run it.
 
 ### Modified Capabilities
+- `history`: records the command of each run, and adds a per-run summary to `log --json`.
 - `manual-actions`: adds `todo reopen`, and the action body in the list JSON.
 - `status-inventory`: adds needed-by and condition verdicts in the package views, the bundle view, the skipped-here list in `facts`, data age (`checked_at`), `--refresh` and a configurable cache TTL.
 - `terminal-ui`: adds `ui.toml` keys for the TUI (`mouse`, `[keys]`, `previewer`, the home-screen opt-in).
