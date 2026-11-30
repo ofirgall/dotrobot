@@ -5,6 +5,7 @@
 //! To add a panel: implement [`Panel`] (its list is `Node::View(id)`; claim the item nodes it
 //! draws with `owns`) and add it to [`registry`].
 
+use std::collections::HashSet;
 use std::time::SystemTime;
 
 use dots_core::{Report, State};
@@ -23,6 +24,7 @@ mod home;
 mod machine;
 mod overrides;
 mod packages;
+pub mod plan;
 mod sources;
 mod todo;
 
@@ -77,6 +79,13 @@ pub struct Ctx<'a> {
     pub cache: &'a Cache,
     pub now: SystemTime,
     pub ascii: bool,
+    /// Collapsed groups the user opened (`Enter` on their header row).
+    pub expanded: &'a HashSet<String>,
+    /// Rows acted on in this session: they stay visible in a collapsed group, so the highlight
+    /// can follow them.
+    pub touched: &'a HashSet<String>,
+    /// Seconds east of UTC, for absolute times.
+    pub utc_offset: i64,
 }
 
 /// A query's result, as a pane sees it.

@@ -1,4 +1,13 @@
 {
+  "plan fd": {
+    "batches": [], "empty": false, "files": [], "hooks": [], "lock": [], "services": [],
+    "settings": [], "shims": [],
+    "manual": { "count": 0, "ids": [], "requires_logout": 0, "requires_reboot": 0 },
+    "steps": [
+      { "action": "install", "package": "fd", "provider": "brew", "from": null, "to": "10.2.0",
+        "note": null, "needs_root": false, "interactive": false }
+    ]
+  },
   "status --all": {
     "view": "all",
     "attention": 5,

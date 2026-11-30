@@ -1,6 +1,6 @@
 //! The TUI's state and input handling. Drawing is in `draw.rs`; the terminal loop in `lib.rs`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -11,13 +11,15 @@ use dots_core::Report;
 
 use crate::backend::Backend;
 use crate::cmdline::{self, Kind};
+use crate::draw::BodyLines;
 use crate::hit::{Hit, HitMap};
 use crate::keymap::{Action, Keymap};
 use crate::loader::{Argv, Cache, Job, Msg, Pool, Slot};
-use crate::model::{Line, Pane, Row, RowAction, Section, Span};
+use crate::model::{Body, Line, Pane, Row, RowAction, Section, Span};
 use crate::nav::{Node, ViewId};
 use crate::options::TuiOptions;
 use crate::panels::{self, Ctx, Panel};
+use crate::preview::Previewer;
 use crate::theme::{Palette, Tok};
 
 /// Double-click window (design D7).
@@ -58,6 +60,39 @@ pub enum Mode {
     Help {
         scroll: usize,
     },
+    /// `a`/`u`: the plan, then a confirmation (default no) before the terminal is handed over.
+    /// `queries` are tried in order (`upgrade --dry-run`, then `plan`).
+    Plan {
+        action: RowAction,
+        queries: Vec<Argv>,
+        yes: bool,
+        scroll: usize,
+    },
+}
+
+/// What gets the terminal for a while.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalJob {
+    /// A `dots` command (apply, upgrade, `override edit`), as a child process.
+    Dots(Argv),
+    /// Another program (`$EDITOR <file>`, the pager with text on its stdin).
+    Program { argv: Argv, stdin: Option<String> },
+}
+
+impl TerminalJob {
+    /// The command line as typed in a shell.
+    pub fn command_line(&self) -> String {
+        match self {
+            TerminalJob::Dots(a) => format!("dots {}", cmdline::display(a)),
+            TerminalJob::Program { argv, .. } => cmdline::display(argv),
+        }
+    }
+
+    /// Wait for a key before coming back, so the output can be read (not after an editor or a
+    /// pager, which leave nothing to read).
+    pub fn waits(&self) -> bool {
+        matches!(self, TerminalJob::Dots(_))
+    }
 }
 
 /// The status bar message.
@@ -98,7 +133,16 @@ pub struct App {
     pub(crate) body_height: usize,
     last_click: Option<(Instant, Hit)>,
     mouse: bool,
-    pending_terminal: Option<Argv>,
+    pending_terminal: Option<TerminalJob>,
+    pub(crate) previewer: Previewer,
+    /// Collapsed groups the user opened.
+    pub(crate) expanded: HashSet<String>,
+    /// Rows acted on in this session (see [`Ctx::touched`]).
+    pub(crate) touched: HashSet<String>,
+    utc_offset: i64,
+    editor: Option<String>,
+    pager: Option<String>,
+    backend: Arc<dyn Backend>,
     /// A `:` query whose headline goes to the status bar when it arrives.
     awaiting: Option<Argv>,
     /// Actions submitted and not finished yet.
@@ -114,7 +158,14 @@ impl App {
     pub fn with_clock(backend: Arc<dyn Backend>, opts: &TuiOptions, clock: Clock) -> App {
         let keymap = Keymap::with_overrides(&opts.keys);
         let mut app = App {
-            pool: Pool::new(backend, 4),
+            pool: Pool::new(backend.clone(), 4),
+            previewer: Previewer::new(&opts.previewer),
+            expanded: HashSet::new(),
+            touched: HashSet::new(),
+            utc_offset: opts.utc_offset,
+            editor: opts.editor.clone(),
+            pager: opts.pager.clone(),
+            backend,
             cache: Cache::default(),
             panels: panels::registry(),
             stack: vec![Node::Views, Node::View(ViewId::Home)],
@@ -165,6 +216,18 @@ impl App {
             cache: &self.cache,
             now: self.now(),
             ascii: self.ascii,
+            expanded: &self.expanded,
+            touched: &self.touched,
+            utc_offset: self.utc_offset,
+        }
+    }
+
+    /// A body's lines for a width: the external previewer's once ready, the built-in ones
+    /// until then.
+    pub(crate) fn body_lines(&mut self, body: &Body, width: usize) -> BodyLines {
+        match self.previewer.lines(body, width) {
+            Some(l) => BodyLines::Raw(l),
+            None => BodyLines::Wrapped(body.lines.clone()),
         }
     }
 
@@ -180,7 +243,7 @@ impl App {
         self.say(Line::plain(text));
     }
 
-    pub fn take_terminal_request(&mut self) -> Option<Argv> {
+    pub fn take_terminal_request(&mut self) -> Option<TerminalJob> {
         self.pending_terminal.take()
     }
 
@@ -316,6 +379,19 @@ impl App {
         if let Some(t) = &row.target {
             return Some(self.column(t));
         }
+        if let Some(j) = &row.jump {
+            // "N more": the view it opens, filtered as it will be.
+            let node = Node::View(j.view);
+            let mut pane = self.pane_for(&node);
+            if let Some(f) = &j.filter {
+                pane = pane.filtered(f);
+            }
+            return Some(Column {
+                key: format!("{}#{}", col.key, row.key),
+                node: None,
+                pane,
+            });
+        }
         if row.preview.is_empty() {
             return None;
         }
@@ -413,18 +489,30 @@ impl App {
             self.on_msg(m);
             any = true;
         }
+        let (rendered, msgs) = self.previewer.pump();
+        if rendered {
+            self.dirty = true;
+            any = true;
+        }
+        for m in msgs {
+            self.say(Line::new(vec![Span::new(m, Tok::Warn)]));
+        }
         any
     }
 
     /// Wait up to `d` for one result (tests and idle loops).
     pub fn pump_wait(&mut self, d: Duration) -> bool {
+        if self.previewer.busy() && self.cache.loading().next().is_none() {
+            std::thread::sleep(d.min(Duration::from_millis(20)));
+            return self.pump();
+        }
         match self.pool.recv_timeout(d) {
             Some(m) => {
                 self.on_msg(m);
                 self.pump();
                 true
             }
-            None => false,
+            None => self.pump(),
         }
     }
 
@@ -451,15 +539,12 @@ impl App {
 
     /// Something is still loading.
     pub fn busy(&self) -> bool {
-        self.acting > 0 || self.cache.loading().next().is_some()
+        self.acting > 0 || self.cache.loading().next().is_some() || self.previewer.busy()
     }
 
-    /// After a child `dots` had the terminal.
-    pub fn after_terminal(&mut self, argv: &[String], code: i32) {
-        let mut spans = vec![
-            Span::muted("ran: "),
-            Span::hint(format!("dots {}", cmdline::display(argv))),
-        ];
+    /// After a child had the terminal: say what ran, and fetch everything again.
+    pub fn after_terminal(&mut self, job: &TerminalJob, code: i32) {
+        let mut spans = vec![Span::muted("ran: "), Span::hint(job.command_line())];
         spans.push(if code == 0 {
             Span::new("  exit 0", Tok::Ok)
         } else {
@@ -522,6 +607,55 @@ impl App {
                     }
                 }
                 _ => self.mode = Mode::Normal,
+            },
+            Mode::Plan {
+                action,
+                queries,
+                yes,
+                scroll,
+            } => match k.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') => {
+                    self.mode = Mode::Normal;
+                    self.execute(action);
+                }
+                KeyCode::Enter => {
+                    self.mode = Mode::Normal;
+                    if yes {
+                        self.execute(action);
+                    } else {
+                        self.say_plain("Cancelled.");
+                    }
+                }
+                KeyCode::Char('j') | KeyCode::Down | KeyCode::Char('k') | KeyCode::Up => {
+                    let down = matches!(k.code, KeyCode::Char('j') | KeyCode::Down);
+                    self.mode = Mode::Plan {
+                        action,
+                        queries,
+                        yes,
+                        scroll: if down {
+                            scroll + 1
+                        } else {
+                            scroll.saturating_sub(1)
+                        },
+                    };
+                }
+                KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Tab
+                | KeyCode::BackTab
+                | KeyCode::Char('h')
+                | KeyCode::Char('l') => {
+                    self.mode = Mode::Plan {
+                        action,
+                        queries,
+                        yes: !yes,
+                        scroll,
+                    }
+                }
+                _ => {
+                    self.mode = Mode::Normal;
+                    self.say_plain("Cancelled.");
+                }
             },
             Mode::Confirm { action, yes } => match k.code {
                 KeyCode::Char('y') | KeyCode::Char('Y') => {
@@ -669,8 +803,31 @@ impl App {
                 }
             }
             Action::Open => {
-                if let Some(t) = self.selected_row().and_then(|r| r.target) {
+                let Some(row) = self.selected_row() else {
+                    return;
+                };
+                if let Some(t) = row.target {
                     self.stack.push(t);
+                } else if let Some(g) = row.toggle {
+                    if !self.expanded.remove(&g) {
+                        self.expanded.insert(g);
+                    }
+                } else if let Some(j) = row.jump {
+                    self.stack = vec![Node::Views, Node::View(j.view)];
+                    self.select_view_row(j.view);
+                    let key = Node::View(j.view).key();
+                    match j.filter {
+                        Some(f) => {
+                            self.filters.insert(key.clone(), f);
+                        }
+                        None => {
+                            self.filters.remove(&key);
+                        }
+                    }
+                    if let Some(st) = self.states.get_mut(&key) {
+                        st.cursor = 0;
+                        st.chosen = false;
+                    }
                 }
             }
             Action::PreviewDown | Action::PreviewUp => {
@@ -738,8 +895,88 @@ impl App {
             | Action::Upgrade
             | Action::Diff
             | Action::Edit
+            | Action::OpenLink
             | Action::Adopt => self.bound_action(a),
+            Action::Pager => self.page_preview(),
         }
+    }
+
+    /// The plan overlay's title and lines: the first of `queries` that answers (a usage error
+    /// means the command does not take those arguments yet: the next one is asked).
+    pub(crate) fn plan_lines(
+        &mut self,
+        action: &RowAction,
+        queries: &[Argv],
+    ) -> (String, Vec<Line>) {
+        let title = format!("Before {}", action.command_line());
+        for (i, q) in queries.iter().enumerate() {
+            let usage = match self.cache.get(q).and_then(|e| e.report.clone()) {
+                Some(r) if !e_stale(&self.cache, q) => {
+                    // A failure without data (usage error, not implemented): ask the next one.
+                    let failed =
+                        !r.errors.is_empty() && r.data.as_object().is_none_or(|m| m.is_empty());
+                    if failed && i + 1 < queries.len() {
+                        true
+                    } else {
+                        let fallback = action.argv.first().is_some_and(|c| c == "upgrade")
+                            && q.first().is_some_and(|c| c == "plan");
+                        let cx = self.ctx();
+                        return (title, panels::plan::lines(&r, &cx, fallback));
+                    }
+                }
+                _ => false,
+            };
+            if !usage {
+                self.request(q, None);
+                return (
+                    title,
+                    vec![Line::muted(format!(
+                        "Asking `dots {}`…",
+                        cmdline::display(q)
+                    ))],
+                );
+            }
+        }
+        (title, Vec::new())
+    }
+
+    /// `p`: the rightmost column's text in the pager.
+    fn page_preview(&mut self) {
+        let Some(key) = self.preview_key() else {
+            return;
+        };
+        let idx = self.drawn.len() - 1;
+        let pane = match self.drawn.get(idx).and_then(|(_, n)| n.clone()) {
+            Some(n) => self.pane_for(&n),
+            None => {
+                // A text preview: rebuild it from the column before it.
+                let prev = self
+                    .drawn
+                    .get(idx.wrapping_sub(1))
+                    .and_then(|(_, n)| n.clone());
+                match prev {
+                    Some(n) => {
+                        let col = self.column(&n);
+                        match self.child(&col) {
+                            Some(c) if c.key == key => c.pane,
+                            _ => return,
+                        }
+                    }
+                    None => return,
+                }
+            }
+        };
+        let text = pane_text(&pane);
+        let argv = self
+            .pager
+            .as_deref()
+            .and_then(shlex::split)
+            .filter(|a| !a.is_empty())
+            .unwrap_or_else(|| vec!["less".into(), "-R".into()]);
+        self.pending_terminal = Some(TerminalJob::Program {
+            argv,
+            stdin: Some(text),
+        });
     }
 
     fn select_view_row(&mut self, v: ViewId) {
@@ -800,14 +1037,35 @@ impl App {
     }
 
     fn bound_action(&mut self, a: Action) {
-        match self
+        let found = self
             .available_actions()
             .into_iter()
-            .find(|x| x.action == Some(a))
-        {
+            .find(|x| x.action == Some(a));
+        // `a` and `u` without a package apply or upgrade everything.
+        let found = found.or_else(|| match a {
+            Action::Apply => {
+                Some(RowAction::new(Some(a), "Apply everything", &["apply"]).terminal())
+            }
+            Action::Upgrade => Some(
+                RowAction::new(Some(a), "Upgrade everything", &["upgrade", "--all"]).terminal(),
+            ),
+            _ => None,
+        });
+        match found {
             Some(x) => self.trigger(x),
+            None if a == Action::Edit && self.editor_argv().is_none() => {
+                self.say_plain("Set $EDITOR to edit sources from here.")
+            }
             None => self.say_plain(format!("Nothing to {} here.", a.name().replace('_', " "))),
         }
+    }
+
+    /// `$VISUAL`/`$EDITOR`, split like a shell.
+    pub(crate) fn editor_argv(&self) -> Option<Vec<String>> {
+        self.editor
+            .as_deref()
+            .and_then(shlex::split)
+            .filter(|a| !a.is_empty())
     }
 
     fn open_menu(&mut self) {
@@ -829,6 +1087,21 @@ impl App {
 
     /// Run an action, asking first when it is destructive.
     pub fn trigger(&mut self, a: RowAction) {
+        if a.terminal
+            && !a.program
+            && let Some(queries) = plan_queries(&a.argv)
+        {
+            for q in &queries {
+                self.cache.entry(q).stale = true;
+            }
+            self.mode = Mode::Plan {
+                action: a,
+                queries,
+                yes: false,
+                scroll: 0,
+            };
+            return;
+        }
         if a.confirm {
             self.mode = Mode::Confirm {
                 action: a,
@@ -843,10 +1116,29 @@ impl App {
         // Keep the acted-on row highlighted when the action moves it.
         let key = self.focused_node().key();
         self.states.entry(key).or_default().chosen = true;
-        if a.terminal {
-            self.pending_terminal = Some(a.argv);
-        } else {
-            self.run_argv(a.argv);
+        if let Some(k) = self.selected_key() {
+            self.touched.insert(k);
+        }
+        match (a.program, a.terminal) {
+            (true, true) => {
+                self.pending_terminal = Some(TerminalJob::Program {
+                    argv: a.argv,
+                    stdin: None,
+                })
+            }
+            (true, false) => {
+                let line = a.command_line();
+                if self.backend.spawn_detached(&a.argv) {
+                    self.say(Line::new(vec![Span::muted("opened: "), Span::hint(line)]));
+                } else {
+                    self.say(Line::new(vec![Span::new(
+                        format!("Could not run {line}"),
+                        Tok::Err,
+                    )]));
+                }
+            }
+            (false, true) => self.pending_terminal = Some(TerminalJob::Dots(a.argv)),
+            (false, false) => self.run_argv(a.argv),
         }
     }
 
@@ -868,7 +1160,7 @@ impl App {
             return;
         }
         match cmdline::kind(&argv) {
-            Kind::Terminal => self.pending_terminal = Some(argv),
+            Kind::Terminal => self.pending_terminal = Some(TerminalJob::Dots(argv)),
             Kind::Query => {
                 // Opens as a column; asked again even when cached.
                 self.cache.entry(&argv).stale = true;
@@ -905,13 +1197,11 @@ impl App {
                 let col = self.hits.column_at(m.column, m.row);
                 if let (Mode::Normal, Some(c)) = (&self.mode, col) {
                     self.wheel(c, down);
-                } else if let Mode::Help { scroll } = self.mode {
-                    self.mode = Mode::Help {
-                        scroll: if down {
-                            scroll + WHEEL
-                        } else {
-                            scroll.saturating_sub(WHEEL)
-                        },
+                } else if let Mode::Help { scroll } | Mode::Plan { scroll, .. } = &mut self.mode {
+                    *scroll = if down {
+                        *scroll + WHEEL
+                    } else {
+                        scroll.saturating_sub(WHEEL)
                     };
                 }
             }
@@ -930,7 +1220,7 @@ impl App {
                 }
                 return;
             }
-            (Mode::Confirm { action, .. }, Some(Hit::Confirm(yes))) => {
+            (Mode::Confirm { action, .. } | Mode::Plan { action, .. }, Some(Hit::Confirm(yes))) => {
                 let (a, yes) = (action.clone(), *yes);
                 self.mode = Mode::Normal;
                 if yes {
@@ -1014,6 +1304,69 @@ impl App {
             self.scroll_key(&key, delta);
         }
     }
+}
+
+/// What to show before an apply or upgrade hands the terminal over, in order of preference:
+/// `apply [pkg…]` shows `plan [pkg…]`; `upgrade [pkg…|--all]` shows `upgrade --dry-run`, or
+/// the plan when that fails (it does not exist yet). `None` for anything else.
+pub fn plan_queries(argv: &[String]) -> Option<Vec<Argv>> {
+    let (cmd, rest) = argv.split_first()?;
+    let pkgs: Vec<String> = rest
+        .iter()
+        .filter(|a| !a.starts_with('-'))
+        .cloned()
+        .collect();
+    let mut plan = vec!["plan".to_string()];
+    plan.extend(pkgs);
+    match cmd.as_str() {
+        "apply" => Some(vec![plan]),
+        "upgrade" => {
+            let mut dry = vec!["upgrade".to_string()];
+            dry.extend(rest.iter().cloned());
+            dry.push("--dry-run".into());
+            Some(vec![dry, plan])
+        }
+        _ => None,
+    }
+}
+
+/// Whether a cached query waits to be fetched again (its report is old).
+fn e_stale(cache: &Cache, q: &[String]) -> bool {
+    cache.get(q).is_some_and(|e| e.stale || e.loading)
+}
+
+/// A pane as plain text (for the pager).
+pub fn pane_text(p: &Pane) -> String {
+    let mut out = Vec::new();
+    for l in &p.headline {
+        out.push(l.text());
+    }
+    if let Some(b) = &p.body {
+        out.extend(b.lines.iter().map(Line::text));
+    }
+    for s in &p.sections {
+        out.push(String::new());
+        if !s.title.is_empty() {
+            out.push(s.title.clone());
+        }
+        out.extend(s.lines.iter().map(Line::text));
+        for r in &s.rows {
+            let mut cells: Vec<&str> = r
+                .cells
+                .iter()
+                .chain(r.tail.iter())
+                .map(|c| c.text.as_str())
+                .filter(|t| !t.is_empty())
+                .collect();
+            if cells.is_empty() {
+                cells.push("");
+            }
+            out.push(format!("  {}", cells.join("  ")));
+        }
+    }
+    let mut text = out.join("\n");
+    text.push('\n');
+    text
 }
 
 /// `ran: dots todo done x — Done.` with the report's headline (or its first error).

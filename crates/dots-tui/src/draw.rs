@@ -127,51 +127,153 @@ pub fn wrap(line: &Line, w: usize) -> Vec<Line> {
     out
 }
 
-/// Narrow the widest leading cells until a row fits in `inner` (with two-cell gaps). The last
-/// cell keeps a few cells of its own and takes the cut beyond that; leading cells (the state
-/// word, the name) are never cut below 10 cells, so the words that matter stay readable.
-fn shrink(ws: &mut [usize], inner: usize) {
-    const FLOOR: usize = 10;
+/// The gap between cells.
+const GAP: usize = 2;
+
+/// Fit a section's cell widths into `inner`. The last cell takes whatever is left of the line,
+/// so it is cut first; then the trailing leading cells give way, right to left, down to
+/// nothing (a hidden cell takes no gap); the first two (the state and the name) only shrink when
+/// nothing else is left, and never below a few cells. `reserve` keeps room for the last cell
+/// (rows that wrap it).
+pub fn fit_cells(ws: &mut [usize], inner: usize, reserve: usize) {
     let n = ws.len();
     if n < 2 {
         return;
     }
-    let gaps = 2 * (n - 1);
-    let budget = inner.saturating_sub(gaps + ws[n - 1].min(6));
-    loop {
-        let total: usize = ws[..n - 1].iter().sum();
-        if total <= budget {
+    let lead = n - 1;
+    let used = |ws: &[usize]| -> usize {
+        let shown = ws[..lead].iter().filter(|w| **w > 0).count();
+        ws[..lead].iter().sum::<usize>() + GAP * shown
+    };
+    let budget = inner.saturating_sub(reserve);
+    // Trailing leading cells go first, right to left.
+    for j in (2..lead).rev() {
+        let over = used(ws).saturating_sub(budget);
+        if over == 0 {
             return;
         }
-        let Some((i, w)) = ws[..n - 1]
-            .iter()
-            .copied()
-            .enumerate()
-            .max_by_key(|(_, w)| *w)
-        else {
-            return;
-        };
-        if w <= FLOOR {
-            return;
+        if over >= ws[j] {
+            ws[j] = 0;
+        } else {
+            ws[j] -= over;
+            if ws[j] < 4 {
+                ws[j] = 0;
+            }
         }
-        ws[i] = w - 1;
     }
+    // Then the name, then the state, down to a floor.
+    for j in (0..lead.min(2)).rev() {
+        let over = used(ws).saturating_sub(budget);
+        if over == 0 {
+            return;
+        }
+        let floor = 6.min(ws[j]);
+        ws[j] -= over.min(ws[j] - floor);
+    }
+}
+
+/// The cell widths of each section: the widest cell per position, fitted into `inner`.
+fn section_widths(pane: &Pane, inner: usize) -> Vec<Vec<usize>> {
+    pane.sections
+        .iter()
+        .map(|s| {
+            let n = s.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
+            let mut ws = vec![0usize; n];
+            for row in &s.rows {
+                for (j, c) in row.cells.iter().enumerate() {
+                    ws[j] = ws[j].max(c.width());
+                }
+            }
+            let reserve = if s.rows.iter().any(|r| r.wrap) { 16 } else { 0 };
+            fit_cells(&mut ws, inner, reserve);
+            ws
+        })
+        .collect()
+}
+
+/// Where the last cell of a row starts, relative to the first cell.
+fn last_cell_offset(ws: &[usize], ncells: usize) -> usize {
+    ws.iter()
+        .take(ncells.saturating_sub(1))
+        .filter(|w| **w > 0)
+        .map(|w| w + GAP)
+        .sum()
+}
+
+/// The width a pane would like: its widest aligned row, title or (capped) text line.
+pub fn natural_width(pane: &Pane) -> usize {
+    const TEXT_CAP: usize = 60;
+    let tw = |t: &str| unicode_width::UnicodeWidthStr::width(t);
+    let mut w = tw(&pane.title);
+    for l in &pane.headline {
+        w = w.max(tw(&l.text()).min(TEXT_CAP));
+    }
+    for s in &pane.sections {
+        let summary: usize = s.summary.iter().map(|x| x.width() + GAP).sum();
+        w = w.max(tw(&s.title) + summary);
+        let n = s.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
+        let mut ws = vec![0usize; n];
+        for row in &s.rows {
+            for (j, c) in row.cells.iter().enumerate() {
+                ws[j] = ws[j].max(c.width());
+            }
+        }
+        for row in &s.rows {
+            let lead = last_cell_offset(&ws, row.cells.len());
+            let last = row.cells.last().map_or(0, Span::width)
+                + row.tail.iter().map(Span::width).sum::<usize>();
+            let rw = lead + if row.wrap { last.min(TEXT_CAP) } else { last };
+            w = w.max(rw);
+        }
+        for l in &s.lines {
+            w = w.max(tw(&l.text()).min(TEXT_CAP));
+        }
+    }
+    // The margins and the selection mark.
+    w + 3
 }
 
 /// One drawn line of a column.
 enum DLine {
     Text(Line),
+    /// A line of an external previewer's output: drawn as it is, cut at the width.
+    Raw(Line),
     Title(usize),
-    Row { flat: usize, sec: usize, idx: usize },
+    /// A row; `flow` is the part of a wrapping row's last cell on this line, and only the
+    /// first part (`part == 0`) draws the leading cells.
+    Row {
+        flat: usize,
+        sec: usize,
+        idx: usize,
+        part: usize,
+        flow: Option<Line>,
+    },
     Blank,
 }
 
-fn layout_lines(pane: &Pane, width: usize) -> Vec<DLine> {
+fn layout_lines(
+    pane: &Pane,
+    width: usize,
+    ws: &[Vec<usize>],
+    body: Option<BodyLines>,
+) -> Vec<DLine> {
+    let inner = width.saturating_sub(2);
     let mut v = Vec::new();
     for l in &pane.headline {
-        for w in wrap(l, width.saturating_sub(2)) {
+        for w in wrap(l, inner) {
             v.push(DLine::Text(w));
         }
+    }
+    match body {
+        Some(BodyLines::Raw(lines)) => v.extend(lines.into_iter().map(DLine::Raw)),
+        Some(BodyLines::Wrapped(lines)) => {
+            for l in &lines {
+                for w in wrap(l, inner) {
+                    v.push(DLine::Text(w));
+                }
+            }
+        }
+        None => {}
     }
     let mut flat = 0;
     for (si, s) in pane.sections.iter().enumerate() {
@@ -182,51 +284,114 @@ fn layout_lines(pane: &Pane, width: usize) -> Vec<DLine> {
             v.push(DLine::Title(si));
         }
         for l in &s.lines {
-            for w in wrap(l, width.saturating_sub(2)) {
+            for w in wrap(l, inner) {
                 v.push(DLine::Text(w));
             }
         }
-        for idx in 0..s.rows.len() {
-            v.push(DLine::Row { flat, sec: si, idx });
+        for (idx, row) in s.rows.iter().enumerate() {
+            if row.wrap && !row.cells.is_empty() {
+                let off = last_cell_offset(&ws[si], row.cells.len());
+                let mut spans = vec![row.cells[row.cells.len() - 1].clone()];
+                spans.extend(row.tail.iter().cloned());
+                let fw = inner.saturating_sub(off).max(12);
+                for (part, l) in wrap(&Line::new(spans), fw).into_iter().enumerate() {
+                    v.push(DLine::Row {
+                        flat,
+                        sec: si,
+                        idx,
+                        part,
+                        flow: Some(l),
+                    });
+                }
+            } else {
+                v.push(DLine::Row {
+                    flat,
+                    sec: si,
+                    idx,
+                    part: 0,
+                    flow: None,
+                });
+            }
             flat += 1;
         }
     }
     v
 }
 
-/// Column widths; a views column first is narrow.
-fn widths(total: u16, cols: &[Column]) -> Vec<u16> {
+/// A body as the layout draws it.
+pub enum BodyLines {
+    /// The external previewer's output, already laid out for the width.
+    Raw(Vec<Line>),
+    /// The built-in rendering, wrapped by the layout.
+    Wrapped(Vec<Line>),
+}
+
+/// Column widths. A views column first is narrow and fixed. The focused list gets its natural
+/// width, up to half the screen; a parent list gets at most 30%; the columns after the focused
+/// one share what is left (the details more than the preview), so moving the cursor does not
+/// move the borders.
+pub fn widths(total: u16, cols: &[Column], focus: usize, nat: &[usize]) -> Vec<u16> {
     let n = cols.len().max(1);
-    let seps = (n - 1) as u16;
-    let avail = total.saturating_sub(seps);
-    let weights: &[u16] = match n {
-        1 => &[1],
-        2 => &[2, 3],
-        3 => &[2, 3, 3],
-        _ => &[2, 3, 3, 3],
-    };
-    let views_first = n > 1 && cols[0].node == Some(Node::Views);
-    let mut out = Vec::new();
-    let (fixed, rest_w) = if views_first {
-        let f = 18.min(avail / 4);
-        out.push(f);
-        (f, &weights[1..])
-    } else {
-        (0, weights)
-    };
-    let rest = avail - fixed;
-    let sum: u16 = rest_w.iter().sum();
-    let mut used = fixed;
-    for (i, w) in rest_w.iter().enumerate() {
-        let width = if i + 1 == rest_w.len() {
-            avail - used
-        } else {
-            rest * w / sum
-        };
-        used += width;
-        out.push(width);
+    let avail = total.saturating_sub((n - 1) as u16) as usize;
+    if n == 1 {
+        return vec![avail as u16];
     }
-    out
+    let mut out = vec![0usize; n];
+    let mut rest = avail;
+    let mut first = 0;
+    if cols[0].node == Some(Node::Views) {
+        out[0] = 18.min(avail / 4);
+        rest -= out[0];
+        first = 1;
+    }
+    const FLOOR: usize = 20;
+    let after = n - 1 - focus.min(n - 1);
+    // The focused column and its parents.
+    for (i, w) in out.iter_mut().enumerate().take(focus.min(n - 1) + 1).skip(first) {
+        let cap = if i == focus {
+            avail / 2
+        } else {
+            avail * 3 / 10
+        };
+        *w = nat
+            .get(i)
+            .copied()
+            .unwrap_or(FLOOR)
+            .clamp(FLOOR.min(cap), cap.max(1));
+    }
+    // Leave the columns after it at least a floor each: parents give way first, then the
+    // focused column.
+    let focus = focus.min(n - 1);
+    let lists = |out: &[usize]| out[first..=focus].iter().sum::<usize>();
+    let mut over = (lists(&out) + after * FLOOR).saturating_sub(rest);
+    for i in (first..focus).chain([focus]) {
+        let take = over.min(out[i].saturating_sub(FLOOR.min(out[i])));
+        out[i] -= take;
+        over -= take;
+    }
+    let left = rest.saturating_sub(lists(&out));
+    match after {
+        0 => {
+            // Nothing after the focus: it takes the rest.
+            out[n - 1] += left;
+        }
+        1 => out[n - 1] = left,
+        _ => {
+            // Details then preview: 55/45 of what is left.
+            let d = left * 55 / 100;
+            out[focus + 1] = d;
+            let between = left - d;
+            let k = n - focus - 2;
+            for (j, i) in (focus + 2..n).enumerate() {
+                out[i] = if j + 1 == k {
+                    between - between / k * (k - 1)
+                } else {
+                    between / k
+                };
+            }
+        }
+    }
+    out.into_iter().map(|w| w as u16).collect()
 }
 
 impl App {
@@ -266,9 +431,10 @@ impl App {
         self.draw_header(buf, Rect::new(0, 0, area.width, 1), ncols == 1);
         let body = Rect::new(0, 1, area.width, area.height - 3);
         self.body_height = body.height.saturating_sub(2) as usize;
-        let ws = widths(body.width, &cols);
-        let mut x = 0;
         let top = self.top();
+        let nat: Vec<usize> = cols.iter().map(|c| natural_width(&c.pane)).collect();
+        let ws = widths(body.width, &cols, top - start, &nat);
+        let mut x = 0;
         for (i, (c, w)) in cols.iter().zip(ws).enumerate() {
             if i > 0 {
                 for y in body.y..body.y + body.height {
@@ -383,61 +549,47 @@ impl App {
         }
         let height = r.height.saturating_sub(2) as usize;
         let y0 = r.y + 2;
-        let lines = layout_lines(&col.pane, w);
+        let inner = w.saturating_sub(2);
+        // Cell widths per section (all cells but the last are aligned).
+        let sec_widths = section_widths(&col.pane, inner);
+        let body = col.pane.body.as_ref().map(|b| self.body_lines(b, inner));
+        let lines = layout_lines(&col.pane, w, &sec_widths, body);
         let cursor = self.cursor_of(&col.key, &col.pane);
         let has_rows = col.pane.row_count() > 0;
         let cursor_line = lines
             .iter()
-            .position(|l| matches!(l, DLine::Row { flat, .. } if *flat == cursor));
+            .position(|l| matches!(l, DLine::Row { flat, part: 0, .. } if *flat == cursor));
+        let cursor_end = lines
+            .iter()
+            .rposition(|l| matches!(l, DLine::Row { flat, .. } if *flat == cursor));
         let st = self.states.entry(col.key.clone()).or_default();
         let max_scroll = lines.len().saturating_sub(height);
-        if focused && let Some(cl) = cursor_line {
+        if focused && let (Some(cl), Some(ce)) = (cursor_line, cursor_end) {
             if cursor == 0 {
                 st.scroll = 0;
             }
+            if ce >= st.scroll + height {
+                st.scroll = ce + 1 - height;
+            }
             if cl < st.scroll {
                 st.scroll = cl;
-            }
-            if cl >= st.scroll + height {
-                st.scroll = cl + 1 - height;
             }
         }
         st.scroll = st.scroll.min(max_scroll);
         let scroll = st.scroll;
 
-        // Cell widths per section (all cells but the last are aligned).
-        let inner = w.saturating_sub(2);
-        let mut sec_widths: Vec<Vec<usize>> = Vec::new();
-        for s in &col.pane.sections {
-            let n = s.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
-            let mut ws = vec![0usize; n];
-            for row in &s.rows {
-                for (j, c) in row.cells.iter().enumerate() {
-                    ws[j] = ws[j].max(c.width());
-                }
-            }
-            shrink(&mut ws, inner);
-            sec_widths.push(ws);
-        }
-
         let muted_pane = col.pane.stale;
+        let end = r.x + r.width - 1;
         for (i, dl) in lines.iter().skip(scroll).take(height).enumerate() {
             let y = y0 + i as u16;
             let x0 = r.x + 1;
             match dl {
                 DLine::Blank => {}
-                DLine::Text(l) => {
+                DLine::Text(l) | DLine::Raw(l) => {
                     let mut x = x0;
                     for s in &l.spans {
-                        let left = (r.x + r.width).saturating_sub(x) as usize;
-                        x = put(
-                            buf,
-                            x,
-                            y,
-                            left.saturating_sub(1),
-                            &s.text,
-                            self.style(s, muted_pane),
-                        );
+                        let left = end.saturating_sub(x) as usize;
+                        x = put(buf, x, y, left, &s.text, self.style(s, muted_pane));
                     }
                 }
                 DLine::Title(si) => {
@@ -455,7 +607,13 @@ impl App {
                         x = put(buf, x + 2, y, left, &sp.text, self.style(sp, false));
                     }
                 }
-                DLine::Row { flat, sec, idx } => {
+                DLine::Row {
+                    flat,
+                    sec,
+                    idx,
+                    part,
+                    flow,
+                } => {
                     let row = &col.pane.sections[*sec].rows[*idx];
                     let selected = has_rows && *flat == cursor;
                     let line_rect = Rect::new(r.x, y, r.width, 1);
@@ -467,7 +625,7 @@ impl App {
                         Style::default()
                     };
                     buf.set_style(line_rect, base);
-                    if selected {
+                    if selected && *part == 0 {
                         let g = if self.ascii { ">" } else { "›" };
                         put(
                             buf,
@@ -479,23 +637,55 @@ impl App {
                         );
                     }
                     let ws = &sec_widths[*sec];
-                    let mut x = x0;
-                    let end = r.x + r.width - 1;
-                    let n = row.cells.len();
-                    for (j, c) in row.cells.iter().enumerate() {
-                        if x >= end {
-                            break;
+                    let dim = row.dim || muted_pane;
+                    if let Some(flow) = flow {
+                        // A wrapping row: the leading cells on the first line, then its part
+                        // of the last cell.
+                        let n = row.cells.len();
+                        let mut x = x0;
+                        if *part == 0 {
+                            for (j, c) in row.cells.iter().enumerate().take(n.saturating_sub(1)) {
+                                let cw = ws[j];
+                                if cw == 0 || x >= end {
+                                    continue;
+                                }
+                                let cw = cw.min((end - x) as usize);
+                                let style = base.patch(self.style(c, dim));
+                                put(buf, x, y, cw, &fit(&c.text, cw, self.ascii), style);
+                                x += (cw + GAP) as u16;
+                            }
+                        } else {
+                            x = x0 + last_cell_offset(ws, n) as u16;
                         }
-                        let left = (end - x) as usize;
-                        // The last cell with text takes the rest of the line.
-                        let last = row.cells[j + 1..].iter().all(|c| c.text.is_empty());
-                        let cw = if last { left } else { ws[j].min(left) };
-                        let text = fit(&c.text, cw, self.ascii);
-                        let style = base.patch(self.style(c, row.dim || muted_pane));
-                        put(buf, x, y, cw, &text, style);
-                        x += cw as u16;
-                        if j + 1 < n && ws[j] > 0 {
-                            x += 2;
+                        for s in &flow.spans {
+                            let left = end.saturating_sub(x) as usize;
+                            x = put(buf, x, y, left, &s.text, base.patch(self.style(s, dim)));
+                        }
+                    } else {
+                        let mut x = x0;
+                        let n = row.cells.len();
+                        for (j, c) in row.cells.iter().enumerate() {
+                            if x >= end {
+                                break;
+                            }
+                            let left = (end - x) as usize;
+                            // The last cell with text takes the rest of the line.
+                            let last = row.cells[j + 1..].iter().all(|c| c.text.is_empty());
+                            let cw = if last { left } else { ws[j].min(left) };
+                            if cw == 0 {
+                                continue;
+                            }
+                            // A last cell squeezed to a stub says nothing: leave it out.
+                            if last && cw < 6 && c.width() > cw {
+                                break;
+                            }
+                            let text = fit(&c.text, cw, self.ascii);
+                            let style = base.patch(self.style(c, dim));
+                            put(buf, x, y, cw, &text, style);
+                            x += cw as u16;
+                            if j + 1 < n {
+                                x += GAP as u16;
+                            }
                         }
                     }
                     self.hits.add(
@@ -591,6 +781,12 @@ impl App {
             Mode::Confirm { .. } => vec![
                 (None, "y".into(), "yes".into()),
                 (None, "n".into(), "no".into()),
+                (None, "Enter".into(), "keeps the highlighted answer".into()),
+            ],
+            Mode::Plan { .. } => vec![
+                (None, "y".into(), "run it".into()),
+                (None, "n".into(), "cancel".into()),
+                (None, "j/k".into(), "scroll".into()),
                 (None, "Enter".into(), "keeps the highlighted answer".into()),
             ],
             Mode::Help { .. } => vec![(None, "Esc".into(), "close".into())],
@@ -810,6 +1006,82 @@ impl App {
                     self.hits.add(Rect::new(x, y, nx - x, 1), Hit::Confirm(val));
                     x = nx + 2;
                 }
+            }
+            Mode::Plan {
+                action,
+                queries,
+                yes,
+                scroll,
+            } => {
+                let (title, lines) = self.plan_lines(&action, &queries);
+                let w = area.width.saturating_sub(6).min(110);
+                let h = area.height.saturating_sub(4);
+                let inner = self.overlay_box(buf, area, w, h, &title);
+                // The plan, scrolled; the question and the buttons stay at the bottom.
+                let body_h = inner.height.saturating_sub(3) as usize;
+                let wrapped: Vec<Line> = lines
+                    .iter()
+                    .flat_map(|l| wrap(l, inner.width as usize))
+                    .collect();
+                let max = wrapped.len().saturating_sub(body_h);
+                let scroll = scroll.min(max);
+                if let Mode::Plan { scroll: s, .. } = &mut self.mode {
+                    *s = scroll;
+                }
+                for (i, l) in wrapped.iter().skip(scroll).take(body_h).enumerate() {
+                    let mut x = inner.x;
+                    let y = inner.y + i as u16;
+                    for sp in &l.spans {
+                        let left = (inner.x + inner.width).saturating_sub(x) as usize;
+                        x = put(buf, x, y, left, &sp.text, st.patch(self.style(sp, false)));
+                    }
+                }
+                if max > 0 {
+                    let more = format!(
+                        "{} of {} lines",
+                        (scroll + body_h).min(wrapped.len()),
+                        wrapped.len()
+                    );
+                    let mw = more.chars().count() as u16;
+                    put(
+                        buf,
+                        inner.x + inner.width.saturating_sub(mw),
+                        inner.y + body_h as u16,
+                        mw as usize,
+                        &more,
+                        st.patch(self.palette.style(Tok::Muted, false)),
+                    );
+                }
+                let y = inner.y + inner.height - 1;
+                let q = format!("{}? ", action.label);
+                let mut x = put(
+                    buf,
+                    inner.x,
+                    y,
+                    inner.width as usize,
+                    &q,
+                    st.patch(self.palette.style(Tok::Text, true)),
+                );
+                for (label, val) in [("[ No ]", false), ("[ Yes ]", true)] {
+                    let s = if val == yes {
+                        self.palette.focus()
+                    } else {
+                        st.patch(self.palette.style(Tok::Text, false))
+                    };
+                    let nx = put(buf, x, y, label.len(), label, s);
+                    self.hits.add(Rect::new(x, y, nx - x, 1), Hit::Confirm(val));
+                    x = nx + 2;
+                }
+                let cmd = format!("runs `{}` in the terminal", action.command_line());
+                let left = (inner.x + inner.width).saturating_sub(x) as usize;
+                put(
+                    buf,
+                    x,
+                    y,
+                    left,
+                    &fit(&cmd, left, self.ascii),
+                    st.patch(self.palette.style(Tok::Muted, false)),
+                );
             }
             Mode::Help { scroll } => {
                 let lines = self.help_lines();

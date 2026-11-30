@@ -2,6 +2,8 @@
 //! more than `--json` does, nor do more than the CLI can.
 
 use std::collections::HashMap;
+use std::io::Write;
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -17,6 +19,53 @@ pub trait Backend: Send + Sync {
     /// process with inherited stdio, and return its exit code. The TUI has released the
     /// terminal before calling this.
     fn run_in_terminal(&self, argv: &[String]) -> i32;
+
+    /// Run another program on the terminal (`$EDITOR <file>`, the pager with `stdin`), and
+    /// return its exit code (127 when it cannot start).
+    fn run_program(&self, argv: &[String], stdin: Option<&str>) -> i32 {
+        run_program(argv, stdin)
+    }
+
+    /// Start a program in the background, detached from the terminal (`open <url>`).
+    fn spawn_detached(&self, argv: &[String]) -> bool {
+        let Some((prog, args)) = argv.split_first() else {
+            return false;
+        };
+        std::process::Command::new(prog)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .is_ok()
+    }
+}
+
+/// [`Backend::run_program`]'s default: the program inherits the terminal.
+pub fn run_program(argv: &[String], stdin: Option<&str>) -> i32 {
+    let Some((prog, args)) = argv.split_first() else {
+        return 127;
+    };
+    let mut cmd = std::process::Command::new(prog);
+    cmd.args(args);
+    if stdin.is_some() {
+        cmd.stdin(Stdio::piped());
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("dots ui: could not start {prog}: {e}");
+            return 127;
+        }
+    };
+    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        // A pager that quits early closes the pipe: that is not an error.
+        let _ = pipe.write_all(text.as_bytes());
+    }
+    match child.wait() {
+        Ok(s) => s.code().unwrap_or(1),
+        Err(_) => 1,
+    }
 }
 
 /// A backend for tests: canned reports per argv, an optional delay, and a record of calls.
@@ -27,6 +76,7 @@ pub struct FakeBackend {
     delay: Duration,
     calls: Mutex<Vec<Vec<String>>>,
     terminal_calls: Mutex<Vec<Vec<String>>>,
+    programs: Mutex<Vec<(Vec<String>, Option<String>)>>,
 }
 
 fn owned(argv: &[&str]) -> Vec<String> {
@@ -74,6 +124,11 @@ impl FakeBackend {
         self.terminal_calls.lock().unwrap().clone()
     }
 
+    /// Other programs run or started (editor, pager, `open`), with what they got on stdin.
+    pub fn programs(&self) -> Vec<(Vec<String>, Option<String>)> {
+        self.programs.lock().unwrap().clone()
+    }
+
     pub fn count(&self, argv: &[&str]) -> usize {
         let a = owned(argv);
         self.calls
@@ -107,5 +162,18 @@ impl Backend for FakeBackend {
     fn run_in_terminal(&self, argv: &[String]) -> i32 {
         self.terminal_calls.lock().unwrap().push(argv.to_vec());
         0
+    }
+
+    fn run_program(&self, argv: &[String], stdin: Option<&str>) -> i32 {
+        self.programs
+            .lock()
+            .unwrap()
+            .push((argv.to_vec(), stdin.map(str::to_string)));
+        0
+    }
+
+    fn spawn_detached(&self, argv: &[String]) -> bool {
+        self.programs.lock().unwrap().push((argv.to_vec(), None));
+        true
     }
 }

@@ -108,7 +108,42 @@ fn options(ctx: &Context, no_mouse: bool, env: &dyn Env) -> TuiOptions {
             diff: cfg.previewer.diff.clone(),
         },
         config_errors,
+        utc_offset: utc_offset(env),
+        editor: ["VISUAL", "EDITOR"]
+            .iter()
+            .find_map(|k| env.get_str(k).filter(|v| !v.trim().is_empty())),
+        pager: ["DOTS_PAGER", "PAGER"]
+            .iter()
+            .find_map(|k| env.get_str(k).filter(|v| !v.trim().is_empty())),
     }
+}
+
+/// The local time zone's offset from UTC in seconds (History shows local times). Asked once
+/// from `date +%z`, since the standard library has no time zones; UTC when that fails or `TZ`
+/// says UTC.
+fn utc_offset(env: &dyn Env) -> i64 {
+    if matches!(env.get_str("TZ").as_deref(), Some("UTC" | "UTC0" | "GMT")) {
+        return 0;
+    }
+    let Ok(out) = std::process::Command::new("date").arg("+%z").output() else {
+        return 0;
+    };
+    parse_offset(String::from_utf8_lossy(&out.stdout).trim()).unwrap_or(0)
+}
+
+/// `+0200` / `-0530` as seconds.
+fn parse_offset(z: &str) -> Option<i64> {
+    let (sign, rest) = match z.as_bytes().first()? {
+        b'+' => (1, &z[1..]),
+        b'-' => (-1, &z[1..]),
+        _ => return None,
+    };
+    if rest.len() != 4 || !rest.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let h: i64 = rest[..2].parse().ok()?;
+    let m: i64 = rest[2..].parse().ok()?;
+    Some(sign * (h * 3600 + m * 60))
 }
 
 /// Runs commands for the view with the same parser and handlers as the command line.
@@ -221,6 +256,13 @@ mod tests {
 
     fn argv(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn time_zone_offsets() {
+        assert_eq!(parse_offset("+0200"), Some(7200));
+        assert_eq!(parse_offset("-0530"), Some(-19800));
+        assert_eq!(parse_offset("UTC"), None);
     }
 
     #[test]

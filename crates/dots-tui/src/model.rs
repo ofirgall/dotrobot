@@ -41,10 +41,11 @@ impl Span {
         self.bold = true;
         self
     }
-    /// Symbol and word in the state's color (never color alone).
+    /// Symbol and word in the state's color (never color alone). Lists use the short word
+    /// (`restart` for `pending-restart`), the same one everywhere.
     pub fn state(s: State, ascii: bool) -> Span {
         Span::new(
-            format!("{} {}", state_symbol(s, ascii), s.word()),
+            format!("{} {}", state_symbol(s, ascii), crate::theme::short_word(s)),
             s.tone().into(),
         )
     }
@@ -95,6 +96,9 @@ pub struct RowAction {
     pub confirm: bool,
     /// Needs the terminal (apply, upgrade, `$EDITOR`): the TUI suspends and runs a child `dots`.
     pub terminal: bool,
+    /// `argv` is another program (`$EDITOR <file>`), not a `dots` command. With `terminal` it
+    /// gets the terminal; without it, it is started in the background (`open <url>`).
+    pub program: bool,
 }
 
 impl RowAction {
@@ -105,6 +109,33 @@ impl RowAction {
             argv: argv.iter().map(|s| s.to_string()).collect(),
             confirm: false,
             terminal: false,
+            program: false,
+        }
+    }
+    /// Another program, given the terminal (an editor).
+    pub fn program(
+        action: Option<Action>,
+        label: impl Into<String>,
+        argv: Vec<String>,
+    ) -> RowAction {
+        RowAction {
+            action,
+            label: label.into(),
+            argv,
+            confirm: false,
+            terminal: true,
+            program: true,
+        }
+    }
+    /// Another program, started in the background (`open <url>`).
+    pub fn detached(
+        action: Option<Action>,
+        label: impl Into<String>,
+        argv: Vec<String>,
+    ) -> RowAction {
+        RowAction {
+            terminal: false,
+            ..RowAction::program(action, label, argv)
         }
     }
     pub fn confirm(mut self) -> RowAction {
@@ -117,8 +148,19 @@ impl RowAction {
     }
     /// The command this runs, as typed in a shell (`dots todo done x`).
     pub fn command_line(&self) -> String {
-        format!("dots {}", crate::cmdline::display(&self.argv))
+        if self.program {
+            crate::cmdline::display(&self.argv)
+        } else {
+            format!("dots {}", crate::cmdline::display(&self.argv))
+        }
     }
+}
+
+/// Where a "N more" row leads: a view, optionally with its list filtered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Jump {
+    pub view: crate::nav::ViewId,
+    pub filter: Option<String>,
 }
 
 /// A selectable row.
@@ -135,6 +177,14 @@ pub struct Row {
     pub actions: Vec<RowAction>,
     /// Drawn muted (a collapsed or inactive entry).
     pub dim: bool,
+    /// The last cell (and the tail) wraps onto more lines instead of being cut.
+    pub wrap: bool,
+    /// Spans that follow the last cell (only drawn by wrapping rows).
+    pub tail: Vec<Span>,
+    /// Opening this row expands or collapses the group with this key.
+    pub toggle: Option<String>,
+    /// Opening this row goes to another view.
+    pub jump: Option<Jump>,
 }
 
 impl Row {
@@ -161,10 +211,32 @@ impl Row {
         self.dim = true;
         self
     }
+    pub fn wrap(mut self) -> Row {
+        self.wrap = true;
+        self
+    }
+    /// Spans after the last cell; the row wraps.
+    pub fn tail(mut self, spans: Vec<Span>) -> Row {
+        self.tail = spans;
+        self.wrap = true;
+        self
+    }
+    pub fn toggle(mut self, key: impl Into<String>) -> Row {
+        self.toggle = Some(key.into());
+        self
+    }
+    pub fn jump(mut self, view: crate::nav::ViewId, filter: Option<&str>) -> Row {
+        self.jump = Some(Jump {
+            view,
+            filter: filter.map(str::to_string),
+        });
+        self
+    }
     /// What `/` matches against.
     pub fn search_text(&self) -> String {
         self.cells
             .iter()
+            .chain(self.tail.iter())
             .map(|c| c.text.as_str())
             .collect::<Vec<_>>()
             .join(" ")
@@ -219,12 +291,35 @@ pub enum Load {
     Loading,
 }
 
+/// What kind of text a [`Body`] is: it picks the external previewer (`ui.toml` `[previewer]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BodyKind {
+    Markdown,
+    Diff,
+}
+
+/// A long text under the headline (a todo's markdown, a file's difference). The layout draws it
+/// with the external previewer when one is set, at the column's width, and with the built-in
+/// rendering until that is ready, or when it fails.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Body {
+    pub kind: BodyKind,
+    /// Identity for the previewer's cache (an id and its revision).
+    pub key: String,
+    /// What the external previewer gets on stdin.
+    pub text: String,
+    /// The built-in rendering.
+    pub lines: Vec<Line>,
+}
+
 /// What one column draws.
 #[derive(Debug, Clone, Default)]
 pub struct Pane {
     pub title: String,
     /// Lines at the top: the answer first (wrapped, not selectable).
     pub headline: Vec<Line>,
+    /// Long text after the headline.
+    pub body: Option<Body>,
     pub sections: Vec<Section>,
     /// Actions that are not about one row (`c` checks every todo).
     pub actions: Vec<RowAction>,

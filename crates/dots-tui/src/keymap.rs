@@ -34,12 +34,14 @@ pub enum Action {
     Diff,
     Edit,
     Adopt,
+    Pager,
+    OpenLink,
     /// Jump to the n-th view (0-based).
     View(u8),
 }
 
 impl Action {
-    pub const ALL: [Action; 38] = [
+    pub const ALL: [Action; 40] = [
         Action::MoveDown,
         Action::MoveUp,
         Action::Back,
@@ -69,6 +71,8 @@ impl Action {
         Action::Diff,
         Action::Edit,
         Action::Adopt,
+        Action::Pager,
+        Action::OpenLink,
         Action::View(0),
         Action::View(1),
         Action::View(2),
@@ -112,6 +116,8 @@ impl Action {
             Action::Diff => "diff",
             Action::Edit => "edit",
             Action::Adopt => "adopt",
+            Action::Pager => "pager",
+            Action::OpenLink => "open_link",
             Action::View(n) => return format!("view_{}", n + 1),
         };
         s.to_string()
@@ -153,6 +159,8 @@ impl Action {
             Action::Diff => "Show the difference",
             Action::Edit => "Edit in $EDITOR",
             Action::Adopt => "Adopt the file's current content",
+            Action::Pager => "Read the preview in the pager",
+            Action::OpenLink => "Open a link of the highlighted todo",
             Action::View(n) => {
                 return format!(
                     "Go to {}",
@@ -363,6 +371,8 @@ pub fn defaults() -> Vec<(Action, Vec<Key>)> {
         (Action::Diff, vec![Key::ch('d')]),
         (Action::Edit, vec![Key::ch('e')]),
         (Action::Adopt, vec![Key::ch('A')]),
+        (Action::Pager, vec![Key::ch('p')]),
+        (Action::OpenLink, vec![Key::ch('o')]),
     ];
     for n in 0..9u8 {
         v.push((Action::View(n), vec![Key::ch(char::from(b'1' + n))]));

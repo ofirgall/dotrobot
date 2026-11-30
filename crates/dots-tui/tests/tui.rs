@@ -11,7 +11,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use dots_core::Report;
 use dots_tui::app::{Clock, Mode};
 use dots_tui::nav::{Node, ViewId};
-use dots_tui::{App, ColorMode, FakeBackend, TuiOptions, render_to_string};
+use dots_tui::{App, ColorMode, FakeBackend, TerminalJob, TuiOptions, render_to_string};
 use serde_json::Value;
 
 /// 2026-06-01T12:00:00Z: the fixtures' "now".
@@ -373,16 +373,35 @@ fn apply_hands_the_terminal_over() {
     settle(&mut app, 160, 45);
     select(&mut app, "fd");
     press(&mut app, KeyCode::Char('u'));
-    assert_eq!(
-        app.take_terminal_request(),
-        Some(vec!["upgrade".to_string(), "fd".to_string()])
+    // The plan first, with "no" highlighted: Enter cancels.
+    let screen = settle(&mut app, 160, 45);
+    assert!(
+        matches!(app.mode, Mode::Plan { yes: false, .. }),
+        "{screen}"
     );
-    app.after_terminal(&["upgrade".into(), "fd".into()], 0);
+    assert!(screen.contains("Before dots upgrade fd"), "{screen}");
+    assert!(screen.contains("+ install  fd"), "{screen}");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.take_terminal_request(), None);
+    press(&mut app, KeyCode::Char('u'));
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('y'));
+    let job = TerminalJob::Dots(vec!["upgrade".to_string(), "fd".to_string()]);
+    assert_eq!(app.take_terminal_request(), Some(job.clone()));
+    app.after_terminal(&job, 0);
     let screen = settle(&mut app, 160, 45);
     assert!(screen.contains("ran: dots upgrade fd"), "{screen}");
+    // Only the dry run (then the plan, since the fake has no dry run) ran in-process.
     assert!(
-        b.calls().iter().all(|c| c[0] != "upgrade"),
-        "never in-process"
+        b.calls()
+            .iter()
+            .filter(|c| c[0] == "upgrade")
+            .all(|c| c.contains(&"--dry-run".to_string())),
+        "the upgrade itself never runs in-process"
+    );
+    assert!(
+        b.calls()
+            .contains(&vec!["plan".to_string(), "fd".to_string()])
     );
 }
 
