@@ -145,6 +145,52 @@
             "null"
           ]
         },
+        "runs": {
+          "items": {
+            "properties": {
+              "changes": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "failures": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "machine": {
+                "type": "string"
+              },
+              "rev": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "run": {
+                "type": "string"
+              },
+              "ts": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "ts",
+              "command",
+              "changes",
+              "failures",
+              "machine",
+              "rev"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "since": {
           "type": [
             "string",
@@ -156,7 +202,8 @@
         "package",
         "since",
         "host",
-        "entries"
+        "entries",
+        "runs"
       ],
       "type": "object"
     },

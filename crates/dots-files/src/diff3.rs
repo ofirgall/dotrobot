@@ -31,7 +31,7 @@ fn lines(s: &str) -> Vec<&str> {
 }
 
 /// For each line of `a`, the index of its partner in `b` (longest common subsequence).
-fn matches(a: &[&str], b: &[&str]) -> Vec<Option<usize>> {
+pub(crate) fn line_matches(a: &[&str], b: &[&str]) -> Vec<Option<usize>> {
     let mut out = vec![None; a.len()];
     let mut head = 0;
     while head < a.len() && head < b.len() && a[head] == b[head] {
@@ -89,7 +89,7 @@ pub fn merge3(base: &str, ours: &str, theirs: &str) -> Merged {
         };
     }
     let (b, o, t) = (lines(base), lines(ours), lines(theirs));
-    let (mo, mt) = (matches(&b, &o), matches(&b, &t));
+    let (mo, mt) = (line_matches(&b, &o), line_matches(&b, &t));
     let mut text = String::new();
     let mut conflicts = Vec::new();
     let (mut ib, mut io, mut it) = (0, 0, 0);

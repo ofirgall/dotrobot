@@ -1131,6 +1131,25 @@ fn status_data_schema() -> Value {
             "sudo": {
                 "description": "Present when a plain `dots apply` skips the item because applying it needs sudo: why (`requires_sudo`, `needs_root`, `root`).",
                 "type": "string"
+            },
+            "diff": {
+                "description": "In the package deep view, on every file that is not ok: how the file on disk differs from what dots would write (`structural` lines are changed key paths, `text` lines are `-` on disk only, `+` dots would add, ` ` context). null when there is nothing to compare; absent outside the deep view.",
+                "type": ["object", "null"],
+                "required": ["kind", "lines"],
+                "properties": {
+                    "kind": { "enum": ["structural", "text"] },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["tag", "text"],
+                            "properties": {
+                                "tag": { "enum": ["+", "-", " ", "~"] },
+                                "text": { "type": "string" }
+                            }
+                        }
+                    }
+                }
             }
         }
     });
@@ -1395,11 +1414,27 @@ fn log_data_schema() -> Value {
     let s_null = || json!({ "type": ["string", "null"] });
     json!({
         "type": "object",
-        "required": ["package", "since", "host", "entries"],
+        "required": ["package", "since", "host", "entries", "runs"],
         "properties": {
             "package": { "type": ["string", "null"] },
             "since": { "type": ["string", "null"] },
             "host": { "type": ["string", "null"] },
+            "runs": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["run", "ts", "command", "changes", "failures", "machine", "rev"],
+                    "properties": {
+                        "run": { "type": "string" },
+                        "ts": { "type": "string" },
+                        "command": s_null(),
+                        "changes": { "type": "integer", "minimum": 0 },
+                        "failures": { "type": "integer", "minimum": 0 },
+                        "machine": { "type": "string" },
+                        "rev": s_null()
+                    }
+                }
+            },
             "entries": {
                 "type": "array",
                 "items": {

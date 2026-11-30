@@ -28,6 +28,7 @@ pub use files::{FileStep, FileStepResult, FilesPhase, FilesRequest, NoFiles, Pay
 pub use hooks::{HookRequest, HookStep, HookStepResult, HooksPhase, NoHooksPhase};
 pub use journal::{
     Entry as JournalEntry, Journal, JournalMeta, new_run_id, parse_rfc3339, read_journal, rfc3339,
+    set_command,
 };
 pub use lock::RunLock;
 pub use locks::{LockInputs, LockStep, LockUpdate, UpgradeTarget, source_of, version_and_rev};

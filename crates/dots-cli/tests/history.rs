@@ -401,3 +401,65 @@ fn empty_history_is_a_calm_message() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("nothing recorded yet"), "{out}");
 }
+
+fn jline(run: &str, ts: &str, exit: i32, cmd: Option<&str>) -> String {
+    let mut v: Value =
+        serde_json::from_str(&line(ts, "work-mbp", "install", "fd", None, "1")).unwrap();
+    v["run"] = run.into();
+    v["exit"] = exit.into();
+    if let Some(c) = cmd {
+        v["cmd"] = c.into();
+    }
+    v.to_string()
+}
+
+#[test]
+fn runs_summarize_changes_and_failures_with_the_command() {
+    let b = sandbox(&[]);
+    init_repo(&b);
+    let mut lines = Vec::new();
+    for i in 0..5 {
+        let exit = i32::from(i < 2);
+        lines.push(jline(
+            "r-new",
+            &format!("2026-11-02T10:00:0{i}Z"),
+            exit,
+            Some("apply"),
+        ));
+    }
+    lines.push(jline("r-old", "2026-10-01T09:00:00Z", 0, None));
+    write(&b.state().join("journal.jsonl"), &(lines.join("\n") + "\n"));
+    let (code, out) = run(&b, &["log", "--json"]);
+    assert_eq!(code, 0, "{out}");
+    let d = json(&out);
+    validate(&d);
+    let runs = d["data"]["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0]["run"], "r-new");
+    assert_eq!(runs[0]["command"], "apply");
+    assert_eq!(runs[0]["changes"], 5);
+    assert_eq!(runs[0]["failures"], 2);
+    assert_eq!(runs[0]["ts"], "2026-11-02T10:00:00Z");
+    assert_eq!(runs[0]["machine"], "work-mbp");
+    assert_eq!(runs[0]["rev"], "f4522416");
+    // Old runs: no recorded command.
+    assert_eq!(runs[1]["run"], "r-old");
+    assert!(runs[1]["command"].is_null());
+    assert_eq!(runs[1]["changes"], 1);
+}
+
+#[test]
+fn a_real_run_records_its_command_without_global_flags() {
+    let b = sandbox(&[]);
+    init_repo(&b);
+    let (code, _) = run(&b, &["apply", "--yes", "--json"]);
+    assert_eq!(code, 0);
+    let (_, out) = run(&b, &["log", "--json"]);
+    let d = json(&out);
+    validate(&d);
+    let runs = d["data"]["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0]["command"], "apply --yes");
+    assert_eq!(runs[0]["changes"], 2);
+    assert_eq!(runs[0]["failures"], 0);
+}

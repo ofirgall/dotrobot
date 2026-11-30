@@ -472,7 +472,7 @@ fn same_render(file: &ResolvedFile, got: &str, base: &str, want: &str) -> Option
         )
     {
         let mut ops = Vec::new();
-        diff(&b, &w, &mut Vec::new(), &mut ops);
+        diff_nodes(&b, &w, &mut Vec::new(), &mut ops);
         return ops.iter().find_map(|op| {
             let have = get_path(&g, &op.path);
             (have != op.value.as_ref()).then(|| {
@@ -617,12 +617,12 @@ fn sections(c: &Ctx, only: Option<usize>, base: &str, theirs: &str) -> Res<Vec<W
 
 // ---------------------------------------------------------------- structural
 
-struct Op {
-    path: Vec<String>,
-    value: Option<Node>,
+pub(crate) struct Op {
+    pub(crate) path: Vec<String>,
+    pub(crate) value: Option<Node>,
 }
 
-fn diff(base: &Node, theirs: &Node, path: &mut Vec<String>, out: &mut Vec<Op>) {
+pub(crate) fn diff_nodes(base: &Node, theirs: &Node, path: &mut Vec<String>, out: &mut Vec<Op>) {
     match (base, theirs) {
         (Node::Table(b), Node::Table(t)) => {
             for (k, bv) in b {
@@ -632,7 +632,7 @@ fn diff(base: &Node, theirs: &Node, path: &mut Vec<String>, out: &mut Vec<Op>) {
                         path: path.clone(),
                         value: None,
                     }),
-                    Some(tv) => diff(bv, tv, path, out),
+                    Some(tv) => diff_nodes(bv, tv, path, out),
                 }
                 path.pop();
             }
@@ -655,7 +655,7 @@ fn diff(base: &Node, theirs: &Node, path: &mut Vec<String>, out: &mut Vec<Op>) {
     }
 }
 
-fn get_path<'a>(n: &'a Node, path: &[String]) -> Option<&'a Node> {
+pub(crate) fn get_path<'a>(n: &'a Node, path: &[String]) -> Option<&'a Node> {
     match path.split_first() {
         None => Some(n),
         Some((k, rest)) => match n {
@@ -713,7 +713,7 @@ fn set_in_place(doc: &mut toml_edit::DocumentMut, path: &[String], v: Option<&No
     }
 }
 
-fn parse_node(format: &str, text: &str) -> Result<Node, (u32, String)> {
+pub(crate) fn parse_node(format: &str, text: &str) -> Result<Node, (u32, String)> {
     if format == "toml" {
         parse_toml(text).map(|d| toml_to_node(&d))
     } else {
@@ -741,7 +741,7 @@ fn structural(
         c.unsupported(&format!("your version is not valid {fmt} (line {l}: {d})"))
     })?;
     let mut ops = Vec::new();
-    diff(&bn, &tn, &mut Vec::new(), &mut ops);
+    diff_nodes(&bn, &tn, &mut Vec::new(), &mut ops);
     if ops.is_empty() {
         return Err(c.unsupported("the edit changes formatting only, no values"));
     }
