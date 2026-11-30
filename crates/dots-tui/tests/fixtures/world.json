@@ -117,7 +117,7 @@
     },
     "depends_on": [ { "name": "ripgrep", "constraint": ">=14", "state": "ok" } ],
     "needed_by": { "packages": [], "bundles": [ { "name": "base" } ] },
-    "conditions": [ { "expr": "os == 'macos'", "applies": true, "text": "on macOS", "from": "packages/fd/package.toml" } ]
+    "conditions": [ { "expr": "os = \"macos\"", "applies": true, "text": "only on macOS", "from": "package" }, { "expr": "tags contains \"remote\"", "applies": false, "text": "only on machines tagged remote (this machine: work)", "from": "bundle cli" } ]
   },
   "why fd": {
     "package": "fd", "status": "active", "constraints": [],

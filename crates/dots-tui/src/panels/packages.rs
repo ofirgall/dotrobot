@@ -267,19 +267,8 @@ fn package(name: &str, cx: &Ctx) -> Pane {
             let applies = c.get("applies").and_then(Value::as_bool).unwrap_or(false);
             let text = opt(c, "text")
                 .map(str::to_string)
-                .unwrap_or_else(|| format!("when {}", s(c, "expr")));
-            conditions.push(Row::new(
-                format!("cond-{n}"),
-                vec![
-                    if applies {
-                        Span::new("applies", Tok::Ok)
-                    } else {
-                        Span::muted("does not apply")
-                    },
-                    Span::plain(text),
-                    Span::muted(s(c, "from")),
-                ],
-            ));
+                .unwrap_or_else(|| format!("only when {}", s(c, "expr")));
+            conditions.push(condition_row(n, applies, &text, s(c, "from"), cx));
         }
     } else if let Data::Ready(w, _) = cx.data(&argv(&["why", name])) {
         for (n, c) in arr(w, "paths")
@@ -290,19 +279,8 @@ fn package(name: &str, cx: &Ctx) -> Pane {
             let result = c.get("result").and_then(Value::as_bool).unwrap_or(false);
             let text = opt(c, "text")
                 .map(str::to_string)
-                .unwrap_or_else(|| format!("when {}", s(c, "when")));
-            conditions.push(Row::new(
-                format!("cond-{n}"),
-                vec![
-                    if result {
-                        Span::new("applies", Tok::Ok)
-                    } else {
-                        Span::muted("does not apply")
-                    },
-                    Span::plain(text),
-                    Span::muted(s(c, "on")),
-                ],
-            ));
+                .unwrap_or_else(|| format!("only when {}", s(c, "when")));
+            conditions.push(condition_row(n, result, &text, s(c, "on"), cx));
         }
         if let Some(c) = opt(w, "condition") {
             conditions = conditions.line(Line::plain(format!("Only when {c}")));
@@ -477,6 +455,38 @@ fn package(name: &str, cx: &Ctx) -> Pane {
         pane.headline.push(Line::muted("Loading the details…"));
     }
     pane
+}
+
+/// `✓ only when gui is true — this machine: yes   (from the package)`: the verdict as a
+/// symbol, the condition as a sentence, and where it was written.
+pub fn condition_row(n: usize, applies: bool, text: &str, from: &str, cx: &Ctx) -> Row {
+    let (sym, tok) = if applies {
+        (if cx.ascii { "+" } else { "✓" }, Tok::Ok)
+    } else {
+        (if cx.ascii { "x" } else { "✗" }, Tok::Err)
+    };
+    let mut tail = Vec::new();
+    // Tag conditions already say what this machine has.
+    if !text.contains("(this machine:") {
+        tail.push(Span::muted(format!(
+            " — this machine: {}",
+            if applies { "yes" } else { "no" }
+        )));
+    }
+    let from = match from {
+        "" => String::new(),
+        "package" => "(from the package)".to_string(),
+        f if f.starts_with("bundle ") => format!("(from {f})"),
+        f => format!("(from {f})"),
+    };
+    if !from.is_empty() {
+        tail.push(Span::muted(format!("   {from}")));
+    }
+    Row::new(
+        format!("cond-{n}"),
+        vec![Span::new(sym, tok), Span::plain(text)],
+    )
+    .tail(tail)
 }
 
 /// An entry that is either `"name"` or `{ "name": ... }`.

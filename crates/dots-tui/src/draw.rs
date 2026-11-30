@@ -347,7 +347,12 @@ pub fn widths(total: u16, cols: &[Column], focus: usize, nat: &[usize]) -> Vec<u
     const FLOOR: usize = 20;
     let after = n - 1 - focus.min(n - 1);
     // The focused column and its parents.
-    for (i, w) in out.iter_mut().enumerate().take(focus.min(n - 1) + 1).skip(first) {
+    for (i, w) in out
+        .iter_mut()
+        .enumerate()
+        .take(focus.min(n - 1) + 1)
+        .skip(first)
+    {
         let cap = if i == focus {
             avail / 2
         } else {
@@ -499,12 +504,16 @@ impl App {
         if let crate::panels::Data::Ready(d, _) = cx.data(&crate::panels::status_all())
             && let Some(h) = d.get("header")
         {
-            let line = crate::panels::home_context(h);
-            let w = unicode_width::UnicodeWidthStr::width(line.text().as_str()) as u16;
-            if x + 4 + w < r.width {
-                let mut cx2 = r.width - w - 1;
-                for s in &line.spans {
-                    cx2 = put(buf, cx2, r.y, s.width(), &s.text, self.style(s, false));
+            // As much of it as fits: tags, then OS, machine and commit give way.
+            for level in 0..=4 {
+                let line = crate::panels::home_context(h, level);
+                let w = unicode_width::UnicodeWidthStr::width(line.text().as_str()) as u16;
+                if x + 4 + w < r.width {
+                    let mut cx2 = r.width - w - 1;
+                    for s in &line.spans {
+                        cx2 = put(buf, cx2, r.y, s.width(), &s.text, self.style(s, false));
+                    }
+                    break;
                 }
             }
         }
