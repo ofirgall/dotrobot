@@ -766,13 +766,18 @@ impl App {
                 }
                 let action = self.keymap.action_for(&k);
                 if k.code == KeyCode::Esc && action == Some(Action::Quit) {
-                    // Esc steps out first: the filter, then the drill-down, then quits.
+                    // Esc steps out first: the filter, then the drill-down, then to Home, and
+                    // quits only from Home itself.
                     let key = self.focused_node().key();
                     if self.filters.remove(&key).is_some() {
                         return;
                     }
                     if self.stack.len() > 2 {
                         self.perform(Action::Back);
+                        return;
+                    }
+                    if self.stack.len() == 2 && self.stack[1] != Node::View(ViewId::Home) {
+                        self.perform(Action::View(0));
                         return;
                     }
                 }

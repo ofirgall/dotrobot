@@ -445,6 +445,57 @@ fn help_lists_every_key_and_the_text_selection_note() {
     assert_eq!(app.mode, Mode::Normal);
 }
 
+#[test]
+fn esc_steps_out_and_quits_only_from_home() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('3'));
+    settle(&mut app, 160, 45);
+    select(&mut app, "fd");
+    press(&mut app, KeyCode::Enter);
+    settle(&mut app, 160, 45);
+    let at_fd = app.stack.clone();
+    // Overlays close without leaving the package.
+    for open in ['?', '.', ':', '/'] {
+        press(&mut app, KeyCode::Char(open));
+        assert_ne!(app.mode, Mode::Normal, "{open} opens something");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.mode, Mode::Normal, "Esc closes what {open} opened");
+        assert_eq!(app.stack, at_fd, "Esc after {open} stays on fd");
+        assert!(!app.quit);
+    }
+    // The drill-down, then the panel, then Home, then out.
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.stack.last(), Some(&Node::View(ViewId::Packages)));
+    press(&mut app, KeyCode::Char('/'));
+    typ(&mut app, "rip");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(
+        app.stack.last(),
+        Some(&Node::View(ViewId::Packages)),
+        "the filter goes first"
+    );
+    let screen = settle(&mut app, 160, 45);
+    assert!(!screen.contains("filter: rip"), "{screen}");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.stack.last(), Some(&Node::View(ViewId::Home)));
+    assert!(!app.quit);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.quit);
+}
+
+#[test]
+fn q_quits_from_anywhere_in_normal_mode() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('3'));
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('q'));
+    assert!(app.quit);
+}
+
 // ------------------------------------------------------------------ mouse
 
 #[test]
