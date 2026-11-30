@@ -8,10 +8,10 @@
                                        │ run `dots apply` again
  Needs attention  2                    │
  ✗ missing  neovim  brew  not install… │ Failed  1
- ≠ drift    jq      brew  locked 1.7.… │›✗ failed  upgrade  fd  10.1.0
+ ≠ drift    jq      brew  locked 1.7.… │›✗ failed  fd  upgrade  10.1.0
                                        │
  Updates  1                            │ Changes
- ↑ outdated  fd  brew  10.1.0 → 10.2.0 │ ✓ ok  install  bat  0.24.0
+ ↑ outdated  fd  brew  10.1.0 → 10.2.0 │ ✓ ok  bat  install  0.24.0
                                        │
  Files  1                              │
  ≠ drift  ~/.gitconfig  git            │

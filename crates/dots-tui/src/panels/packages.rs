@@ -486,7 +486,8 @@ pub fn condition_row(n: usize, applies: bool, text: &str, from: &str, cx: &Ctx) 
         f => format!("(from {f})"),
     };
     if !from.is_empty() {
-        tail.push(Span::muted(format!("   {from}")));
+        // Kept on one line when the row wraps.
+        tail.push(Span::muted(format!("   {}", from.replace(' ', "\u{a0}"))));
     }
     Row::new(
         format!("cond-{n}"),

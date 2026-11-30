@@ -14,8 +14,8 @@
  ✓  only on macOS — this machine: yes  │ ✓ ok        bat
     (from the package)                 │ ↑ outdated  fd
  ✗  only on machines tagged remote     │ ≠ drift     jq
-    (this machine: work)   (from       │ ✓ ok        ripgrep
-    bundle cli)                        │
+    (this machine: work)               │ ✓ ok        ripgrep
+    (from bundle cli)                  │
                                        │
  Provider  brew                        │
  chosen   brew   installed 10.1.0      │

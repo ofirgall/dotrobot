@@ -9,8 +9,8 @@
 ›active  machine → base → fd
 
  Conditions
- ✓  only on macOS — this machine: yes   (from the
-    package)
+ ✓  only on macOS — this machine: yes
+    (from the package)
  ✗  only on machines tagged remote (this machine:
     work)   (from bundle cli)
 

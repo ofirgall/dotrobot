@@ -171,7 +171,7 @@ fn ops_summary(run: Option<&Run>) -> String {
         }
     }
     ops.iter()
-        .map(|(o, n)| format!("{o} {n}"))
+        .map(|(o, n)| format!("{} {n}", o.replace(['_', '-'], " ")))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -282,8 +282,8 @@ fn run_pane(id: &str, log: &Value, cx: &Ctx) -> Pane {
                 } else {
                     cx.state(dots_core::State::Ok)
                 },
-                Span::plain(s(e, "op")),
                 Span::accent(s(e, "pkg")),
+                Span::plain(s(e, "op").replace(['_', '-'], " ")),
                 Span::muted(version),
             ],
         );

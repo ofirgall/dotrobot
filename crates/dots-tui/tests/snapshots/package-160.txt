@@ -10,8 +10,8 @@
 ›↑ outdated  fd      brew  10.1.0 → 10.2.0     │                                                                  │ Includes
                                                │ Conditions                                                       │ dev
  Up to date  2                                 │ ✓  only on macOS — this machine: yes   (from the package)        │
- ✓ ok  bat      brew  0.24.0                   │ ✗  only on machines tagged remote (this machine: work)   (from   │ Packages
- ✓ ok  ripgrep  brew  14.1.0                   │    bundle cli)                                                   │ ✓ ok        bat
+ ✓ ok  bat      brew  0.24.0                   │ ✗  only on machines tagged remote (this machine: work)           │ Packages
+ ✓ ok  ripgrep  brew  14.1.0                   │    (from bundle cli)                                             │ ✓ ok        bat
                                                │                                                                  │ ↑ outdated  fd
  Installed, not in the repo  1                 │ Provider  brew                                                   │ ≠ drift     jq
  ? unmanaged  htop  brew  3.3.0                │ chosen   brew   installed 10.1.0                                 │ ✓ ok        ripgrep

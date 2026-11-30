@@ -7,15 +7,15 @@
  4  Files      1  │›✗ failed  fd  upgrade 10.1.0 failed in the last run     │ `dots apply` again                          │ 10.2.0 available
  5  Todo       2  │                                                         │                                             │ → dots upgrade fd
  6  History    1  │ Needs attention  2                                      │ Failed  1                                   │
- 7  Sources       │ ✗ missing  neovim  brew  not installed                  │›✗ failed  upgrade  fd  10.1.0               │ Why it's here
+ 7  Sources       │ ✗ missing  neovim  brew  not installed                  │›✗ failed  fd  upgrade  10.1.0               │ Why it's here
  8  Machine       │ ≠ drift    jq      brew  locked 1.7.0, installed 1.7.1  │                                             │›active  machine → base → fd
  9  Overrides     │                                                         │ Changes                                     │
-                  │ Updates  1                                              │ ✓ ok  install  bat  0.24.0                  │ Conditions
+                  │ Updates  1                                              │ ✓ ok  bat  install  0.24.0                  │ Conditions
                   │ ↑ outdated  fd  brew  10.1.0 → 10.2.0                   │                                             │ ✓  only on macOS — this machine:
                   │                                                         │                                             │    yes   (from the package)
                   │ Files  1                                                │                                             │ ✗  only on machines tagged remote
-                  │ ≠ drift  ~/.gitconfig  git                              │                                             │    (this machine: work)   (from
-                  │                                                         │                                             │    bundle cli)
+                  │ ≠ drift  ~/.gitconfig  git                              │                                             │    (this machine: work)
+                  │                                                         │                                             │    (from bundle cli)
                   │ Ok                                                      │                                             │
                   │ ✓ 2 packages · 1 file ok                                │                                             │ Provider  brew
                   │                                                         │                                             │ chosen   brew   installed 10.1.0

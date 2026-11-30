@@ -51,7 +51,10 @@
       {
         "name": "dev", "description": "Editors and language tools", "applies": true, "reason": "",
         "included_by": ["base"], "includes": [],
-        "packages": [ { "name": "neovim", "applies": true, "state": "missing" } ]
+        "packages": [
+          { "name": "neovim", "applies": true, "state": "missing" },
+          { "name": "vscode", "applies": false, "state": "n/a", "reason": "only on Linux and on machines tagged desktop or laptop (this machine: work)" }
+        ]
       },
       {
         "name": "linux-desktop", "description": "Desktop apps for Linux", "applies": false, "reason": "only on linux",
@@ -83,7 +86,31 @@
   },
   "todo show karabiner/permissions": {
     "id": "karabiner/permissions", "package": "karabiner", "title": "Grant Karabiner Input Monitoring", "status": "pending", "requires": [],
-    "body": "Open **System Settings** and allow:\n\n- Input Monitoring for `karabiner_grabber`\n- Accessibility for Karabiner-Elements\n"
+    "open": "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
+    "body": "Open **System Settings** and allow:\n\n- Input Monitoring for `karabiner_grabber`\n- Accessibility for Karabiner-Elements\n\nSee [the guide](https://karabiner-elements.pqrs.org/docs/getting-started/).\n"
+  },
+  "show fd --effective": {
+    "address": "pkg:fd", "effective": true, "overrides": [], "text": [],
+    "value": { "name": "fd" },
+    "provenance": [ { "file": "packages/fd/package.toml", "line": null, "path": "name", "scope": "definition", "source": "definition (packages/fd/package.toml)" } ]
+  },
+  "show git --effective": {
+    "address": "pkg:git", "effective": true, "overrides": [], "text": [],
+    "value": { "name": "git", "files": [ { "dst": "~/.gitconfig", "src": "gitconfig", "mode": "render" } ] },
+    "provenance": [ { "file": "packages/git/package.toml", "line": null, "path": "name", "scope": "definition", "source": "definition (packages/git/package.toml)" } ]
+  },
+  "status git": {
+    "package": "git", "description": "Version control", "state": "drift", "detail": "", "inclusion": "machine → base → git",
+    "header": {}, "env": {}, "overrides": [], "todos": [], "history": [], "conditions": [], "depends_on": [],
+    "needed_by": { "packages": [], "bundles": [] },
+    "files": [
+      { "area": "files", "name": "~/.gitconfig", "package": "git", "state": "drift", "detail": "edited by hand", "hints": [],
+        "diff": { "kind": "text", "lines": [
+          { "tag": " ", "text": "[user]" },
+          { "tag": "-", "text": "  email = me@work.example" },
+          { "tag": "+", "text": "  email = me@example.com" }
+        ] } }
+    ]
   },
   "facts": {
     "facts": {

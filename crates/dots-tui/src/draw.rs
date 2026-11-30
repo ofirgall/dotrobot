@@ -53,7 +53,12 @@ fn put(buf: &mut Buffer, x: u16, y: u16, max: usize, text: &str, style: Style) -
     if max == 0 {
         return x;
     }
-    let (nx, _) = buf.set_stringn(x, y, text, max, style);
+    // A no-break space keeps words together when wrapping; it draws as a space.
+    let (nx, _) = if text.contains('\u{a0}') {
+        buf.set_stringn(x, y, text.replace('\u{a0}', " "), max, style)
+    } else {
+        buf.set_stringn(x, y, text, max, style)
+    };
     nx
 }
 
@@ -135,7 +140,7 @@ const GAP: usize = 2;
 /// nothing (a hidden cell takes no gap); the first two (the state and the name) only shrink when
 /// nothing else is left, and never below a few cells. `reserve` keeps room for the last cell
 /// (rows that wrap it).
-pub fn fit_cells(ws: &mut [usize], inner: usize, reserve: usize) {
+pub fn fit_cells(ws: &mut [usize], inner: usize, reserve: usize, symbols: bool) {
     let n = ws.len();
     if n < 2 {
         return;
@@ -156,37 +161,43 @@ pub fn fit_cells(ws: &mut [usize], inner: usize, reserve: usize) {
             ws[j] = 0;
         } else {
             ws[j] -= over;
-            if ws[j] < 4 {
+            if ws[j] < 6 {
                 ws[j] = 0;
             }
         }
     }
-    // Then the name, down to a floor; then the state, to its symbol alone.
+    // Then a state cell, to its symbol alone (`symbols`); then the name and the state, down
+    // to a floor.
+    if lead >= 2 && used(ws) > budget {
+        // The name gives up its tail first (down to a readable width), so states stay words.
+        let over = used(ws) - budget;
+        let floor = 16.min(ws[1]);
+        ws[1] -= over.min(ws[1] - floor);
+    }
+    if symbols && lead >= 2 && used(ws) > budget {
+        ws[0] = 1;
+    }
     for j in (0..lead.min(2)).rev() {
         let over = used(ws).saturating_sub(budget);
         if over == 0 {
             return;
-        }
-        if j == 0 && lead >= 2 {
-            ws[0] = 1;
-            continue;
         }
         let floor = 6.min(ws[j]);
         ws[j] -= over.min(ws[j] - floor);
     }
 }
 
+/// `✓ ok`, `↑ outdated`: a one-column symbol, a space, a word.
+fn is_state_cell(text: &str) -> bool {
+    let mut cs = text.chars();
+    matches!((cs.next(), cs.next()), (Some(sym), Some(' ')) if sym.width() == Some(1) && !sym.is_alphanumeric())
+}
+
 /// A cell's text in `w` columns: cut with an ellipsis, except that a state cell (`✓ ok`) too
 /// narrow for its word keeps its symbol.
 fn cell_text(text: &str, w: usize, ascii: bool) -> String {
-    if unicode_width::UnicodeWidthStr::width(text) > w {
-        let mut cs = text.chars();
-        if let (Some(sym), Some(' ')) = (cs.next(), cs.next())
-            && sym.width() == Some(1)
-            && w < 6
-        {
-            return sym.to_string();
-        }
+    if unicode_width::UnicodeWidthStr::width(text) > w && is_state_cell(text) && w < 6 {
+        return text.chars().next().map(String::from).unwrap_or_default();
     }
     fit(text, w, ascii)
 }
@@ -198,7 +209,8 @@ fn section_widths(pane: &Pane, inner: usize) -> Vec<Vec<usize>> {
         .map(|s| {
             let n = s.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
             let mut ws = vec![0usize; n];
-            for row in &s.rows {
+            // A one-cell row ("and 12 more") among wider ones takes the line, not a column.
+            for row in s.rows.iter().filter(|r| r.cells.len() > 1 || n == 1) {
                 for (j, c) in row.cells.iter().enumerate() {
                     ws[j] = ws[j].max(c.width());
                 }
@@ -206,8 +218,26 @@ fn section_widths(pane: &Pane, inner: usize) -> Vec<Vec<usize>> {
             let wraps = s.rows.iter().any(|r| {
                 r.wrap && (r.cells.last().is_some_and(|c| !c.text.is_empty()) || !r.tail.is_empty())
             });
-            let reserve = if wraps { 16.min(inner / 3) } else { 0 };
-            fit_cells(&mut ws, inner, reserve);
+            // Room for the last cell: trailing cells before it give way first.
+            let last = s
+                .rows
+                .iter()
+                .filter(|r| r.cells.len() == n && n > 1)
+                .filter_map(|r| r.cells.last())
+                .map(|c| c.width())
+                .max()
+                .unwrap_or(0);
+            let reserve = if wraps {
+                16.min(inner / 3)
+            } else {
+                last.min(24).min(inner / 3)
+            };
+            let symbols = s
+                .rows
+                .iter()
+                .filter(|r| r.cells.len() > 1)
+                .all(|r| r.cells.first().is_some_and(|c| is_state_cell(&c.text)));
+            fit_cells(&mut ws, inner, reserve, symbols);
             ws
         })
         .collect()
@@ -315,7 +345,7 @@ fn layout_lines(
                 let off = last_cell_offset(&ws[si], row.cells.len());
                 let mut spans = vec![row.cells[row.cells.len() - 1].clone()];
                 spans.extend(row.tail.iter().cloned());
-                let fw = inner.saturating_sub(off).max(12);
+                let fw = inner.saturating_sub(off).max(4);
                 for (part, l) in wrap(&Line::new(spans), fw).into_iter().enumerate() {
                     v.push(DLine::Row {
                         flat,

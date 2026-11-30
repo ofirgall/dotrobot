@@ -5,13 +5,13 @@
  run with failures                     │ 2 changes · 1 failed  ·  run r-2 at
                                        │ 1a2b3c4
  Runs  2                               │ → open a failed package to see why, or
-›✗  Jun  1 10:00 · 2h ago  apply       │ run `dots apply` again
+›✗  Jun  1 10:00 · 2h a…  2 changes ·… │ run `dots apply` again
     May 30 08:00 · 2d╭─ Confirm ─────────────────────────╮
                      │ Undo this run?                    │
-                     │ This runs `dots restore r-2`.     │  fd  10.1.0
+                     │ This runs `dots restore r-2`.     │rade  10.1.0
                      │                                   │
                      │ [ No ]  [ Yes ]                   │
-                     │                                   │t  0.24.0
+                     │                                   │l  0.24.0
                      ╰───────────────────────────────────╯
                                        │
                                        │

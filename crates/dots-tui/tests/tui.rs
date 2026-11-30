@@ -617,3 +617,292 @@ fn no_color_draws_without_colors_and_keeps_the_words() {
         assert!(text.contains(word), "{word} is missing:\n{text}");
     }
 }
+
+// ------------------------------------------------------------------ panels (tasks 3.x)
+
+/// The package `fd` detail, focused.
+fn open_fd(app: &mut App) -> String {
+    settle(app, 160, 45);
+    press(app, KeyCode::Char('3'));
+    settle(app, 160, 45);
+    select(app, "fd");
+    press(app, KeyCode::Char('l'));
+    settle(app, 160, 45)
+}
+
+#[test]
+fn home_groups_show_six_rows_then_a_row_that_opens_the_filtered_list() {
+    let mut world = fixture();
+    let items = world["status --all"]["items"].as_array_mut().unwrap();
+    for n in 0..8 {
+        items.push(serde_json::json!({
+            "area": "packages", "name": format!("tool{n}"), "package": format!("tool{n}"),
+            "provider": "brew", "state": "outdated", "have": "1.0", "latest": "2.0",
+            "detail": "", "hints": []
+        }));
+    }
+    items.push(serde_json::json!({
+        "area": "bins", "name": "bt", "package": "brotab", "provider": null, "state": "drift",
+        "detail": "2 different copies on PATH", "hints": ["dots which bt"]
+    }));
+    let b = backend().with_data(&["status", "--all"], world["status --all"].clone());
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    let screen = settle(&mut app, 160, 45);
+    // The context line is in the top bar only.
+    assert_eq!(
+        screen.matches("main @ 1a2b3c4").count(),
+        1,
+        "only in the top bar:\n{screen}"
+    );
+    assert!(screen.contains("Needs attention  3"), "{screen}");
+    assert!(
+        screen.contains("2 different copies on PATH"),
+        "bins count too:\n{screen}"
+    );
+    assert!(screen.contains("and 3 more → Packages"), "{screen}");
+    let updates = screen
+        .lines()
+        .filter(|l| {
+            l.split('│')
+                .nth(1)
+                .is_some_and(|c| c.contains("↑ outdated"))
+        })
+        .count();
+    assert_eq!(updates, 6, "{screen}");
+    select(&mut app, "more-updates");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    assert_eq!(app.stack.last(), Some(&Node::View(ViewId::Packages)));
+    assert!(screen.contains("tool7"), "{screen}");
+    assert!(!screen.contains("neovim"), "filtered to updates:\n{screen}");
+}
+
+#[test]
+fn conditions_read_as_sentences_with_their_source() {
+    let (mut app, _) = app();
+    let screen = open_fd(&mut app);
+    assert!(
+        screen.contains("✓  only on macOS — this machine: yes   (from the package)"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("✗  only on machines tagged remote (this machine: work)"),
+        "{screen}"
+    );
+    assert!(screen.contains("(from bundle cli)"), "{screen}");
+}
+
+#[test]
+fn history_rows_show_when_what_and_how_it_went() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('6'));
+    let screen = settle(&mut app, 160, 45);
+    let row = screen
+        .lines()
+        .find(|l| l.contains("✗  Jun  1 10:00 · 2h ago"))
+        .unwrap_or_else(|| panic!("{screen}"));
+    assert!(row.contains("✗"), "failed runs are marked: {row}");
+    assert!(row.contains("apply"), "{row}");
+    assert!(row.contains("2 changes · 1 failed"), "{row}");
+    // Without a recorded command: what the run did.
+    assert!(screen.contains("install 1"), "{screen}");
+    // The run's details: failures first.
+    let failed = find(&screen, "Failed  1", 60).1;
+    let changes = find(&screen, "Changes", 60).1;
+    assert!(failed < changes, "{screen}");
+}
+
+#[test]
+fn a_bundle_member_that_does_not_apply_says_why_in_full() {
+    let (mut app, _) = app();
+    settle(&mut app, 120, 40);
+    press(&mut app, KeyCode::Char('2'));
+    settle(&mut app, 120, 40);
+    select(&mut app, "dev");
+    press(&mut app, KeyCode::Char('l'));
+    let screen = settle(&mut app, 120, 40);
+    let text: String = screen
+        .lines()
+        .map(|l| l.split('│').nth(1).unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        text.contains(
+            "only on Linux and on machines tagged desktop or laptop (this machine: work)"
+        ),
+        "{screen}"
+    );
+}
+
+#[test]
+fn closed_todos_stay_folded_until_opened() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('5'));
+    let screen = settle(&mut app, 160, 45);
+    assert!(
+        screen.contains("1 done, skipped or closed automatically"),
+        "{screen}"
+    );
+    assert!(!screen.contains("Pick the terminal font"), "{screen}");
+    select(&mut app, "todo:closed");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    assert!(screen.contains("Pick the terminal font"), "{screen}");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    assert!(!screen.contains("Pick the terminal font"), "{screen}");
+}
+
+#[test]
+fn o_opens_a_todo_link_and_asks_which_when_there_are_several() {
+    let (mut app, b) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('5'));
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('o'));
+    let screen = settle(&mut app, 160, 45);
+    assert!(matches!(app.mode, Mode::Menu { .. }), "{screen}");
+    assert!(screen.contains("Open a link"), "{screen}");
+    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Enter);
+    let opened = b.programs();
+    assert_eq!(opened.len(), 1, "{opened:?}");
+    assert_eq!(
+        opened[0].0.last().map(String::as_str),
+        Some("https://karabiner-elements.pqrs.org/docs/getting-started/")
+    );
+}
+
+#[test]
+fn c_runs_the_todo_self_checks() {
+    let (mut app, b) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('5'));
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('c'));
+    settle(&mut app, 160, 45);
+    assert_eq!(b.count(&["todo", "check"]), 1);
+}
+
+fn previewing(cmd: &str) -> (App, String) {
+    let opts = TuiOptions {
+        previewer: dots_tui::Previewers {
+            markdown: Some(cmd.to_string()),
+            ..Default::default()
+        },
+        ..TuiOptions::default()
+    };
+    let mut app = app_with(Arc::new(backend()), opts);
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('5'));
+    let screen = settle(&mut app, 160, 45);
+    (app, screen)
+}
+
+#[test]
+fn an_external_previewer_renders_the_todo_body() {
+    // Upper-cases the body and colors it, so the screen shows it ran.
+    let (_, screen) = previewing("sh -c 'printf \"\\033[1;32m\"; tr a-z A-Z'");
+    assert!(
+        screen.contains("OPEN **SYSTEM SETTINGS** AND ALLOW:"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_missing_previewer_falls_back_and_says_so() {
+    let (_, screen) = previewing("no-such-previewer -w {width}");
+    assert!(screen.contains("System Settings and allow:"), "{screen}");
+    assert!(
+        screen.contains("previewer not found: no-such-previewer"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_file_shows_how_it_differs_and_d_pages_it() {
+    let (mut app, b) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('4'));
+    settle(&mut app, 160, 45);
+    select(&mut app, "~/.gitconfig");
+    press(&mut app, KeyCode::Char('l'));
+    let screen = settle(&mut app, 160, 45);
+    assert!(screen.contains("What differs"), "{screen}");
+    assert!(screen.contains("-   email = me@work.example"), "{screen}");
+    assert!(screen.contains("+   email = me@example.com"), "{screen}");
+    press(&mut app, KeyCode::Char('d'));
+    let job = app.take_terminal_request().expect("the pager");
+    let TerminalJob::Program { argv, stdin } = job else {
+        panic!("{job:?}")
+    };
+    assert_eq!(argv, vec!["less", "-R"]);
+    assert!(stdin.unwrap().contains("-   email = me@work.example"));
+    assert!(b.terminal_calls().is_empty());
+}
+
+#[test]
+fn e_edits_the_package_source_in_the_editor() {
+    let opts = TuiOptions {
+        editor: Some("nvim -p".into()),
+        home: Some(PathBuf::from("/home/me")),
+        ..TuiOptions::default()
+    };
+    let mut app = app_with(Arc::new(backend()), opts);
+    open_fd(&mut app);
+    press(&mut app, KeyCode::Char('e'));
+    assert_eq!(
+        app.take_terminal_request(),
+        Some(TerminalJob::Program {
+            argv: vec![
+                "nvim".into(),
+                "-p".into(),
+                "/home/me/dotfiles/packages/fd/package.toml".into()
+            ],
+            stdin: None
+        })
+    );
+}
+
+#[test]
+fn e_without_an_editor_says_how_to_set_one() {
+    let (mut app, _) = app();
+    open_fd(&mut app);
+    press(&mut app, KeyCode::Char('e'));
+    let screen = settle(&mut app, 160, 45);
+    assert_eq!(app.take_terminal_request(), None);
+    assert!(screen.contains("Set $EDITOR"), "{screen}");
+}
+
+#[test]
+fn p_pages_the_preview() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('5'));
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('p'));
+    let Some(TerminalJob::Program { stdin, .. }) = app.take_terminal_request() else {
+        panic!("no pager")
+    };
+    assert!(stdin.unwrap().contains("Grant Karabiner Input Monitoring"));
+}
+
+#[test]
+fn a_without_a_package_plans_everything_first() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('5'));
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('a'));
+    let screen = settle(&mut app, 160, 45);
+    assert!(matches!(app.mode, Mode::Plan { .. }), "{screen}");
+    assert!(screen.contains("Before dots apply"), "{screen}");
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(app.take_terminal_request(), None);
+}
