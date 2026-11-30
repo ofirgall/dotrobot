@@ -56,7 +56,7 @@ pub fn refusal(_ctx: &Context) -> Report {
 /// Bare `dots` opens the view when `ui.toml` says `home = "ui"` and it can start.
 pub fn home_is_ui(ctx: &Context, env: &dyn Env) -> bool {
     refused_because(&ctx.opts, env).is_none()
-        && dots_ui::load_config(&ctx.dirs).is_ok_and(|c| c.home == HomeChoice::Ui)
+        && dots_ui::load_config(&ctx.dirs).0.home == HomeChoice::Ui
 }
 
 /// `dots ui [--no-mouse]`.
@@ -79,14 +79,8 @@ pub fn run(ctx: &Context, no_mouse: bool, env: &dyn Env) -> i32 {
 
 /// `ui.toml` and the terminal, as the view's options.
 fn options(ctx: &Context, no_mouse: bool, env: &dyn Env) -> TuiOptions {
-    let mut config_errors = Vec::new();
-    let cfg = match dots_ui::load_config(&ctx.dirs) {
-        Ok(c) => c,
-        Err(d) => {
-            config_errors.push(d.message.clone());
-            Default::default()
-        }
-    };
+    let (cfg, diags) = dots_ui::load_config(&ctx.dirs);
+    let config_errors: Vec<String> = diags.iter().map(|d| d.message.clone()).collect();
     let color = match dots_ui::detect_tier_with(ctx.opts.color, cfg.color, env, true) {
         Tier::Plain => ColorMode::None,
         Tier::Basic => ColorMode::Basic,
