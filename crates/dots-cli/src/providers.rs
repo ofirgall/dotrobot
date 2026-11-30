@@ -969,7 +969,6 @@ pub fn fetch_item(pkg: &str) -> String {
     format!("fetch:{pkg}")
 }
 
-
 /// What the provider queries of one planning pass reported besides the answers.
 #[derive(Default)]
 pub struct QueryProblems {

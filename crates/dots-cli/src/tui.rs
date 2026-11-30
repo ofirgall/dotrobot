@@ -33,10 +33,16 @@ fn usage_error(command: &str, detail: &str, hint: &str) -> Report {
 
 /// Why the full-screen view cannot start here, if it cannot.
 fn refused_because(opts: &GlobalOptions, env: &dyn Env) -> Option<&'static str> {
+    let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    refused_on(opts, env, tty)
+}
+
+/// [`refused_because`], with whether stdin and stdout are terminals given.
+fn refused_on(opts: &GlobalOptions, env: &dyn Env, tty: bool) -> Option<&'static str> {
     if opts.json {
         return Some("`dots ui` is interactive and has no JSON output.");
     }
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+    if !tty {
         return Some("`dots ui` needs a terminal: stdin and stdout must not be redirected.");
     }
     if env.get_str("TERM").as_deref() == Some("dumb") {
@@ -257,6 +263,23 @@ mod tests {
 
     fn argv(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn it_refuses_dumb_terminals_plain_mode_and_json_even_on_a_tty() {
+        let opts = GlobalOptions::default();
+        let none = dots_core::env::MapEnv::new().with("TERM", "xterm-256color");
+        assert_eq!(refused_on(&opts, &none, true), None);
+        assert!(refused_on(&opts, &none, false).is_some_and(|w| w.contains("terminal")));
+        let dumb = dots_core::env::MapEnv::new().with("TERM", "dumb");
+        assert!(refused_on(&opts, &dumb, true).is_some_and(|w| w.contains("TERM=dumb")));
+        let plain = none.clone().with("DOTS_UI", "plain");
+        assert!(refused_on(&opts, &plain, true).is_some_and(|w| w.contains("DOTS_UI=plain")));
+        let json = GlobalOptions {
+            json: true,
+            ..GlobalOptions::default()
+        };
+        assert!(refused_on(&json, &none, true).is_some_and(|w| w.contains("JSON")));
     }
 
     #[test]
