@@ -19,7 +19,10 @@ use serde_json::{Map, Value, json};
 use crate::app::Context;
 use crate::bins::find_copies;
 use crate::files_phase::RepoFiles;
-use crate::inspect::{LatestCache, Loaded, cached_latest, load, tilde};
+use crate::inspect::{
+    InstalledCachePolicy, LatestCache, Loaded, cache_ttls, cached_latest, checked_at,
+    latest_checked, load_with, tilde,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Area {
@@ -835,34 +838,66 @@ impl Snapshot {
 
 // ---------------------------------------------------------------- the command
 
-pub fn run(ctx: &Context, pkg: Option<&str>, all: bool, strict: bool) -> Report {
-    run_view(ctx, pkg, all, strict, false)
+/// `refresh` (`--refresh`) ignores the cache TTLs: providers are asked again what is installed
+/// and what is the latest version, and both caches are rewritten.
+pub fn run(ctx: &Context, pkg: Option<&str>, all: bool, strict: bool, refresh: bool) -> Report {
+    run_view(ctx, pkg, all, strict, false, refresh)
 }
 
 /// `dots` with no arguments: the grouped dashboard (UX 4.1) over the same data as `status`.
 pub fn dashboard_cmd(ctx: &Context) -> Report {
-    run_view(ctx, None, false, false, true)
+    run_view(ctx, None, false, false, true, false)
 }
 
-fn run_view(ctx: &Context, pkg: Option<&str>, all: bool, strict: bool, dash: bool) -> Report {
-    let l = match load(ctx, "status") {
+fn run_view(
+    ctx: &Context,
+    pkg: Option<&str>,
+    all: bool,
+    strict: bool,
+    dash: bool,
+    refresh: bool,
+) -> Report {
+    let policy = InstalledCachePolicy::new(ctx, refresh);
+    let l = match load_with(ctx, "status", Some(&policy)) {
         Ok(l) => l,
         Err(r) => return *r,
     };
+    let mut warnings = l.warnings.clone();
+    if refresh && !ctx.opts.offline {
+        crate::outdated::refresh(
+            &l,
+            &LatestCache::new(&ctx.dirs),
+            &l.latest_requests(),
+            true,
+            cache_ttls(&ctx.dirs).latest.as_secs(),
+            &mut warnings,
+        );
+    }
     let snap = compute(&l, &ctx.dirs, all || pkg.is_some());
     let mut report = match pkg {
         Some(p) => match deep(&l, &ctx.dirs, &snap, p) {
             Ok(r) => r,
             Err(d) => {
                 let mut r = Report::failure("status", ExitCode::Error, vec![d]);
-                r.warnings = l.warnings.clone();
+                r.warnings = warnings;
                 return r;
             }
         },
         None if dash => dashboard(&l, &ctx.dirs, &snap),
         None => summary(&l, &ctx.dirs, &snap, all),
     };
-    report.warnings = l.warnings.clone();
+    report.warnings = warnings;
+    let latest = LatestCache::new(&ctx.dirs).load_all();
+    let reqs = l.latest_requests();
+    if let Some(data) = report.data.as_object_mut() {
+        data.insert(
+            "checked_at".into(),
+            checked_at(
+                l.installed_checked,
+                latest_checked(&latest, reqs.iter().map(|r| r.provider.as_str())),
+            ),
+        );
+    }
     let scoped: Vec<&Item> = match pkg {
         Some(p) => snap.items.iter().filter(|i| i.package == p).collect(),
         None => snap.items.iter().collect(),

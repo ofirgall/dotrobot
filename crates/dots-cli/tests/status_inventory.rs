@@ -910,6 +910,12 @@ fn golden_text(o: &Out, b: &Sb) -> String {
 fn golden_json(o: &Out, b: &Sb) -> String {
     let mut d = json(o);
     d["data"]["header"] = Value::Null;
+    // Fetch times differ on every run: keep the shape, not the instants.
+    if let Some(c) = d["data"]["checked_at"].as_object_mut() {
+        for v in c.values_mut().filter(|v| !v.is_null()) {
+            *v = Value::String("<ts>".into());
+        }
+    }
     let text = serde_json::to_string_pretty(&d).unwrap();
     format!(
         "exit: {}\n{}\n",
@@ -1027,4 +1033,183 @@ fn every_cli_plain_golden_is_ascii() {
         }
     }
     assert!(n > 0);
+}
+
+// ------------------------------------------------------------------ installed-version cache
+
+/// One script package `kv` whose `check` appends a line to `$HOME/asks.log` each time the
+/// provider is asked what is installed.
+fn counting_sandbox() -> Sb {
+    let pkgs = vec![(
+        "kv".to_string(),
+        "[providers.script]\ncheck = \"echo x >> $HOME/asks.log; test -f $HOME/kv.installed\"\nversion = \"echo 1.0.0\"\nlatest = \"echo 1.0.0\"\ninstall = \"touch $HOME/kv.installed\"\n"
+            .to_string(),
+    )];
+    sandbox(&pkgs, "")
+}
+
+fn asks(b: &Sb) -> usize {
+    std::fs::read_to_string(b.home.join("asks.log")).map_or(0, |t| t.lines().count())
+}
+
+fn ui_toml(b: &Sb, text: &str) {
+    write(&b.home.join(".config/dots/ui.toml"), text);
+}
+
+fn installed_cache_file(b: &Sb) -> PathBuf {
+    b.home.join(".cache/dots/installed/script.json")
+}
+
+fn age_installed_cache(b: &Sb, secs: u64) {
+    let p = installed_cache_file(b);
+    let mut d: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+    let t = now() - secs;
+    d["fetched"] = t.into();
+    for e in d["instances"].as_object_mut().unwrap().values_mut() {
+        e["fetched"] = t.into();
+    }
+    std::fs::write(&p, d.to_string()).unwrap();
+}
+
+fn checked_installed(d: &Value) -> i64 {
+    dots_engine::parse_rfc3339(d["data"]["checked_at"]["installed"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn warm_installed_cache_asks_no_provider() {
+    let b = counting_sandbox();
+    let first = run(&b, &["status", "--json"]);
+    let n = asks(&b);
+    assert!(n > 0, "the first status asks the provider");
+    assert!(installed_cache_file(&b).exists());
+    let d = json(&first);
+    validate("status", &d);
+    assert!(d["data"]["checked_at"]["installed"].is_string());
+    assert!(d["data"]["checked_at"]["latest"].is_null());
+
+    // 5 minutes later: still warm, for the summary, `--all` and the deep view
+    age_installed_cache(&b, 300);
+    for args in [&["status"][..], &["status", "--all"], &["status", "kv"]] {
+        run(&b, args);
+        assert_eq!(asks(&b), n, "{args:?} asked a provider");
+    }
+    let d = json(&run(&b, &["status", "--json"]));
+    assert!(
+        (now() as i64 - checked_installed(&d) - 300).abs() < 30,
+        "checked_at is the fetch time"
+    );
+
+    // past the 15 minute TTL the provider is asked again
+    age_installed_cache(&b, 16 * 60);
+    run(&b, &["status"]);
+    assert!(asks(&b) > n);
+}
+
+#[test]
+fn plan_reads_live_state_not_the_cache() {
+    let b = counting_sandbox();
+    run(&b, &["status"]);
+    // the cache says "not installed"; the live state differs
+    installed(&b, &["kv"]);
+    let o = run(&b, &["plan", "--json"]);
+    assert!(
+        !json(&o)["data"]["plan"].to_string().contains("\"install\""),
+        "{}",
+        o.stdout
+    );
+}
+
+#[test]
+fn apply_replaces_the_installed_cache() {
+    let b = counting_sandbox();
+    let d = json(&run(&b, &["status", "--json"]));
+    assert_eq!(d["data"]["items"][0]["state"], "missing", "{d}");
+    let o = run(&b, &["apply", "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    // well inside the TTL, and status does not ask the provider again
+    let n = asks(&b);
+    let d = json(&run(&b, &["status", "--all", "--json"]));
+    assert_eq!(d["data"]["items"][0]["state"], "ok", "{d}");
+    assert_eq!(asks(&b), n, "status used the cache apply wrote");
+}
+
+#[test]
+fn status_refresh_asks_again_and_updates_checked_at() {
+    let b = counting_sandbox();
+    run(&b, &["status"]);
+    age_installed_cache(&b, 600);
+    let n = asks(&b);
+    let o = run(&b, &["status", "--refresh", "--json"]);
+    assert!(asks(&b) > n, "--refresh asked the provider");
+    let d = json(&o);
+    validate("status", &d);
+    assert!(
+        (now() as i64 - checked_installed(&d)).abs() < 30,
+        "checked_at is now"
+    );
+}
+
+#[test]
+fn status_refresh_also_refetches_latest() {
+    let (b, marker) = marker_sandbox();
+    run(&b, &["outdated"]);
+    std::fs::remove_file(&marker).unwrap();
+    run(&b, &["status"]);
+    assert!(!marker.exists(), "plain status never fetches");
+    let o = run(&b, &["status", "--refresh", "--json"]);
+    assert!(marker.exists(), "--refresh fetches latest versions");
+    let d = json(&o);
+    assert!(d["data"]["checked_at"]["latest"].is_string(), "{d}");
+}
+
+#[test]
+fn outdated_json_has_checked_at() {
+    let (b, _) = marker_sandbox();
+    let d = json(&run(&b, &["outdated", "--json"]));
+    validate("outdated", &d);
+    assert!(d["data"]["checked_at"]["installed"].is_string(), "{d}");
+    assert!(d["data"]["checked_at"]["latest"].is_string(), "{d}");
+}
+
+#[test]
+fn installed_ttl_comes_from_ui_toml() {
+    let b = counting_sandbox();
+    ui_toml(&b, "[cache]\ninstalled = \"1h\"\n");
+    run(&b, &["status"]);
+    age_installed_cache(&b, 30 * 60);
+    let n = asks(&b);
+    run(&b, &["status"]);
+    assert_eq!(n, asks(&b), "30 minutes is within a 1h TTL");
+    ui_toml(&b, "[cache]\ninstalled = \"10s\"\n");
+    run(&b, &["status"]);
+    assert!(asks(&b) > n, "30 minutes is past a 10s TTL");
+}
+
+#[test]
+fn latest_ttl_comes_from_ui_toml() {
+    let (b, marker) = marker_sandbox();
+    seed_cache(&b, now() - 2 * 3600, &[("net", "2.0.0")]);
+    run(&b, &["outdated"]);
+    assert!(!marker.exists(), "2 hours is within the default 6h");
+    ui_toml(&b, "[cache]\nlatest = \"1h\"\n");
+    run(&b, &["outdated"]);
+    assert!(
+        marker.exists(),
+        "latest versions older than an hour are fetched again"
+    );
+}
+
+#[test]
+fn invalid_duration_is_reported_and_the_default_used() {
+    let (b, marker) = marker_sandbox();
+    seed_cache(&b, now() - 2 * 3600, &[("net", "2.0.0")]);
+    ui_toml(&b, "# prefs\n[cache]\nlatest = \"soon\"\n");
+    let o = run(&b, &["outdated"]);
+    assert_eq!(o.code, 1, "{}{}", o.stdout, o.stderr);
+    assert!(o.stderr.contains("ui.toml:3"), "{}", o.stderr);
+    assert!(o.stderr.contains("cache.latest"), "{}", o.stderr);
+    assert!(
+        !marker.exists(),
+        "the 6h default applies: 2 hours old is fresh"
+    );
 }

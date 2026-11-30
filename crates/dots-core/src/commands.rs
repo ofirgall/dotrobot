@@ -1098,6 +1098,16 @@ fn state_words() -> Value {
     json!({ "enum": crate::State::ALL.iter().map(|s| s.word()).collect::<Vec<_>>() })
 }
 
+/// `checked_at`: the oldest fetch time of the cached installed and latest answers a report used.
+fn checked_at_schema() -> Value {
+    let ts = json!({ "type": ["string", "null"], "format": "date-time" });
+    json!({
+        "type": "object",
+        "required": ["installed", "latest"],
+        "properties": { "installed": ts, "latest": ts }
+    })
+}
+
 /// `dots status` data: the summary and `--all` views (`items`, `counts`) or one package's deep
 /// view (`view = "package"`).
 fn status_data_schema() -> Value {
@@ -1140,6 +1150,7 @@ fn status_data_schema() -> Value {
         "required": ["view", "header"],
         "properties": {
             "view": { "enum": ["summary", "all", "package"] },
+            "checked_at": checked_at_schema(),
             "header": {
                 "type": "object",
                 "required": ["root", "branch", "commit", "dirty", "machine", "platform", "os",
@@ -1302,10 +1313,11 @@ fn outdated_data_schema() -> Value {
     let nullable_str = json!({ "type": ["string", "null"] });
     json!({
         "type": "object",
-        "required": ["offline", "refreshed", "packages", "outdated", "unknown"],
+        "required": ["offline", "refreshed", "checked_at", "packages", "outdated", "unknown"],
         "properties": {
             "offline": { "type": "boolean" },
             "refreshed": { "type": "boolean" },
+            "checked_at": checked_at_schema(),
             "outdated": { "type": "integer", "minimum": 0 },
             "unknown": { "type": "array", "items": { "type": "string" } },
             "packages": {

@@ -4,7 +4,7 @@ Usage: dots apply [<pkg|bundle>...] [--files-only|--packages-only] [--with-sudo|
 
 Usage: dots plan [<pkg|bundle>...] [--files-only|--packages-only] [--check]
 
-Usage: dots status [<pkg>] [--all] [--strict]
+Usage: dots status [<pkg>] [--all] [--strict] [--refresh]
 
 Usage: dots outdated [<pkg>...] [--refresh]
 

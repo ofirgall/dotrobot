@@ -2,6 +2,54 @@ exit: 2
 {
   "data": {
     "attention": 4,
+    "bundles": [
+      {
+        "applies": true,
+        "description": null,
+        "included_by": [
+          "machine"
+        ],
+        "includes": [],
+        "name": "all",
+        "packages": [
+          {
+            "applies": true,
+            "name": "o1",
+            "reason": null,
+            "state": "outdated"
+          },
+          {
+            "applies": true,
+            "name": "o2",
+            "reason": null,
+            "state": "outdated"
+          },
+          {
+            "applies": true,
+            "name": "o3",
+            "reason": null,
+            "state": "outdated"
+          },
+          {
+            "applies": true,
+            "name": "fine",
+            "reason": null,
+            "state": "ok"
+          },
+          {
+            "applies": true,
+            "name": "shellcfg",
+            "reason": null,
+            "state": "ok"
+          }
+        ],
+        "reason": null
+      }
+    ],
+    "checked_at": {
+      "installed": "<ts>",
+      "latest": "<ts>"
+    },
     "counts": {
       "bins": {},
       "files": {

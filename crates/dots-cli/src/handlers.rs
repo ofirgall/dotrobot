@@ -27,9 +27,12 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
         Some(Cmd::Facts) => facts(ctx),
         Some(Cmd::Why { pkg }) => crate::why::run(ctx, pkg),
         None => crate::status::dashboard_cmd(ctx),
-        Some(Cmd::Status { pkg, all, strict }) => {
-            crate::status::run(ctx, pkg.as_deref(), *all, *strict)
-        }
+        Some(Cmd::Status {
+            pkg,
+            all,
+            strict,
+            refresh,
+        }) => crate::status::run(ctx, pkg.as_deref(), *all, *strict, *refresh),
         Some(Cmd::Outdated { pkgs, refresh }) => crate::outdated::run(ctx, pkgs, *refresh),
         Some(Cmd::Which { bin }) => crate::bins::which_cmd(ctx, bin),
         Some(Cmd::Bins {

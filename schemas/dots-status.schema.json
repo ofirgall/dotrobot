@@ -110,6 +110,29 @@
           },
           "type": "array"
         },
+        "checked_at": {
+          "properties": {
+            "installed": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "latest": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "installed",
+            "latest"
+          ],
+          "type": "object"
+        },
         "conditions": {
           "items": {
             "properties": {

@@ -65,6 +65,21 @@ Progress goes to stderr, so stdout (and `--json`) stay clean; `--quiet` drops it
 - **Sudo.** A package, provider entry or setting that needs root (`requires_sudo`, `needs_root`, `root = true`) is badged `needs sudo` in its note (`"sudo": "<reason>"` in `--json` items), with the hint `dots apply --with-sudo <pkg>` (a plain apply skips it; per-package selection works with the flag). The headline counts them: `3 things need attention (2 wait on sudo)`, and a group of them on the bare `dots` screen says `dots apply --sudo-only`. A root setting that cannot be read without a cached sudo credential is `unknown` (root's preferences are a different plist from the user's), also badged.
 - **Settings** read a key (or a whole domain) nobody wrote as `unset`: it differs from the declared value, so it is `missing`, not `unknown`. `unknown` and `failed` are for reads that really could not happen (no sudo credential, a tool that is missing, a permission error).
 
+### Cached data, `checked_at` and `--refresh`
+
+`status` and `outdated` do not ask the providers every time:
+
+| Data | Cache | Default TTL | `ui.toml` |
+|---|---|---|---|
+| Installed versions | `~/.cache/dots/installed/<provider>.json` | 15 minutes | `[cache] installed` |
+| Latest versions | `~/.cache/dots/latest/<provider>.json` | 6 hours | `[cache] latest` |
+
+- Durations are a number and a unit: `30s`, `15m`, `6h`, `1d`. An invalid value is reported with the file and line, and the defaults are used.
+- `status` (summary, `--all`, `<pkg>`) and the bare `dots` screen use fresh installed answers and never fetch latest versions. `outdated` fetches the latest versions whose cache is older than the TTL.
+- `plan` and `apply` always read the live state. `apply` and `upgrade` replace the installed cache of the providers they ran, so the next `status` shows the change even within the TTL.
+- `--json` of both commands has `checked_at: { "installed": <RFC 3339 UTC or null>, "latest": <RFC 3339 UTC or null> }`: the oldest fetch time among the cached answers the report used.
+- `dots status --refresh` and `dots outdated --refresh` ignore both TTLs, ask the providers again and rewrite the caches (`--offline` skips the latest-version fetch).
+
 ## `dots apply`, `dots upgrade` and sudo steps
 
 `dots apply` has three modes for the steps that need root (see "Sudo steps" in `providers.md`):

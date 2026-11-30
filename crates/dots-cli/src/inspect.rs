@@ -3,7 +3,7 @@
 //! (queried in parallel) and the resolution. Also the latest-version cache and the small
 //! helpers they share.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -23,8 +23,13 @@ use crate::providers;
 /// Upper bound on concurrent provider and subprocess calls.
 const WORKERS: usize = 16;
 
-/// `latest()` answers are reused for this long (ARCHITECTURE 7.3).
-pub const LATEST_TTL_SECS: u64 = 6 * 60 * 60;
+/// How long cached answers live, read from `ui.toml` `[cache]`. A `ui.toml` that does not
+/// parse gives the defaults (`emit` reports the file's error).
+pub fn cache_ttls(dirs: &Dirs) -> dots_ui::CacheTtls {
+    dots_ui::load_config(dirs)
+        .map(|c| c.cache)
+        .unwrap_or_default()
+}
 
 /// Run `f` over `items` on a small thread pool; results come back in input order.
 pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
@@ -91,6 +96,9 @@ pub struct Loaded {
     pub resolution: Resolution,
     pub warnings: Vec<Diagnostic>,
     pub git: GitInfo,
+    /// Oldest fetch time (seconds since the epoch) of the `installed()` answers used; `None`
+    /// when no provider answered.
+    pub installed_checked: Option<u64>,
 }
 
 /// Key of `Loaded::failed`: the provider id, plus the package for a per-package instance.
@@ -101,28 +109,111 @@ fn failure_key(id: &str, pkg: Option<&str>) -> String {
     }
 }
 
-/// One `installed()` call per provider instance, run on a thread pool. A failing provider
-/// contributes nothing and is reported in the second value.
-pub fn installed_parallel(
+/// Where `installed()` answers may come from instead of the providers.
+pub struct InstalledCachePolicy {
+    pub cache: InstalledCache,
+    pub ttl_secs: u64,
+    /// Ignore the TTL and ask every provider again.
+    pub force: bool,
+}
+
+impl InstalledCachePolicy {
+    /// The policy for `ctx`: the `ui.toml` TTL, or every provider asked again when `force`.
+    pub fn new(ctx: &Context, force: bool) -> Self {
+        InstalledCachePolicy {
+            cache: InstalledCache::new(&ctx.dirs),
+            ttl_secs: cache_ttls(&ctx.dirs).installed.as_secs(),
+            force,
+        }
+    }
+}
+
+/// One `installed()` call per provider instance, run on a thread pool, or the fresh answer of
+/// `policy`'s cache (which then stores the ones it had to ask for). A failing provider
+/// contributes nothing and is reported in the second value. `only` limits the run to those
+/// provider ids. The third value is the oldest fetch time among the answers used (`None` when
+/// there are none).
+pub fn installed_cached(
     registry: &Registry,
     ctx: &Ctx,
-) -> (InstalledMap, BTreeMap<String, String>) {
+    policy: Option<&InstalledCachePolicy>,
+    only: Option<&BTreeSet<String>>,
+) -> (InstalledMap, BTreeMap<String, String>, Option<u64>) {
+    let now = now_secs();
+    let mut cached: BTreeMap<&str, InstalledFile> = BTreeMap::new();
+    if let Some(pol) = policy.filter(|p| !p.force) {
+        for id in registry.ids() {
+            if let Some(f) = pol.cache.load(id) {
+                cached.insert(id, f);
+            }
+        }
+    }
+    let reuse = |id: &str, pkg: Option<&str>| -> Option<&InstalledEntry> {
+        let pol = policy?;
+        let e = cached.get(id)?.instances.get(&instance_key(pkg))?;
+        (now.saturating_sub(e.fetched) < pol.ttl_secs).then_some(e)
+    };
     let jobs: Vec<(&str, Option<&str>, &dyn dots_providers::Provider)> = registry
         .ids()
+        .filter(|id| only.is_none_or(|o| o.contains(*id)))
         .flat_map(|id| registry.instances(id).map(move |(pkg, p)| (id, pkg, p)))
         .collect();
-    let results = par_map(&jobs, |(_, _, p)| p.installed(ctx));
+    // Each result: the answer, its fetch time, and whether the provider was asked just now.
+    let results = par_map(&jobs, |(id, pkg, p)| match reuse(id, *pkg) {
+        Some(e) => Ok((e.installed.clone(), e.fetched, false)),
+        None => p.installed(ctx).map(|m| (m, now, true)),
+    });
     let mut map = InstalledMap::new();
     let mut failed = BTreeMap::new();
+    let mut oldest: Option<u64> = None;
+    let mut files: BTreeMap<&str, InstalledFile> = BTreeMap::new();
+    let mut asked: BTreeSet<&str> = BTreeSet::new();
     for ((id, pkg, _), r) in jobs.iter().zip(results) {
         match r {
-            Ok(m) => map.entry((*id).to_string()).or_default().extend(m),
+            Ok((m, fetched, was_asked)) => {
+                oldest = Some(oldest.map_or(fetched, |o| o.min(fetched)));
+                if was_asked {
+                    asked.insert(id);
+                }
+                files.entry(id).or_default().instances.insert(
+                    instance_key(*pkg),
+                    InstalledEntry {
+                        fetched,
+                        installed: m.clone(),
+                    },
+                );
+                map.entry((*id).to_string()).or_default().extend(m);
+            }
             Err(e) => {
                 failed.entry(failure_key(id, *pkg)).or_insert(e.to_string());
             }
         }
     }
-    (map, failed)
+    if let Some(pol) = policy {
+        for (id, mut f) in files {
+            if asked.contains(id) {
+                f.fetched = now;
+                let _ = pol.cache.store(id, &f);
+            }
+        }
+    }
+    (map, failed, oldest)
+}
+
+/// Replace the installed cache of the providers `apply` or `upgrade` ran, so the next
+/// `status` shows what they changed.
+pub fn refresh_installed_cache(
+    dirs: &Dirs,
+    registry: &Registry,
+    ctx: &Ctx,
+    providers: &BTreeSet<String>,
+) {
+    let policy = InstalledCachePolicy {
+        cache: InstalledCache::new(dirs),
+        ttl_secs: 0,
+        force: true,
+    };
+    installed_cached(registry, ctx, Some(&policy), Some(providers));
 }
 
 /// Resolution diagnostics split like `plan` does: a package nothing can install is a warning
@@ -153,6 +244,16 @@ pub fn failure(
 
 /// Load the repo, query every provider, resolve.
 pub fn load(ctx: &Context, cmd: &str) -> Result<Loaded, Box<Report>> {
+    load_with(ctx, cmd, None)
+}
+
+/// As [`load`], answering `installed()` from the cache where it is fresh. Only read-only
+/// reports use this: `plan` and `apply` always read the live state.
+pub fn load_with(
+    ctx: &Context,
+    cmd: &str,
+    policy: Option<&InstalledCachePolicy>,
+) -> Result<Loaded, Box<Report>> {
     let rc =
         load_repo(ctx, None).map_err(|(e, w)| Box::new(failure(cmd, e, w, ExitCode::Error)))?;
     let pctx = providers::with_env_path(
@@ -172,7 +273,8 @@ pub fn load(ctx: &Context, cmd: &str) -> Result<Loaded, Box<Report>> {
             settings: &settings,
         },
     );
-    assemble(rc, registry, pctx).map_err(|(e, w)| Box::new(failure(cmd, e, w, ExitCode::Error)))
+    assemble(rc, registry, pctx, policy)
+        .map_err(|(e, w)| Box::new(failure(cmd, e, w, ExitCode::Error)))
 }
 
 /// Everything after loading: the provider queries (in parallel with the git lookup) and the
@@ -181,10 +283,11 @@ pub fn assemble(
     rc: RepoCtx,
     registry: Registry,
     pctx: Ctx,
+    policy: Option<&InstalledCachePolicy>,
 ) -> Result<Loaded, (Vec<Diagnostic>, Vec<Diagnostic>)> {
-    let ((installed, failed), git) = std::thread::scope(|s| {
+    let ((installed, failed, installed_checked), git) = std::thread::scope(|s| {
         let git = s.spawn(|| git_info(&rc.m.root));
-        let inst = installed_parallel(&registry, &pctx);
+        let inst = installed_cached(&registry, &pctx, policy, None);
         (inst, git.join().unwrap_or_default())
     });
     // Never touches the network: what providers offer is whatever `outdated` cached.
@@ -214,6 +317,7 @@ pub fn assemble(
         resolution,
         warnings,
         git,
+        installed_checked,
     })
 }
 
@@ -339,8 +443,8 @@ pub struct CacheFile {
 }
 
 impl CacheFile {
-    pub fn fresh(&self, now: u64) -> bool {
-        now.saturating_sub(self.fetched) < LATEST_TTL_SECS
+    pub fn fresh(&self, now: u64, ttl_secs: u64) -> bool {
+        now.saturating_sub(self.fetched) < ttl_secs
     }
 
     fn to_json(&self) -> Value {
@@ -410,10 +514,136 @@ impl LatestCache {
     }
 }
 
+// -------------------------------------------------------------- installed-version cache
+
+/// What one provider instance said is installed, and when it said it.
+#[derive(Debug, Clone, Default)]
+pub struct InstalledEntry {
+    pub fetched: u64,
+    pub installed: BTreeMap<String, Installed>,
+}
+
+/// One provider's cached `installed()` answers: `<cache>/installed/<provider>.json`. Each
+/// instance (the shared one `*`, a per-package one `pkg:<name>`) has its own fetch time, so a
+/// package added to the repo after the file was written is still asked.
+#[derive(Debug, Clone, Default)]
+pub struct InstalledFile {
+    /// Seconds since the epoch of the last write.
+    pub fetched: u64,
+    pub instances: BTreeMap<String, InstalledEntry>,
+}
+
+fn instance_key(pkg: Option<&str>) -> String {
+    pkg.map_or("*".to_string(), |p| format!("pkg:{p}"))
+}
+
+impl InstalledFile {
+    fn to_json(&self) -> Value {
+        let instances: serde_json::Map<String, Value> = self
+            .instances
+            .iter()
+            .map(|(k, e)| {
+                let installed: serde_json::Map<String, Value> = e
+                    .installed
+                    .iter()
+                    .map(|(n, i)| {
+                        (
+                            n.clone(),
+                            json!({ "version": i.version, "pinned": i.pinned, "source": i.source }),
+                        )
+                    })
+                    .collect();
+                (
+                    k.clone(),
+                    json!({ "fetched": e.fetched, "installed": installed }),
+                )
+            })
+            .collect();
+        json!({ "schema": 1, "fetched": self.fetched, "instances": instances })
+    }
+
+    fn from_json(v: &Value) -> Option<InstalledFile> {
+        let fetched = v.get("fetched")?.as_u64()?;
+        let mut instances = BTreeMap::new();
+        for (k, e) in v.get("instances")?.as_object()? {
+            let mut installed = BTreeMap::new();
+            for (n, i) in e.get("installed")?.as_object()? {
+                installed.insert(
+                    n.clone(),
+                    Installed {
+                        version: i.get("version")?.as_str()?.to_string(),
+                        pinned: i.get("pinned")?.as_bool()?,
+                        source: i.get("source").and_then(Value::as_str).map(str::to_string),
+                    },
+                );
+            }
+            instances.insert(
+                k.clone(),
+                InstalledEntry {
+                    fetched: e.get("fetched")?.as_u64()?,
+                    installed,
+                },
+            );
+        }
+        Some(InstalledFile { fetched, instances })
+    }
+}
+
+pub struct InstalledCache {
+    dir: PathBuf,
+}
+
+impl InstalledCache {
+    pub fn new(dirs: &Dirs) -> Self {
+        InstalledCache {
+            dir: dirs.installed_cache(),
+        }
+    }
+
+    fn path(&self, provider: &str) -> PathBuf {
+        self.dir.join(format!("{provider}.json"))
+    }
+
+    /// A missing or unreadable file is an empty cache.
+    pub fn load(&self, provider: &str) -> Option<InstalledFile> {
+        let text = std::fs::read_to_string(self.path(provider)).ok()?;
+        InstalledFile::from_json(&serde_json::from_str(&text).ok()?)
+    }
+
+    pub fn store(&self, provider: &str, file: &InstalledFile) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let mut text =
+            serde_json::to_string_pretty(&file.to_json()).map_err(std::io::Error::other)?;
+        text.push('\n');
+        dots_files::atomic_write(&self.path(provider), text.as_bytes())
+    }
+}
+
+/// `checked_at` of a report: the oldest fetch time of the installed and the latest answers it
+/// used, each an RFC 3339 UTC string or `null`.
+pub fn checked_at(installed: Option<u64>, latest: Option<u64>) -> Value {
+    let ts = |t: Option<u64>| {
+        t.map(|s| dots_engine::rfc3339(std::time::UNIX_EPOCH + std::time::Duration::from_secs(s)))
+    };
+    json!({ "installed": ts(installed), "latest": ts(latest) })
+}
+
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+/// Oldest fetch time among the cached latest answers of `providers` (those without a cache
+/// file do not count).
+pub fn latest_checked<'a>(
+    cache: &BTreeMap<String, CacheFile>,
+    providers: impl IntoIterator<Item = &'a str>,
+) -> Option<u64> {
+    providers
+        .into_iter()
+        .filter_map(|p| cache.get(p).map(|f| f.fetched))
+        .min()
 }
 
 /// The cached latest version of `native` under `provider`.
@@ -512,7 +742,7 @@ pub mod testing {
             };
             let mut pctx = providers::exec_ctx(&self.dirs, false, false, "test");
             pctx.env.insert("PATH".into(), path.to_string());
-            match assemble(rc, registry, pctx) {
+            match assemble(rc, registry, pctx, None) {
                 Ok(l) => l,
                 Err((e, _)) => panic!("{e:?}"),
             }
