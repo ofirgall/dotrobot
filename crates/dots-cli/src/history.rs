@@ -29,6 +29,7 @@ pub struct Entry {
     pub dirty: bool,
     pub machine: String,
     pub run: Option<String>,
+    pub cmd: Option<String>,
     pub exit: Option<i64>,
     pub commit: Option<String>,
     pub subject: Option<String>,
@@ -53,6 +54,7 @@ impl Entry {
             dirty: false,
             machine,
             run: None,
+            cmd: None,
             exit: None,
             commit: None,
             subject: None,
@@ -136,6 +138,7 @@ pub fn journal_entries(journal: &Path, pkg: Option<&str>) -> Vec<Entry> {
             e.rev = text(v, "repo_rev");
             e.dirty = v["repo_dirty"].as_bool().unwrap_or(false);
             e.run = text(v, "run");
+            e.cmd = text(v, "cmd");
             e.exit = v["exit"].as_i64();
             Some(e)
         })
@@ -278,6 +281,42 @@ pub fn timeline(
     all
 }
 
+/// One summary per journal run among `entries` (already filtered), newest first.
+pub fn run_summaries(entries: &[Entry]) -> Vec<Value> {
+    let mut runs: Vec<(String, Vec<&Entry>)> = Vec::new();
+    for e in entries.iter().filter(|e| e.journal) {
+        let Some(id) = &e.run else { continue };
+        match runs.iter_mut().find(|(r, _)| r == id) {
+            Some((_, v)) => v.push(e),
+            None => runs.push((id.clone(), vec![e])),
+        }
+    }
+    let mut out: Vec<(i64, Value)> = runs
+        .into_iter()
+        .map(|(id, v)| {
+            let first = v.iter().min_by_key(|e| e.epoch).copied().unwrap_or(v[0]);
+            let epoch = first.epoch;
+            let cmd = v.iter().find_map(|e| e.cmd.clone());
+            let rev = v.iter().find_map(|e| e.rev.clone());
+            let failures = v.iter().filter(|e| e.exit.is_some_and(|x| x != 0)).count();
+            (
+                epoch,
+                json!({
+                    "run": id,
+                    "ts": rfc3339(UNIX_EPOCH + Duration::from_secs(epoch.max(0) as u64)),
+                    "command": cmd,
+                    "changes": v.len(),
+                    "failures": failures,
+                    "machine": first.machine,
+                    "rev": rev,
+                }),
+            )
+        })
+        .collect();
+    out.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
+    out.into_iter().map(|(_, v)| v).collect()
+}
+
 pub fn run(ctx: &Context, pkg: Option<&str>, since: Option<&str>, host: Option<&str>) -> Report {
     let since_secs = match since {
         None => None,
@@ -311,6 +350,7 @@ pub fn run(ctx: &Context, pkg: Option<&str>, since: Option<&str>, host: Option<&
             "since": since,
             "host": host,
             "entries": entries.iter().map(Entry::to_json).collect::<Vec<_>>(),
+            "runs": run_summaries(&entries),
         }),
     );
     let title = pkg.map_or("History".to_string(), |p| format!("History · {p}"));

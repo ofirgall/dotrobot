@@ -30,6 +30,18 @@ pub struct Entry {
     pub log: Option<String>,
 }
 
+static COMMAND: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The command line that started this process (`apply`, `upgrade bottom`), without global
+/// flags; every journal line of the process carries it as `cmd`.
+pub fn set_command(cmd: Option<String>) {
+    *COMMAND.lock().unwrap_or_else(|e| e.into_inner()) = cmd;
+}
+
+fn command() -> Option<String> {
+    COMMAND.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 pub struct Journal {
     path: PathBuf,
     run: String,
@@ -68,6 +80,7 @@ impl Journal {
             "exit": e.exit,
             "dur_ms": e.dur_ms,
             "log": e.log,
+            "cmd": command(),
         })
     }
 

@@ -19,6 +19,29 @@ pub struct Context {
     pub dirs: Dirs,
 }
 
+/// The subcommand and its arguments, without the program name or global flags.
+pub(crate) fn command_line(args: &[OsString]) -> Option<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut it = args
+        .iter()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned());
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--json" | "-q" | "--quiet" | "-v" | "-vv" | "--verbose" | "--no-input"
+            | "--offline" => {}
+            "--color" | "--machine-config" | "--home" => {
+                it.next();
+            }
+            _ if a.starts_with("--color=")
+                || a.starts_with("--machine-config=")
+                || a.starts_with("--home=") => {}
+            _ => out.push(a),
+        }
+    }
+    (!out.is_empty()).then(|| out.join(" "))
+}
+
 pub fn run(args: Vec<OsString>) -> i32 {
     let env = ProcessEnv;
     let json_requested = args.iter().any(|a| a == "--json");
@@ -35,6 +58,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
     if let Some(cli::Cmd::Complete { words }) = &cli.command {
         return crate::completions::run_hidden(words);
     }
+    dots_engine::set_command(command_line(&args));
     let opts = cli.global.to_options();
     let dirs = Dirs::resolve(opts.home.as_deref(), &env);
     let ctx = Context { opts, dirs };
