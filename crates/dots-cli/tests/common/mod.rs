@@ -23,6 +23,7 @@ pub const VALID_INVOCATIONS: &[&[&str]] = &[
     &["bins", "--managed"],
     &["doctor"],
     &["facts"],
+    &["ui", "--no-mouse"],
     &["upgrade", "--all"],
     &["pin", "fd", "1.0"],
     &["unpin", "fd"],
@@ -86,6 +87,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "roots",
     "diff",
     "completions",
+    "ui",
 ];
 
 /// Valid invocations of the commands that are still stubs.

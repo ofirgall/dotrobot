@@ -1778,6 +1778,37 @@
       "warnings[].provenance[].source": {"required":true,"types":"string"}
     }
   },
+  "dots/ui": {
+    "version": 1,
+    "shape": {
+      "": {"required":true,"types":"object"},
+      "data": {"required":true,"types":"object"},
+      "errors": {"required":true,"types":"array"},
+      "errors[]": {"types":"object"},
+      "errors[].code": {"required":true,"types":"string"},
+      "errors[].hint": {"required":true,"types":"string"},
+      "errors[].message": {"required":true,"types":"string"},
+      "errors[].provenance": {"required":true,"types":"array"},
+      "errors[].provenance[]": {"types":"object"},
+      "errors[].provenance[].col": {"types":"integer|null"},
+      "errors[].provenance[].file": {"types":"null|string"},
+      "errors[].provenance[].line": {"types":"integer|null"},
+      "errors[].provenance[].source": {"required":true,"types":"string"},
+      "ok": {"required":true,"types":"boolean"},
+      "schema": {"required":true,"types":"string","values":["dots/ui@1"]},
+      "warnings": {"required":true,"types":"array"},
+      "warnings[]": {"types":"object"},
+      "warnings[].code": {"required":true,"types":"string"},
+      "warnings[].hint": {"required":true,"types":"string"},
+      "warnings[].message": {"required":true,"types":"string"},
+      "warnings[].provenance": {"required":true,"types":"array"},
+      "warnings[].provenance[]": {"types":"object"},
+      "warnings[].provenance[].col": {"types":"integer|null"},
+      "warnings[].provenance[].file": {"types":"null|string"},
+      "warnings[].provenance[].line": {"types":"integer|null"},
+      "warnings[].provenance[].source": {"required":true,"types":"string"}
+    }
+  },
   "dots/uneject": {
     "version": 1,
     "shape": {

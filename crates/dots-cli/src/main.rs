@@ -38,6 +38,7 @@ mod status;
 mod stream;
 mod sudo_guard;
 mod todo;
+mod tui;
 mod upgrade;
 mod verify;
 mod views;

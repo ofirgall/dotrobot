@@ -466,6 +466,7 @@ dependencies = [
  "dots-services",
  "dots-settings",
  "dots-testkit",
+ "dots-tui",
  "dots-ui",
  "jsonschema",
  "rustix",

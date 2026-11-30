@@ -18,6 +18,8 @@ Usage: dots doctor
 
 Usage: dots facts
 
+Usage: dots ui [--no-mouse]
+
 Usage: dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only]
 
 Usage: dots pin <pkg> [<version>] [--commit]

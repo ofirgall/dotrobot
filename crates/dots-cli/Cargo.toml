@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 dots-core.workspace = true
 dots-ui.workspace = true
+dots-tui.workspace = true
 dots-facts.workspace = true
 dots-files.workspace = true
 dots-model.workspace = true
