@@ -110,10 +110,20 @@ impl Pool {
     /// Queue a job. Actions go first, then queries, then speculative (slotted) queries. Returns
     /// the keys of queued queries this one replaced (their entries are no longer loading).
     pub fn submit(&self, slot: Option<Slot>, job: Job) -> Vec<Argv> {
+        self.enqueue(slot, job, true)
+    }
+
+    /// Queue another job for a slot without replacing the ones already waiting for it (a column
+    /// that needs several queries).
+    pub fn submit_also(&self, slot: Option<Slot>, job: Job) {
+        self.enqueue(slot, job, false);
+    }
+
+    fn enqueue(&self, slot: Option<Slot>, job: Job, replace: bool) -> Vec<Argv> {
         let (lock, cv) = &*self.shared;
         let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut dropped = Vec::new();
-        if let Some(s) = slot {
+        if let Some(s) = slot.filter(|_| replace) {
             q.jobs.retain(|(js, j)| {
                 let replace = *js == Some(s);
                 if replace && let Job::Query { key, .. } = j {

@@ -893,6 +893,25 @@ fn p_pages_the_preview() {
 }
 
 #[test]
+fn apply_from_the_tui_does_not_ask_twice() {
+    let (mut app, _) = app();
+    open_fd(&mut app);
+    press(&mut app, KeyCode::Char('a'));
+    let screen = settle(&mut app, 160, 45);
+    assert!(matches!(app.mode, Mode::Plan { .. }), "{screen}");
+    press(&mut app, KeyCode::Char('y'));
+    // Confirmed here: the child gets `--yes` (sudo and interactive steps still prompt there).
+    let job = TerminalJob::Dots(["apply", "fd", "--yes"].map(String::from).to_vec());
+    assert_eq!(app.take_terminal_request(), Some(job.clone()));
+    app.after_terminal(&job, 0);
+    let screen = settle(&mut app, 160, 45);
+    assert!(
+        screen.contains("ran: dots apply fd --yes  exit 0"),
+        "{screen}"
+    );
+}
+
+#[test]
 fn a_without_a_package_plans_everything_first() {
     let (mut app, _) = app();
     settle(&mut app, 160, 45);
@@ -1394,4 +1413,40 @@ fn runs_without_a_recorded_command_are_labelled() {
     assert!(!list.contains("link 1"), "not the first op:\n{screen}");
     // The run's own heading says the same.
     assert!(column(&screen, 2).contains(" run  "), "{screen}");
+}
+
+#[test]
+fn a_column_gets_all_its_queries_while_the_workers_are_busy() {
+    // After an action everything is fetched again. Every worker is busy with a slow query when
+    // the file's details ask for theirs (its package's status and definition, in the same
+    // column): neither may replace the other, or the old difference would stay on screen.
+    let mut b = backend();
+    for q in [
+        &["doctor"][..],
+        &["log"],
+        &["lint"],
+        &["sources"],
+        &["todo"],
+    ] {
+        b = b.delay_for(q, Duration::from_millis(400));
+    }
+    let b = Arc::new(b);
+    let mut app = app_with(b.clone(), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('4'));
+    let screen = settle(&mut app, 160, 45);
+    assert_eq!(app.selected_key().as_deref(), Some("~/.gitconfig"));
+    assert!(screen.contains("What differs"), "{screen}");
+    // Adopted: the package's status has no difference any more.
+    let mut git = fixture()["status git"].clone();
+    for f in git["files"].as_array_mut().unwrap() {
+        f["state"] = "ok".into();
+        f["diff"] = Value::Null;
+    }
+    b.set(&["status", "git"], Report::ok("status", git));
+    press(&mut app, KeyCode::Char('A'));
+    press(&mut app, KeyCode::Char('y'));
+    let screen = settle(&mut app, 160, 45);
+    assert_eq!(b.count(&["status", "git"]), 2, "{screen}");
+    assert!(!screen.contains("What differs"), "{screen}");
 }
