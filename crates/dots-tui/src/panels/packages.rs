@@ -9,7 +9,7 @@ use crate::loader::Argv;
 use crate::model::{Line, Pane, Row, RowAction, Section, Span};
 use crate::nav::{Node, ViewId};
 use crate::theme::{Tok, arrow};
-use crate::util::{arr, opt, plural, s, scalar};
+use crate::util::{arr, opt, plural, s, scalar, short_version};
 
 pub struct Packages;
 
@@ -60,8 +60,8 @@ pub fn items<'a>(data: &'a Value, area: &'a str) -> impl Iterator<Item = &'a Val
 
 /// `0.9.6 → 0.10.2`, the installed version, or the detail.
 fn version_text(i: &Value, ascii: bool) -> String {
-    let have = opt(i, "have");
-    let latest = opt(i, "latest");
+    let have = opt(i, "have").map(short_version);
+    let latest = opt(i, "latest").map(short_version);
     match (s(i, "state"), have, latest) {
         ("outdated", Some(h), Some(l)) => format!("{h} {} {l}", arrow(ascii)),
         (_, _, _) if !s(i, "detail").is_empty() && s(i, "state") != "ok" => {
