@@ -371,7 +371,13 @@ impl App {
         }
         if st.chosen
             && let Some(k) = &st.key
-            && let Some(i) = pane.rows().position(|(_, r)| &r.key == k)
+            // The row under the cursor when it still is that key (two rows may share a key),
+            // else wherever the key moved to.
+            && let Some(i) = pane
+                .row(st.cursor)
+                .filter(|r| &r.key == k)
+                .map(|_| st.cursor)
+                .or_else(|| pane.rows().position(|(_, r)| &r.key == k))
         {
             st.cursor = i;
             return i;

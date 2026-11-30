@@ -1,9 +1,9 @@
 //! Machine: name, platform chain, tags and facts with their sources (`dots facts`), and what is
-//! skipped here (once `facts` reports `skipped`).
+//! skipped here (once `facts` reports `skipped`), and the bundles that apply here (`status --all`).
 
 use serde_json::Value;
 
-use super::{Ctx, Data, Panel, argv, failed, loading};
+use super::{Ctx, Data, Panel, argv, failed, loading, status_all};
 use crate::model::{Line, Pane, Row, Section, Span};
 use crate::nav::{Node, ViewId};
 use crate::util::{arr, opt, s, scalar};
@@ -20,7 +20,7 @@ impl Panel for Machine {
     }
 
     fn queries(&self, _node: &Node) -> Vec<Vec<String>> {
-        vec![facts_argv()]
+        vec![facts_argv(), status_all()]
     }
 
     fn pane(&self, _node: &Node, cx: &Ctx) -> Pane {
@@ -70,8 +70,9 @@ impl Panel for Machine {
                 if let Some(detail) = opt(f, "detail") {
                     source = format!("{source} ({detail})");
                 }
+                // Keys are unique in a pane (`arch` is also a row of "This machine").
                 facts.push(Row::new(
-                    name,
+                    format!("fact-{name}"),
                     vec![
                         Span::accent(name),
                         Span::plain(if v.is_empty() { "-".into() } else { v }),
@@ -81,6 +82,26 @@ impl Panel for Machine {
             }
         }
         pane.push_section(facts);
+
+        // The bundles that apply here (the skipped ones are listed below, with their reason).
+        if let Data::Ready(st, _) = cx.data(&status_all()) {
+            let mut active = Section::new("Bundles here");
+            for b in arr(st, "bundles")
+                .iter()
+                .filter(|b| b.get("applies").and_then(Value::as_bool) == Some(true))
+            {
+                let name = s(b, "name");
+                active.push(
+                    Row::new(
+                        format!("bundle-{name}"),
+                        vec![Span::accent(name), Span::muted(s(b, "description"))],
+                    )
+                    .target(Node::Bundle(name.to_string())),
+                );
+            }
+            active.summary = vec![Span::muted(active.rows.len().to_string())];
+            pane.push_section(active);
+        }
 
         let mut skipped = Section::new("Skipped here");
         for (n, sk) in arr(d, "skipped").iter().enumerate() {

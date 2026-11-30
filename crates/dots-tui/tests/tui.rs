@@ -1615,3 +1615,25 @@ fn files_show_their_mode() {
         }
     }
 }
+
+#[test]
+fn the_machine_lists_bundles_active_and_skipped_here() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('8'));
+    let screen = settle(&mut app, 160, 45);
+    let list = column(&screen, 1);
+    let here = list.find("Bundles here").expect(&screen);
+    let skipped = list.find("Skipped here").expect(&screen);
+    assert!(here < skipped, "{screen}");
+    assert!(list[here..skipped].contains("base"), "{screen}");
+    assert!(
+        list[here..skipped].contains("Everyday command-line tools"),
+        "{screen}"
+    );
+    assert!(!list[here..skipped].contains("linux-desktop"), "{screen}");
+    assert!(list[skipped..].contains("only on linux"), "{screen}");
+    select(&mut app, "bundle-base");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.stack.last(), Some(&Node::Bundle("base".into())));
+}
