@@ -477,6 +477,14 @@ impl App {
             cols.push(next);
         }
         cols.truncate(ncols.max(1));
+        // Nothing to preview under a leaf (a todo) on a two-column terminal: its list stays on
+        // screen next to it rather than the leaf taking the whole width.
+        let mut start = start;
+        while cols.len() < ncols.min(2) && start > 0 {
+            start -= 1;
+            let parent = self.column(&self.stack[start].clone());
+            cols.insert(0, parent);
+        }
         (start, cols)
     }
 

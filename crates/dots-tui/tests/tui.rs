@@ -805,6 +805,24 @@ fn a_bundle_member_that_does_not_apply_says_why_in_full() {
 }
 
 #[test]
+fn an_opened_todo_keeps_its_list_beside_it_at_80_columns() {
+    let (mut app, _) = app();
+    settle(&mut app, 80, 24);
+    press(&mut app, KeyCode::Char('5'));
+    settle(&mut app, 80, 24);
+    select(&mut app, "karabiner/permissions");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 80, 24);
+    assert_eq!(
+        app.stack.last(),
+        Some(&Node::Todo("karabiner/permissions".into()))
+    );
+    // Two columns: the Todo list, then the opened action.
+    assert!(column(&screen, 0).contains("left"), "{screen}");
+    assert!(column(&screen, 1).contains("karabiner/permissions"), "{screen}");
+}
+
+#[test]
 fn closed_todos_stay_folded_until_opened() {
     let (mut app, _) = app();
     settle(&mut app, 160, 45);
