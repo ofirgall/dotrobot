@@ -65,6 +65,18 @@ Progress goes to stderr, so stdout (and `--json`) stay clean; `--quiet` drops it
 - **Sudo.** A package, provider entry or setting that needs root (`requires_sudo`, `needs_root`, `root = true`) is badged `needs sudo` in its note (`"sudo": "<reason>"` in `--json` items), with the hint `dots apply --with-sudo <pkg>` (a plain apply skips it; per-package selection works with the flag). The headline counts them: `3 things need attention (2 wait on sudo)`, and a group of them on the bare `dots` screen says `dots apply --sudo-only`. A root setting that cannot be read without a cached sudo credential is `unknown` (root's preferences are a different plist from the user's), also badged.
 - **Settings** read a key (or a whole domain) nobody wrote as `unset`: it differs from the declared value, so it is `missing`, not `unknown`. `unknown` and `failed` are for reads that really could not happen (no sudo credential, a tool that is missing, a permission error).
 
+### `status <pkg>`, `status --all` and `facts`: relations and conditions
+
+These fields exist so a person (or the `dots ui` view) can walk the repo without running many commands. All of them are in `--json`; the deep view prints the same data.
+
+- **`dots status <pkg>`** adds, next to the package's state, provider and versions:
+  - `depends_on`: the package's own requirements, each `{ name, constraint, state }` (`constraint` is null for a bare name; a requirement with a `when` also has `condition`);
+  - `needed_by`: `{ packages: [{ name, constraint }], bundles: [{ name }] }`, the packages that require it and the bundles that list it;
+  - `conditions`: one entry per `when` that decides whether it applies (the package's own, and the `when` of each bundle member that lists it): `{ expr, applies, text, from }`, where `text` is a plain sentence ("only on machines tagged remote (this machine: work, gui)") and `from` is `package` or `bundle <name>`;
+  - for every file that is not `ok`, a `diff` of the file on disk against what dots would write: structural for JSON, TOML and YAML, line-based for text, `null` when there is nothing to compare.
+- **`dots status --all`** adds `bundles`: every bundle with `{ name, description, applies, reason, included_by, includes, packages }`. `included_by` contains `machine` when `machine.toml` lists the bundle. Each package is `{ name, applies, reason, state }`; `reason` is the plain-language reason a package does not apply here, or null.
+- **`dots facts`** adds `skipped`: the bundles and packages the repo defines that do not apply on this machine, each `{ kind: "bundle" | "package", name, reason }`.
+
 ### Cached data, `checked_at` and `--refresh`
 
 `status` and `outdated` do not ask the providers every time:
@@ -150,6 +162,8 @@ dots todo check                    # run the checks, close what passes
 
 An id is `<pkg>/<id>` or the address `pkg:<pkg>/manual:<id>`.
 
+`dots todo reopen` also works on `skipped` and automatically closed (`auto`) actions, records the time, and succeeds without changing anything when the action is already pending. An unknown id fails like the other subcommands. `dots todo --json` has each action's markdown `body` (without the front matter), the same text `dots todo show <id> --json` returns, so one call reads the whole list.
+
 - **When an action exists.** Its package is active, its `when` holds and, for `after: install`,
   the package is installed (or dots owns it). `after: files` and `after: always` need only the
   active package.
@@ -231,6 +245,10 @@ installed by a provider that is not its preferred one stays on it and `why` prin
 Provider implementations are not part of this build yet, so every provider currently reports
 "not implemented in this build".
 
+## `dots log`
+
+What dots did on this machine, newest first, joined with the repo's commits. `dots log --json` has `runs`: one entry per journal run, newest first, `{ run, ts, command, changes, failures, machine, rev }`. `command` is the command line that started the run (`apply`, `upgrade bottom`, `adopt ~/.zshrc`) and is `null` for runs recorded before commands were kept. `dots restore <run>` undoes a run; the History panel of `dots ui` uses these fields.
+
 ## `dots ui`
 
 A full-screen view of everything `dots status`, `todo`, `log`, `facts` and friends report, with
@@ -243,7 +261,9 @@ dots ui [--no-mouse]
 The screen is a row of drill-down columns: the views (Home, Bundles, Packages, Files, Todo,
 History, Sources, Machine, Overrides, each with a count of what needs attention), the list of
 the focused view, the details of the highlighted item and a preview of what is under it. Wide
-terminals show four columns, narrower ones three, two or one (with a breadcrumb).
+terminals (140 columns or more) show four columns, 100 or more three, 60 or more two, and
+narrower ones a single column with a breadcrumb. The full guide (every panel, the default keys,
+mockups) is §11 of [UX.md](../UX.md).
 
 Keys (all can be changed in `ui.toml` under `[keys]`, e.g. `tick = "x"`): `j`/`k` or the arrows
 move, `l`/Enter opens, `h`/Backspace goes back, Tab moves between sections, `1`-`9` jump to a
@@ -264,3 +284,69 @@ dashboard.
 `dots ui` refuses to start (exit `64`, `usage-error`) when stdin or stdout is not a terminal,
 with `--json`, with `TERM=dumb` or with `DOTS_UI=plain`; `dots status` shows the same overview as
 text. With `NO_COLOR` it draws without color, using words and symbols for every state.
+
+### `ui.toml`
+
+Preferences live in `~/.config/dots/ui.toml`, per user and not in the repo. A syntax error, an
+unknown key or an invalid value is reported with the file and line, and the defaults are used.
+The keys that affect the output of every command are `color`, `icons`, `theme`, `hyperlinks`,
+`notify` and `pager` (see UX.md §2). These are the ones for `dots ui`:
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `mouse` | `true`, `false` | `true` | capture the mouse in `dots ui` (`dots ui --no-mouse` overrides it for one run) |
+| `home` | `"dashboard"`, `"ui"` | `"dashboard"` | with `"ui"`, a bare `dots` on a terminal opens `dots ui`. Any argument, `--json` or a pipe still prints the text dashboard |
+| `[previewer] markdown` | command | built-in renderer | renders todo bodies; markdown on stdin, `{width}` replaced by the preview width, ANSI colors kept |
+| `[previewer] text` | command | built-in renderer | renders file contents |
+| `[previewer] diff` | command | built-in structural diff | renders diffs (falls back to `text` when only that is set) |
+| `[keys]` | action = key | see below | rebind actions |
+| `[cache] installed` | duration | `15m` | how long installed versions are reused |
+| `[cache] latest` | duration | `6h` | how long latest versions are reused |
+
+A previewer that is not on `PATH`, or that fails, falls back to the built-in renderer, and the
+status bar of `dots ui` says so. `[cache]` applies to the CLI too (`status`, `outdated`).
+
+```toml
+mouse = true
+home = "dashboard"
+
+[previewer]
+markdown = "glow -s dark -w {width} -"        # glow renders markdown
+# markdown = "bat -l md --color=always --style=plain"   # bat highlights it instead
+diff = "bat -l diff --color=always --style=plain"
+
+[keys]
+tick = "x"                  # Space stays free
+move_down = "j down ctrl-n" # several keys: separate them with spaces
+
+[cache]
+installed = "5m"
+latest = "1d"
+```
+
+**`[keys]`.** Each entry is `action = "key"`; a value with several keys, separated by spaces,
+binds all of them. A binding replaces that action's defaults and takes the key away from any
+other action that had it. A key is one character (`x`, `G`, `/`), or a name: `enter`, `esc`,
+`tab`, `backtab`, `space`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`,
+`pgup`, `pgdn`, `f1`-`f12`, with optional `ctrl-`, `alt-` and `shift-` prefixes (`ctrl-r`,
+`shift-down`). An unknown action or an invalid key is reported in the status bar when the view
+opens, and the default stays. The action names and their default keys:
+
+| Action | Default | Action | Default |
+|---|---|---|---|
+| `move_down` | `j` `Down` | `tick` | `Space` |
+| `move_up` | `k` `Up` | `skip` | `s` |
+| `back` | `h` `Left` `Backspace` | `check` | `c` |
+| `open` | `l` `Right` `Enter` | `open_link` | `o` |
+| `top` | `g` `Home` | `refresh` | `r` |
+| `bottom` | `G` `End` | `refresh_all` | `Ctrl-r` |
+| `page_down` | `Ctrl-d` `PgDn` | `apply` | `a` |
+| `page_up` | `Ctrl-u` `PgUp` | `upgrade` | `u` |
+| `preview_down` | `J` `Shift-Down` | `diff` | `d` |
+| `preview_up` | `K` `Shift-Up` | `edit` | `e` |
+| `next_section` | `Tab` | `adopt` | `A` |
+| `prev_section` | `Shift-Tab` | `pager` | `p` |
+| `filter` | `/` | `command` | `:` |
+| `next_match` | `n` | `menu` | `.` |
+| `prev_match` | `N` | `help` | `?` |
+| `quit` | `q` `Esc` | `view_1` ... `view_9` | `1` ... `9` |
