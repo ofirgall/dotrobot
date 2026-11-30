@@ -37,4 +37,4 @@
                              │                                            │
                              │                                            │
                                                                                                        checked just now
- j/k move  l open  h back  u upgrade  a apply this package  ? help  . actions  / filter  : command  r refresh
+ j/k move  l open  h back  ? help  u upgrade  a apply this package  . actions  / filter  : command  r refresh

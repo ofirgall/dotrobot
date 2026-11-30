@@ -487,7 +487,9 @@ impl App {
                             break;
                         }
                         let left = (end - x) as usize;
-                        let cw = if j + 1 == n { left } else { ws[j].min(left) };
+                        // The last cell with text takes the rest of the line.
+                        let last = row.cells[j + 1..].iter().all(|c| c.text.is_empty());
+                        let cw = if last { left } else { ws[j].min(left) };
                         let text = fit(&c.text, cw, self.ascii);
                         let style = base.patch(self.style(c, row.dim || muted_pane));
                         put(buf, x, y, cw, &text, style);
@@ -649,10 +651,10 @@ impl App {
         };
         push(Action::Open, "open");
         push(Action::Back, "back");
+        push(Action::Help, "help");
         for (a, label) in &bound {
             push(*a, label);
         }
-        push(Action::Help, "help");
         push(Action::Menu, "actions");
         push(Action::Filter, "filter");
         push(Action::Command, "command");

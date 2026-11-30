@@ -21,4 +21,4 @@
  locked     10.1.0
  latest     10.2.0
                                  checked just now
- j/k move  l open  h back  u upgrade
+ j/k move  l open  h back  ? help  u upgrade
