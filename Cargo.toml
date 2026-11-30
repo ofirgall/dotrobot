@@ -16,6 +16,7 @@ members = [
     "crates/dots-services",
     "crates/dots-config",
     "crates/dots-testkit",
+    "crates/dots-tui",
 ]
 
 [workspace.package]
@@ -40,6 +41,7 @@ dots-settings = { path = "crates/dots-settings" }
 dots-services = { path = "crates/dots-services" }
 dots-config = { path = "crates/dots-config" }
 dots-testkit = { path = "crates/dots-testkit" }
+dots-tui = { path = "crates/dots-tui" }
 # external
 clap = { version = "4.6", features = ["derive"] }
 ctrlc = "3.5"
