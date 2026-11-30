@@ -374,9 +374,12 @@ fn package(name: &str, cx: &Ctx) -> Pane {
                     Span::plain(if value.is_empty() { "-".into() } else { value }),
                     Span::muted(match scope {
                         Some("machine") => "set in machine.toml".to_string(),
+                        Some("profile") => "set in this machine's profile".to_string(),
                         Some("repo") => "set in the repo".to_string(),
+                        Some("bundle") => "set by a bundle".to_string(),
+                        Some("upstream") => "set by an upstream source".to_string(),
+                        Some("default") | None => "default".to_string(),
                         Some(other) => format!("set in {other}"),
-                        None => "default".to_string(),
                     }),
                 ],
             ));

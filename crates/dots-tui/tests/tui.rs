@@ -1522,3 +1522,67 @@ fn a_files_only_package_has_no_provider_or_versions() {
     assert!(!screen.contains("Versions"), "{screen}");
     assert!(!screen.contains("Provider"), "{screen}");
 }
+
+#[test]
+fn needed_by_lists_packages_and_bundles_apart_and_opens_them() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    app.stack = vec![
+        Node::Views,
+        Node::View(ViewId::Packages),
+        Node::Package("ripgrep".into()),
+    ];
+    let screen = settle(&mut app, 160, 45);
+    let details = column(&screen, 1);
+    let pkgs = details.find("Needed by packages").expect(&screen);
+    let bundles = details.find("Needed by bundles").expect(&screen);
+    assert!(details[pkgs..bundles].contains("fd"), "{screen}");
+    assert!(details[bundles..].contains("base"), "{screen}");
+    select(&mut app, "needed-pkg-0-fd");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.stack.last(), Some(&Node::Package("fd".into())));
+    press(&mut app, KeyCode::Char('h'));
+    settle(&mut app, 160, 45);
+    select(&mut app, "needed-bundle-0-base");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.stack.last(), Some(&Node::Bundle("base".into())));
+}
+
+#[test]
+fn a_setting_says_where_it_was_set() {
+    let b = backend();
+    let setting = |key: &str, value: &str, scope: Value| {
+        serde_json::json!({ "package": "fd", "key": key, "value": value, "scope": scope })
+    };
+    b.set(
+        &["config", "list"],
+        Report::ok(
+            "config",
+            serde_json::json!({ "settings": [
+                setting("github_user", "octocat", "machine".into()),
+                setting("theme", "dark", "bundle".into()),
+                setting("hidden", "true", Value::Null),
+            ] }),
+        ),
+    );
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    app.stack = vec![
+        Node::Views,
+        Node::View(ViewId::Packages),
+        Node::Package("fd".into()),
+    ];
+    let screen = settle(&mut app, 160, 45);
+    let line = |k: &str| {
+        screen
+            .lines()
+            .find(|l| l.contains(k))
+            .unwrap_or_else(|| panic!("no {k}:\n{screen}"))
+            .to_string()
+    };
+    assert!(screen.contains("Configuration"), "{screen}");
+    assert!(line("github_user").contains("octocat"), "{screen}");
+    assert!(line("github_user").contains("set in machine.toml"), "{screen}");
+    assert!(line("theme").contains("set by a bundle"), "{screen}");
+    assert!(line("hidden").contains("default"), "{screen}");
+}
