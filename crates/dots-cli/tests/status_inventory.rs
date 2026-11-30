@@ -1213,3 +1213,99 @@ fn invalid_duration_is_reported_and_the_default_used() {
         "the 6h default applies: 2 hours old is fresh"
     );
 }
+
+// ------------------------------------------------------------------ file differences
+
+fn deep_file(b: &Sb, pkg: &str) -> Value {
+    let o = run(b, &["status", pkg, "--json"]);
+    let d = json(&o);
+    validate("status", &d);
+    d["data"]["files"][0].clone()
+}
+
+#[test]
+fn a_modified_settings_file_shows_the_two_keys_an_app_changed() {
+    let b = sandbox(
+        &[(
+            "claude".into(),
+            "[[files]]\nmode = \"render\"\nformat = \"json\"\nsrc = \"settings.json\"\ndst = \"{home}/.claude/settings.json\"\n".into(),
+        )],
+        "",
+    );
+    write(
+        &b.root.join("packages/claude/settings.json"),
+        "{\"ui\": {\"theme\": \"light\"}, \"model\": \"opus\", \"keep\": 1}\n",
+    );
+    assert_eq!(run(&b, &["apply", "--yes", "--files-only"]).code, 0);
+    let dst = b.home.join(".claude/settings.json");
+    std::fs::write(
+        &dst,
+        "{\"ui\": {\"theme\": \"dark\"}, \"model\": \"sonnet\", \"keep\": 1}\n",
+    )
+    .unwrap();
+    let f = deep_file(&b, "claude");
+    assert_eq!(f["state"], "modified");
+    assert_eq!(f["diff"]["kind"], "structural");
+    let lines = f["diff"]["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 2, "{f}");
+    assert!(lines.iter().all(|l| l["tag"] == "~"));
+    assert_eq!(lines[0]["text"], "ui.theme: \"dark\" \u{2192} \"light\"");
+    assert_eq!(lines[1]["text"], "model: \"sonnet\" \u{2192} \"opus\"");
+
+    let o = run(&b, &["status", "claude", "--color", "never"]);
+    assert!(
+        o.stdout.contains("~ ui.theme: \"dark\""),
+        "human deep view prints the diff: {}",
+        o.stdout
+    );
+}
+
+#[test]
+fn a_modified_text_file_shows_a_line_diff_and_a_missing_one_has_none() {
+    let b = attention_sandbox();
+    let f = deep_file(&b, "shellcfg");
+    assert_eq!(f["state"], "modified");
+    assert_eq!(f["diff"]["kind"], "text");
+    let lines: Vec<(String, String)> = f["diff"]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["tag"].as_str().unwrap().to_string(),
+                l["text"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        vec![
+            ("-".to_string(), "alias ll='ls -lah'".to_string()),
+            ("+".to_string(), "alias ll='ls -l'".to_string()),
+        ]
+    );
+    let o = run(&b, &["status", "shellcfg", "--color", "never"]);
+    assert!(o.stdout.contains("- alias ll='ls -lah'"), "{}", o.stdout);
+    assert!(o.stdout.contains("+ alias ll='ls -l'"), "{}", o.stdout);
+
+    // Nothing to compare once the file is gone.
+    std::fs::remove_file(b.home.join(".aliases")).unwrap();
+    let f = deep_file(&b, "shellcfg");
+    assert_eq!(f["state"], "missing");
+    assert!(f["diff"].is_null(), "{f}");
+}
+
+#[test]
+fn a_long_text_diff_is_capped() {
+    let b = attention_sandbox();
+    let body: String = (0..400).map(|i| format!("line {i}\n")).collect();
+    std::fs::write(b.home.join(".aliases"), body).unwrap();
+    let f = deep_file(&b, "shellcfg");
+    let lines = f["diff"]["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 201, "{f}");
+    let last = lines[200]["text"].as_str().unwrap();
+    assert!(
+        last.starts_with('\u{2026}') && last.ends_with("more lines"),
+        "{last}"
+    );
+}

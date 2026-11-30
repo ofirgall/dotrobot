@@ -1131,6 +1131,25 @@ fn status_data_schema() -> Value {
             "sudo": {
                 "description": "Present when a plain `dots apply` skips the item because applying it needs sudo: why (`requires_sudo`, `needs_root`, `root`).",
                 "type": "string"
+            },
+            "diff": {
+                "description": "In the package deep view, on every file that is not ok: how the file on disk differs from what dots would write (`structural` lines are changed key paths, `text` lines are `-` on disk only, `+` dots would add, ` ` context). null when there is nothing to compare; absent outside the deep view.",
+                "type": ["object", "null"],
+                "required": ["kind", "lines"],
+                "properties": {
+                    "kind": { "enum": ["structural", "text"] },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["tag", "text"],
+                            "properties": {
+                                "tag": { "enum": ["+", "-", " ", "~"] },
+                                "text": { "type": "string" }
+                            }
+                        }
+                    }
+                }
             }
         }
     });

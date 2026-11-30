@@ -358,6 +358,48 @@
               "detail": {
                 "type": "string"
               },
+              "diff": {
+                "description": "In the package deep view, on every file that is not ok: how the file on disk differs from what dots would write (`structural` lines are changed key paths, `text` lines are `-` on disk only, `+` dots would add, ` ` context). null when there is nothing to compare; absent outside the deep view.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "structural",
+                      "text"
+                    ]
+                  },
+                  "lines": {
+                    "items": {
+                      "properties": {
+                        "tag": {
+                          "enum": [
+                            "+",
+                            "-",
+                            " ",
+                            "~"
+                          ]
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "tag",
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "lines"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
               "have": {
                 "type": [
                   "string",
@@ -565,6 +607,48 @@
               "detail": {
                 "type": "string"
               },
+              "diff": {
+                "description": "In the package deep view, on every file that is not ok: how the file on disk differs from what dots would write (`structural` lines are changed key paths, `text` lines are `-` on disk only, `+` dots would add, ` ` context). null when there is nothing to compare; absent outside the deep view.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "structural",
+                      "text"
+                    ]
+                  },
+                  "lines": {
+                    "items": {
+                      "properties": {
+                        "tag": {
+                          "enum": [
+                            "+",
+                            "-",
+                            " ",
+                            "~"
+                          ]
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "tag",
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "lines"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
               "have": {
                 "type": [
                   "string",
@@ -766,6 +850,48 @@
               },
               "detail": {
                 "type": "string"
+              },
+              "diff": {
+                "description": "In the package deep view, on every file that is not ok: how the file on disk differs from what dots would write (`structural` lines are changed key paths, `text` lines are `-` on disk only, `+` dots would add, ` ` context). null when there is nothing to compare; absent outside the deep view.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "structural",
+                      "text"
+                    ]
+                  },
+                  "lines": {
+                    "items": {
+                      "properties": {
+                        "tag": {
+                          "enum": [
+                            "+",
+                            "-",
+                            " ",
+                            "~"
+                          ]
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "tag",
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "lines"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
               },
               "have": {
                 "type": [

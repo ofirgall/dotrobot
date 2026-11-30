@@ -1337,6 +1337,36 @@ fn history(dirs: &Dirs, name: &str, n: usize) -> Vec<Value> {
         .collect()
 }
 
+/// How each non-ok file of `name` differs from what dots would write, by destination as the
+/// file rows name it. Files with nothing to compare are left out.
+fn file_diffs(
+    l: &Loaded,
+    dirs: &Dirs,
+    name: &str,
+    files: &[&Item],
+) -> std::collections::HashMap<String, dots_files::FileDiff> {
+    let mut out = std::collections::HashMap::new();
+    if files.iter().all(|i| i.state == State::Ok) {
+        return out;
+    }
+    let rf = RepoFiles {
+        dirs,
+        rc: &l.rc,
+        resolution: &l.resolution,
+    };
+    let ctx = rf.base_ctx(&dirs.home, &dirs.state, "status");
+    let r = rf.resolved_files(&[name.to_string()], &ctx);
+    for f in &r.files {
+        let key = tilde(&f.dst, &dirs.home);
+        if files.iter().any(|i| i.name == key && i.state != State::Ok)
+            && let Some(d) = dots_files::file_diff(f, &ctx)
+        {
+            out.insert(key, d);
+        }
+    }
+    out
+}
+
 fn deep(l: &Loaded, dirs: &Dirs, snap: &Snapshot, name: &str) -> Result<Report, Diagnostic> {
     let Some(pkg) = l.rc.repo.packages.get(name) else {
         let sug = suggest(name, l.rc.repo.packages.keys().map(String::as_str))
@@ -1364,6 +1394,7 @@ fn deep(l: &Loaded, dirs: &Dirs, snap: &Snapshot, name: &str) -> Result<Report, 
         .filter(|i| i.area == Area::Todos)
         .copied()
         .collect();
+    let diffs = file_diffs(l, dirs, name, &files);
     let ovr = overrides(l, dirs, name);
     let hist = history(dirs, name, 5);
     let (header_json, _) = header(l, dirs);
@@ -1403,7 +1434,13 @@ fn deep(l: &Loaded, dirs: &Dirs, snap: &Snapshot, name: &str) -> Result<Report, 
         "depends_on": depends,
         "needed_by": needed_by,
         "conditions": conds,
-        "files": files.iter().map(|i| i.to_json()).collect::<Vec<_>>(),
+        "files": files.iter().map(|i| {
+            let mut v = i.to_json();
+            if i.state != State::Ok {
+                v["diff"] = diffs.get(&i.name).map_or(Value::Null, |d| json!(d));
+            }
+            v
+        }).collect::<Vec<_>>(),
         "todos": todos.iter().map(|i| i.to_json()).collect::<Vec<_>>(),
         "env": {
             "path": pkg.env.path,
@@ -1562,7 +1599,25 @@ fn deep(l: &Loaded, dirs: &Dirs, snap: &Snapshot, name: &str) -> Result<Report, 
         for (s, n) in snap_counts(&files) {
             sec = sec.pill(s, n);
         }
-        report.push(Block::Section(sec.block(t)));
+        sec = sec.block(t);
+        for it in &files {
+            let Some(d) = diffs.get(&it.name) else {
+                continue;
+            };
+            let lines = d
+                .lines
+                .iter()
+                .map(|l| match l.tag {
+                    '+' | '-' | '~' => format!("{} {}", l.tag, l.text),
+                    _ => format!("  {}", l.text),
+                })
+                .collect();
+            sec = sec.block(Block::Code {
+                title: Some(it.name.clone()),
+                lines,
+            });
+        }
+        report.push(Block::Section(sec));
     }
     let env = &pkg.env;
     if !env.path.is_empty() || !env.vars.is_empty() || !env.source.is_empty() {

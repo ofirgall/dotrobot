@@ -132,6 +132,7 @@
     "version": 1,
     "shape": {
       "": {"required":true,"types":"object"},
+      "cmd": {"required":true,"types":"null"},
       "dots": {"required":true,"types":"string"},
       "dur_ms": {"required":true,"types":"integer"},
       "exit": {"required":true,"types":"integer"},

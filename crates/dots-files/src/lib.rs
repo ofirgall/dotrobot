@@ -11,6 +11,7 @@
 mod adopt;
 mod diff3;
 mod directives;
+mod filediff;
 mod fragments;
 mod frontmatter;
 mod fsops;
@@ -33,6 +34,7 @@ pub mod terminfo;
 pub use adopt::{AdoptOpts, Adopted, adopt};
 pub use diff3::{Conflict, Merged, merge3};
 pub use directives::lint_layers;
+pub use filediff::{DiffLine, FileDiff, file_diff};
 pub use fragments::{FRAGMENT_OWNER, FragmentSource, compose_fragments, lint_collisions};
 pub use fsops::{
     LinkKind, Stage, atomic_symlink, atomic_write, atomic_write_follow, atomic_write_hooked,
