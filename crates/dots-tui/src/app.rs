@@ -740,7 +740,7 @@ impl App {
     }
 
     /// The actions for the highlighted row, then the focused pane's own.
-    fn available_actions(&mut self) -> Vec<RowAction> {
+    pub(crate) fn available_actions(&mut self) -> Vec<RowAction> {
         let col = self.focused_column();
         let mut v: Vec<RowAction> = self.selected_row().map(|r| r.actions).unwrap_or_default();
         for a in col.pane.actions {

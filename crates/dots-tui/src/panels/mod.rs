@@ -27,6 +27,7 @@ mod sources;
 mod todo;
 
 pub use command::command_pane;
+pub use home::context_line as home_context;
 
 pub trait Panel: Send + Sync {
     fn view(&self) -> ViewId;

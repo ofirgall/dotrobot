@@ -20,8 +20,8 @@ pub struct Run<'a> {
     pub entries: Vec<&'a Value>,
 }
 
-impl Run<'_> {
-    pub fn failures(&self) -> Vec<&Value> {
+impl<'a> Run<'a> {
+    pub fn failures(&self) -> Vec<&'a Value> {
         self.entries
             .iter()
             .copied()

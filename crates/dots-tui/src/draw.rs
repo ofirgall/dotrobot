@@ -449,43 +449,178 @@ impl App {
     }
 
     fn normal_hints(&mut self) -> Vec<(Option<Action>, String, String)> {
+        // What the highlighted row offers, with its current keys (a rebinding shows here).
+        let bound: Vec<(Action, String)> = self
+            .available_actions()
+            .iter()
+            .filter_map(|a| a.action.map(|x| (x, a.label.to_lowercase())))
+            .collect();
         let km = &self.keymap;
         let mut v = vec![(
             Some(Action::MoveDown),
             format!("{}/{}", km.label(Action::MoveDown), km.label(Action::MoveUp)),
             "move".to_string(),
         )];
-        let mut push = |v: &mut Vec<_>, a: Action, label: &str| {
+        let mut push = |a: Action, label: &str| {
             let k = km.label(a);
-            if !k.is_empty() {
+            if !k.is_empty() && !v.iter().any(|(x, _, _)| *x == Some(a)) {
                 v.push((Some(a), k, label.to_string()));
             }
         };
-        push(&mut v, Action::Open, "open");
-        push(&mut v, Action::Back, "back");
-        // What the highlighted row offers, with its current keys (a rebinding shows here).
-        let bound: Vec<Action> = self
-            .available_actions()
-            .iter()
-            .filter_map(|a| a.action)
-            .collect();
-        let km = &self.keymap;
-        let mut push = |v: &mut Vec<_>, a: Action, label: &str| {
-            let k = km.label(a);
-            if !k.is_empty() {
-                v.push((Some(a), k, label.to_string()));
-            }
-        };
-        for a in bound {
-            push(&mut v, a, &a.name().replace('_', " "));
+        push(Action::Open, "open");
+        push(Action::Back, "back");
+        for (a, label) in &bound {
+            push(*a, label);
         }
-        push(&mut v, Action::NextSection, "section");
-        push(&mut v, Action::Filter, "filter");
-        push(&mut v, Action::Menu, "actions");
-        push(&mut v, Action::Command, "command");
-        push(&mut v, Action::Refresh, "refresh");
-        push(&mut v, Action::Help, "help");
-        push(&mut v, Action::Quit, "quit");
+        push(Action::Filter, "filter");
+        push(Action::Menu, "actions");
+        push(Action::Command, "command");
+        push(Action::Refresh, "refresh");
+        push(Action::Help, "help");
+        push(Action::Quit, "quit");
+        push(Action::NextSection, "section");
+        v
+    }
+
+    fn overlay_box(&self, buf: &mut Buffer, area: Rect, w: u16, h: u16, title: &str) -> Rect {
+        let w = w.min(area.width.saturating_sub(2)).max(10);
+        let h = h.min(area.height.saturating_sub(2)).max(3);
+        let r = Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h);
+        let st = self.palette.overlay();
+        buf.set_style(r, st);
+        for y in r.y..r.y + r.height {
+            for x in r.x..r.x + r.width {
+                if let Some(c) = buf.cell_mut((x, y)) {
+                    c.set_symbol(" ");
+                }
+            }
+        }
+        let (h_, v_, tl, tr, bl, br) = if self.ascii {
+            ("-", "|", "+", "+", "+", "+")
+        } else {
+            ("─", "│", "╭", "╮", "╰", "╯")
+        };
+        let bs = st.patch(self.palette.style(Tok::Muted, false));
+        for x in r.x + 1..r.x + r.width - 1 {
+            put(buf, x, r.y, 1, h_, bs);
+            put(buf, x, r.y + r.height - 1, 1, h_, bs);
+        }
+        for y in r.y + 1..r.y + r.height - 1 {
+            put(buf, r.x, y, 1, v_, bs);
+            put(buf, r.x + r.width - 1, y, 1, v_, bs);
+        }
+        put(buf, r.x, r.y, 1, tl, bs);
+        put(buf, r.x + r.width - 1, r.y, 1, tr, bs);
+        put(buf, r.x, r.y + r.height - 1, 1, bl, bs);
+        put(buf, r.x + r.width - 1, r.y + r.height - 1, 1, br, bs);
+        let t = format!(" {} ", fit(title, (w as usize).saturating_sub(6), self.ascii));
+        put(buf, r.x + 2, r.y, t.chars().count(), &t, st.patch(self.palette.style(Tok::Text, true)));
+        Rect::new(r.x + 2, r.y + 1, r.width.saturating_sub(4), r.height.saturating_sub(2))
+    }
+
+    fn draw_overlay(&mut self, buf: &mut Buffer, area: Rect) {
+        let st = self.palette.overlay();
+        match self.mode.clone() {
+            Mode::Menu { title, items, cursor } => {
+                let lw = items.iter().map(|a| a.label.chars().count()).max().unwrap_or(0);
+                let cw = items
+                    .iter()
+                    .map(|a| a.command_line().chars().count())
+                    .max()
+                    .unwrap_or(0);
+                let w = (lw + cw + 10).max(title.chars().count() + 8) as u16;
+                let inner = self.overlay_box(buf, area, w, items.len() as u16 + 4, &title);
+                for (i, a) in items.iter().enumerate() {
+                    let y = inner.y + 1 + i as u16;
+                    if y >= inner.y + inner.height {
+                        break;
+                    }
+                    let line = Rect::new(inner.x, y, inner.width, 1);
+                    let base = if i == cursor { self.palette.focus() } else { st };
+                    buf.set_style(line, base);
+                    let label = if a.confirm {
+                        format!("{}{}", a.label, ellipsis(self.ascii))
+                    } else {
+                        a.label.clone()
+                    };
+                    put(buf, inner.x, y, lw + 1, &label, base.patch(self.palette.style(Tok::Text, i == cursor)));
+                    let left = (inner.width as usize).saturating_sub(lw + 3);
+                    put(
+                        buf,
+                        inner.x + lw as u16 + 3,
+                        y,
+                        left,
+                        &fit(&a.command_line(), left, self.ascii),
+                        base.patch(self.palette.style(Tok::Muted, false)),
+                    );
+                    self.hits.add(line, Hit::MenuItem(i));
+                }
+            }
+            Mode::Confirm { action, yes } => {
+                let q = format!("{}?", action.label);
+                let cmd = format!("This runs `{}`.", action.command_line());
+                let w = (cmd.chars().count().max(q.chars().count()) + 8).max(30) as u16;
+                let inner = self.overlay_box(buf, area, w, 7, "Confirm");
+                put(buf, inner.x, inner.y, inner.width as usize, &q, st.patch(self.palette.style(Tok::Text, true)));
+                put(buf, inner.x, inner.y + 1, inner.width as usize, &fit(&cmd, inner.width as usize, self.ascii), st.patch(self.palette.style(Tok::Muted, false)));
+                let y = inner.y + 3;
+                let mut x = inner.x;
+                for (label, val) in [("[ No ]", false), ("[ Yes ]", true)] {
+                    let s = if val == yes { self.palette.focus() } else { st.patch(self.palette.style(Tok::Text, false)) };
+                    let nx = put(buf, x, y, label.len(), label, s);
+                    self.hits.add(Rect::new(x, y, nx - x, 1), Hit::Confirm(val));
+                    x = nx + 2;
+                }
+            }
+            Mode::Help { scroll } => {
+                let lines = self.help_lines();
+                let w = 72u16;
+                let h = area.height.saturating_sub(4);
+                let inner = self.overlay_box(buf, area, w, h, "Keys");
+                let max = lines.len().saturating_sub(inner.height as usize);
+                let scroll = scroll.min(max);
+                if let Mode::Help { scroll: s } = &mut self.mode {
+                    *s = scroll;
+                }
+                for (i, l) in lines.iter().skip(scroll).take(inner.height as usize).enumerate() {
+                    let mut x = inner.x;
+                    let y = inner.y + i as u16;
+                    for sp in &l.spans {
+                        let left = (inner.x + inner.width).saturating_sub(x) as usize;
+                        x = put(buf, x, y, left, &sp.text, st.patch(self.style(sp, false)));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn help_lines(&self) -> Vec<Line> {
+        let mut v = Vec::new();
+        let kw = 22usize;
+        for a in Action::ALL.iter() {
+            let keys = self.keymap.labels(*a);
+            let keys = if keys.is_empty() { "(unbound)".to_string() } else { keys };
+            v.push(Line::new(vec![
+                Span::hint(format!("{keys:<kw$}")),
+                Span::muted(format!("{:<16}", a.name())),
+                Span::plain(a.describe()),
+            ]));
+        }
+        v.push(Line::blank());
+        v.push(Line::plain("Mouse: click selects, double-click opens, the wheel scrolls the column"));
+        v.push(Line::plain("under the pointer, right-click shows the actions."));
+        v.push(Line::muted(
+            "To select text while the mouse is captured, hold Shift (Option on iTerm2) while dragging.",
+        ));
+        v.push(Line::muted("Change keys in ui.toml under [keys], e.g. tick = \"x\"."));
+        if !self.keymap.errors.is_empty() {
+            v.push(Line::blank());
+            v.push(Line::new(vec![Span::new("Problems in [keys]:", Tok::Warn)]));
+            for e in &self.keymap.errors {
+                v.push(Line::plain(format!("  {e}")));
+            }
+        }
         v
     }
 }
