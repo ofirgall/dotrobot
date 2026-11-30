@@ -805,6 +805,23 @@ fn a_bundle_member_that_does_not_apply_says_why_in_full() {
 }
 
 #[test]
+fn bundle_rows_line_up_across_sections() {
+    let (mut app, _) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('2'));
+    let screen = settle(&mut app, 160, 45);
+    let list = column(&screen, 1);
+    let at = |name: &str| {
+        let line = list
+            .lines()
+            .find(|l| l.contains(&format!("{name} ")))
+            .unwrap_or_else(|| panic!("no {name}:\n{screen}"));
+        line.chars().count() - line[line.find("package").expect(&screen)..].chars().count()
+    };
+    assert_eq!(at("base"), at("linux-desktop"), "{screen}");
+}
+
+#[test]
 fn an_opened_todo_keeps_its_list_beside_it_at_80_columns() {
     let (mut app, _) = app();
     settle(&mut app, 80, 24);
@@ -819,7 +836,10 @@ fn an_opened_todo_keeps_its_list_beside_it_at_80_columns() {
     );
     // Two columns: the Todo list, then the opened action.
     assert!(column(&screen, 0).contains("left"), "{screen}");
-    assert!(column(&screen, 1).contains("karabiner/permissions"), "{screen}");
+    assert!(
+        column(&screen, 1).contains("karabiner/permissions"),
+        "{screen}"
+    );
 }
 
 #[test]

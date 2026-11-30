@@ -59,13 +59,21 @@ fn applies(b: &Value) -> bool {
 fn list(bundles: &[Value]) -> Pane {
     let mut active = Section::new("Applies here");
     let mut skipped = Section::new("Not on this machine");
+    // Both sections line up (each aligns its own columns): pad to the widest of all.
+    let count = |b: &Value| plural(arr(b, "packages").len(), "package", "packages");
+    let name_w = bundles
+        .iter()
+        .map(|b| width(s(b, "name")))
+        .max()
+        .unwrap_or(0);
+    let count_w = bundles.iter().map(|b| width(&count(b))).max().unwrap_or(0);
     for b in bundles {
         let name = s(b, "name");
         let row = Row::new(
             name,
             vec![
-                Span::accent(name),
-                Span::muted(plural(arr(b, "packages").len(), "package", "packages")),
+                Span::accent(pad(name, name_w)),
+                Span::muted(pad(&count(b), count_w)),
                 Span::plain(s(b, "description")),
             ],
         )
@@ -144,4 +152,13 @@ fn bundle(b: &Value, all: &[Value], cx: &Ctx) -> Pane {
     }
     pane.push_section(members);
     pane
+}
+
+fn width(text: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(text)
+}
+
+/// `text` padded with spaces to `w` cells.
+fn pad(text: &str, w: usize) -> String {
+    format!("{text}{}", " ".repeat(w.saturating_sub(width(text))))
 }
