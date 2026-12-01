@@ -2,9 +2,9 @@
 
 # dotrobot
 
-**Describe your machine once: packages, config files and settings. `dots` shows a plan, applies it on macOS, Ubuntu/Debian and Windows, and keeps a record.**
+**Describe your machine once: packages, config files and settings. `dots` shows a plan, applies it on macOS and Ubuntu/Debian (Windows is a preview), and keeps a record.**
 
-<sub>repo: <code>dotrobot</code> · CLI: <code>dots</code> · single Rust binary · macOS, Linux & Windows · MIT</sub>
+<sub>repo: <code>dotrobot</code> · CLI: <code>dots</code> · single Rust binary · macOS, Linux & Windows (preview) · MIT</sub>
 
 </div>
 
@@ -16,7 +16,7 @@
 curl -fsSL https://raw.githubusercontent.com/ofirgall/dotrobot/main/install.sh | sh
 ```
 
-On Windows, in PowerShell:
+On Windows (a preview in v1.0.0, see [Windows](#windows-preview)), in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/ofirgall/dotrobot/main/install.ps1 | iex
@@ -27,6 +27,10 @@ The installer downloads the release binary for your OS, checks its SHA-256 and p
 ```sh
 cargo install --git https://github.com/ofirgall/dotrobot dots-cli
 ```
+
+## Windows (preview)
+
+In v1.0.0 Windows is a preview. It works: winget and scoop packages, links (with a hardlink or junction fallback when symlinks are refused), `env.ps1`, a Developer Mode hint in `dots doctor`, and a refusal to run from an elevated shell when that would break links. It is not verified yet. CI does not build on Windows, and the code has not been run on a real machine, so expect rough edges. macOS and Ubuntu/Debian are the supported platforms. Reports are welcome. Full Windows support is the OpenSpec change `full-windows-support`; see the roadmap.
 
 ## Quick start
 
@@ -239,8 +243,9 @@ The idea: their repo is pinned at a commit in your `dots.lock`, you keep only sm
 
 ## Roadmap
 
-- [x] **v0.1 to v0.4**: packages, bundles, providers, files, settings, overrides, lock, manual steps, worktrees, history, integrity, Windows, the migration skill
-- [ ] **v1.0**: release binaries and installer (done), this README, frozen file and JSON schemas
+- [x] **v0.1 to v0.4**: packages, bundles, providers, files, settings, overrides, lock, manual steps, worktrees, history, integrity, the migration skill, a first Windows implementation (unverified)
+- [ ] **v1.0**: macOS and Ubuntu/Debian, the `dots ui` TUI, release binaries and installer, this README, frozen file and JSON schemas, Windows as a preview
+- [ ] **Full Windows support** (`full-windows-support`): Windows CI, tests on a real machine with Developer Mode off and on, elevated shells, scoop, winget and fonts; then "preview" goes away
 - [ ] **v1.1**: sharing: `add`, `search`, `pull`, `eject`, patch layers, review of code before it runs
 
 Open an issue to challenge the design while it is still cheap to change.
@@ -260,8 +265,10 @@ Open an issue to challenge the design while it is still cheap to change.
 | Try a change and switch back | — | — | — | — | generations | `dots try`, `dots use` |
 | Reuse someone's setup and keep their updates | — | — | — | externals (whole files) | import modules | v1.1 |
 | Secrets | — | — | encryption | password managers | third-party | not in scope |
-| Windows | — | ✅ | — | ✅ | — | ✅ |
+| Windows | — | ✅ | — | ✅ | — | preview¹ |
 | Needs | Perl | Python | bash, git | single binary | Nix | single binary |
+
+¹ Windows works in v1.0.0 but is not verified on a real machine or in CI yet. See [Windows (preview)](#windows-preview).
 
 [stow]: https://www.gnu.org/software/stow/
 [dotbot]: https://github.com/anishathalye/dotbot
