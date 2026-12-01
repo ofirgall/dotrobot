@@ -104,6 +104,22 @@ impl Dirs {
         self.state.join(format!("env.{shell}"))
     }
 
+    /// What this machine reviewed of an upstream's code (`<state>/reviews/<alias>.json`). It is
+    /// per machine on purpose: another machine pulling the same lock has not reviewed it.
+    pub fn review_record(&self, alias: &str) -> PathBuf {
+        let safe: String = alias
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        self.state.join("reviews").join(format!("{safe}.json"))
+    }
+
     // Data dir.
     pub fn upstream(&self, alias: &str, rev: &str) -> PathBuf {
         self.data.join("upstreams").join(alias).join(rev)
@@ -245,5 +261,14 @@ mod tests {
             Path::new("/h/.local/share/dots/upstreams/a/r")
         );
         assert_eq!(d.latest_cache(), Path::new("/h/.cache/dots/latest"));
+        assert_eq!(
+            d.review_record("friend"),
+            Path::new("/h/.local/state/dots/reviews/friend.json")
+        );
+        // An alias never escapes the directory.
+        assert_eq!(
+            d.review_record("../x/y"),
+            Path::new("/h/.local/state/dots/reviews/.._x_y.json")
+        );
     }
 }

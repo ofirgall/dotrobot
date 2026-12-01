@@ -612,6 +612,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dots-review"
+version = "1.0.1"
+dependencies = [
+ "dots-core",
+ "dots-model",
+ "dots-source",
+ "dots-testkit",
+ "dots-ui",
+ "jsonschema",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "dots-services"
 version = "1.0.1"
 dependencies = [
@@ -639,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "dots-source"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dots-core",
  "dots-model",

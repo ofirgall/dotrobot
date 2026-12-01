@@ -375,6 +375,26 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: {path} in {source} was not unpacked: {detail}
 - Hint: dots skips entries that would land outside the checkout. Nothing from it was used.
 
+## `upstream-policy-invalid`
+
+- Message: `{key} = "{value}"` on the upstream `{alias}` is not a policy dots knows
+- Hint: `trust` is `review` (the default) or `trusted`; `scripts` is `allow` (the default) or `deny`.
+
+## `review-required`
+
+- Message: {source} has {count} piece(s) of code you have not reviewed, and there is no terminal to ask on
+- Hint: Read them with `--dry-run` (add `--json` for the full text), then pass `--yes` to accept them.
+
+## `review-declined`
+
+- Message: the code from {source} was not approved; nothing was changed
+- Hint: Run the command again to review it, or set `scripts = "deny"` on the upstream to drop its scripts and hooks.
+
+## `review-plugin-unreadable`
+
+- Message: could not read the plugin manifest of `{package}` ({provider}): {detail}
+- Hint: The commands its install runs are not in the review. Check the network, or review the plugin by hand before confirming.
+
 ## `bad-root-range`
 
 - Message: `{value}` does not name two roots
