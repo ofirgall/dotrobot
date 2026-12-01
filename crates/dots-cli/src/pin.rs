@@ -405,6 +405,7 @@ pub fn run(ctx: &Context, a: &PinArgs<'_>) -> Report {
         exit: 0,
         dur_ms: 0,
         log: None,
+        reason: None,
     });
 
     let mut commit: Option<String> = None;

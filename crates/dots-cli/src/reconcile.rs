@@ -649,6 +649,13 @@ pub(crate) fn apply_inner_with(
                 )
             })
             .map(|s| s.provider.clone())
+            .chain(
+                report
+                    .removals
+                    .iter()
+                    .filter(|x| x.removed)
+                    .map(|x| x.provider.clone()),
+            )
             .collect();
         if !ran.is_empty() {
             crate::inspect::refresh_installed_cache(&ctx.dirs, &p.registry, &pctx, &ran);

@@ -827,6 +827,35 @@ fn plan_data_schema() -> Value {
                     }
                 }
             },
+            "replaced": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["package", "by", "reason", "provider", "name", "version",
+                                 "removes", "keep", "commands"],
+                    "properties": {
+                        "package": { "type": "string" },
+                        "by": { "type": "string" },
+                        "reason": { "type": "string" },
+                        "provider": { "type": "string" },
+                        "name": { "type": "string" },
+                        "version": nullable_str,
+                        "removes": { "type": "boolean" },
+                        "keep": nullable_str,
+                        "commands": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["argv", "needs_root"],
+                                "properties": {
+                                    "argv": { "type": "array", "items": { "type": "string" } },
+                                    "needs_root": { "type": "boolean" }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "shims": {
                 "type": "array",
                 "items": {
@@ -929,7 +958,8 @@ fn apply_data_schema() -> Value {
                         "name": { "type": "string" },
                         "version": nullable_str,
                         "removed": { "type": "boolean" },
-                        "detail": nullable_str
+                        "detail": nullable_str,
+                        "reason": { "type": "string" }
                     }
                 }
             },

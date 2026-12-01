@@ -78,6 +78,27 @@ pub fn plan_text(plan: &Plan) -> String {
             }
         }
     }
+    for r in plan.replaced.iter().filter(|r| r.old.has_copy()) {
+        out.push_str(&match &r.old.keep {
+            None => format!(
+                "  remove    {} {}  [{}]  ({})\n",
+                r.package,
+                r.old.version.clone().unwrap_or_default(),
+                r.old.provider,
+                r.reason()
+            ),
+            Some(why) => format!(
+                "  keep      {} [{}]  ({}, but {why})\n",
+                r.package,
+                r.old.provider,
+                r.reason()
+            ),
+        });
+        for a in &r.old.remove {
+            let root = if a.needs_root { "sudo " } else { "" };
+            out.push_str(&format!("  [then] {root}{}\n", a.argv.join(" ")));
+        }
+    }
     for s in plan.steps.iter().filter(|s| s.kind == StepKind::Downgrade) {
         out.push_str(&format!(
             "\u{26a0} downgrade {} {}\n",
@@ -171,6 +192,31 @@ pub fn plan_text(plan: &Plan) -> String {
 
 pub fn plan_json(plan: &Plan) -> Value {
     let mut v = plan_json_base(plan);
+    // Only a plan with a `replaces` copy on the machine has these.
+    let replaced: Vec<Value> = plan
+        .replaced
+        .iter()
+        .filter(|r| r.old.has_copy())
+        .map(|r| {
+            json!({
+                "package": r.package,
+                "by": r.by,
+                "reason": r.reason(),
+                "provider": r.old.provider,
+                "name": r.old.native,
+                "version": r.old.version,
+                "removes": r.old.keep.is_none(),
+                "keep": r.old.keep,
+                "commands": r.old.remove.iter().map(|a| json!({
+                    "argv": a.argv,
+                    "needs_root": a.needs_root,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    if !replaced.is_empty() {
+        v["replaced"] = Value::Array(replaced);
+    }
     let lock: Vec<Value> = plan
         .lock
         .iter()
@@ -406,14 +452,18 @@ impl ApplyReport {
                 .removals
                 .iter()
                 .map(|x| {
-                    json!({
+                    let mut o = json!({
                         "package": x.package,
                         "provider": x.provider,
                         "name": x.native,
                         "version": x.version,
                         "removed": x.removed,
                         "detail": x.detail,
-                    })
+                    });
+                    if let Some(why) = &x.reason {
+                        o["reason"] = json!(why);
+                    }
+                    o
                 })
                 .collect();
         }

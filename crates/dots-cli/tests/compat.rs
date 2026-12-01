@@ -814,6 +814,7 @@ fn journal_sample() -> Value {
         exit: 0,
         dur_ms: 5,
         log: Some("logs/x.log".into()),
+        reason: None,
     })
 }
 

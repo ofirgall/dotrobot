@@ -3165,25 +3165,35 @@ fn a_failed_new_install_leaves_the_old_copy_alone() {
 }
 
 /// package-resolution "Replaces": `neovim` replaces `vim`, which dots installed; the plan
-/// uninstalls vim. Resolution drops vim (`replaces_drops_the_other_package_and_its_dependencies`),
-/// but the engine plans no removal for a package that left the set: see
-/// `openspec/changes/implement-dots-v1/scenario-audit.md`.
+/// uninstalls vim after neovim is in. Resolution drops vim from the set
+/// (`replaces_drops_the_other_package_and_its_dependencies`); the plan carries the removal.
 #[test]
-#[ignore = "replaces does not uninstall the replaced package yet (scenario-audit.md, gap G1)"]
 fn a_replaced_package_dots_installed_is_uninstalled() {
-    let sb = sandbox(
-        &[
-            ("vim", "[providers.brew]"),
-            ("neovim", "replaces = [\"vim\"]\n[providers.brew]"),
-        ],
-        &[],
-    );
+    let sb = replaces_repo();
     own(&sb, "vim", "brew", "9.1");
     let brew = FakeProvider::new("brew")
         .with_installed("vim", "9.1")
         .with_latest("neovim", "0.10.0");
     let reg = registry(&[&brew]);
-    let case = Case::new(&sb, &reg, &NoFiles);
+    let mut case = Case::new(&sb, &reg, &NoFiles);
+    case.lock.upsert(lock_row("vim", "brew", "9.1"));
+
+    // The plan shows the removal line with its reason, after the install.
+    let p = case.plan();
+    assert_eq!(p.steps.len(), 1, "{p:#?}");
+    assert_eq!(p.replaced.len(), 1);
+    assert_eq!(p.replaced[0].reason(), "replaced by neovim");
+    let text = plan_text(&p);
+    assert!(text.contains("remove    vim 9.1"), "{text}");
+    assert!(text.contains("replaced by neovim"), "{text}");
+    assert!(
+        text.contains("[then] brew uninstall vim") || text.contains("[then] brew remove vim"),
+        "{text}"
+    );
+    assert_eq!(plan_json(&p)["replaced"][0]["package"], "vim");
+    assert_eq!(plan_json(&p)["replaced"][0]["reason"], "replaced by neovim");
+    assert!(!p.is_empty());
+
     let r = case.apply(true);
     assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
     assert!(brew.snapshot_installed().contains_key("neovim"));
@@ -3191,6 +3201,140 @@ fn a_replaced_package_dots_installed_is_uninstalled() {
         !brew.snapshot_installed().contains_key("vim"),
         "vim is uninstalled"
     );
+    assert_eq!(r.removals.len(), 1);
+    assert!(r.removals[0].removed, "{:?}", r.removals);
+    assert_eq!(r.removals[0].reason.as_deref(), Some("replaced by neovim"));
+    // Install first, then remove: the order of the calls.
+    let calls = brew.executed();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(calls[0].ops[0].spec.name, "neovim");
+    assert_eq!(calls[1].ops[0].spec.name, "vim");
+    // Ledger and lock follow; the journal says why.
+    let (state, _) = State::load(&sb.dirs.state_json());
+    assert!(state.packages.contains_key("neovim"));
+    assert!(!state.packages.contains_key("vim"));
+    assert!(
+        r.lock_drops
+            .iter()
+            .any(|d| d.package == "vim" && d.provider == "brew")
+    );
+    let removed = read_journal(&sb)
+        .into_iter()
+        .find(|e| e["op"] == "remove" && e["pkg"] == "vim")
+        .expect("a journal line");
+    assert_eq!(removed["reason"], "replaced by neovim");
+    assert_eq!(removed["provider"], "brew");
+    assert_eq!(removed["from"], "9.1");
+    assert_eq!(removed["exit"], 0);
+}
+
+fn replaces_repo() -> Sandbox {
+    sandbox(
+        &[
+            ("vim", "[providers.brew]"),
+            ("neovim", "replaces = [\"vim\"]\n[providers.brew]"),
+        ],
+        &[],
+    )
+}
+
+#[test]
+fn the_replaced_package_is_removed_when_the_replacement_is_already_installed() {
+    let sb = replaces_repo();
+    own(&sb, "vim", "brew", "9.1");
+    let brew = FakeProvider::new("brew")
+        .with_installed("vim", "9.1")
+        .with_installed("neovim", "0.10.0");
+    let reg = registry(&[&brew]);
+    let case = Case::new(&sb, &reg, &NoFiles);
+    let p = case.plan();
+    assert!(p.steps.is_empty(), "{p:#?}");
+    assert!(!p.is_empty(), "the removal is a change");
+    assert_eq!(case.apply(false).status, Status::ConfirmationRequired);
+    let r = case.apply(true);
+    assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+    assert!(!brew.snapshot_installed().contains_key("vim"));
+    assert!(brew.snapshot_installed().contains_key("neovim"));
+    // Nothing left to do next time.
+    let (state, _) = State::load(&sb.dirs.state_json());
+    assert!(!state.packages.contains_key("vim"));
+    assert!(case.plan().is_empty());
+}
+
+#[test]
+fn a_failed_replacement_install_leaves_the_replaced_package_alone() {
+    let sb = replaces_repo();
+    own(&sb, "vim", "brew", "9.1");
+    let brew = FakeProvider::new("brew")
+        .with_installed("vim", "9.1")
+        .failing_on("neovim");
+    let reg = registry(&[&brew]);
+    let case = Case::new(&sb, &reg, &NoFiles);
+    let r = case.apply(true);
+    assert_eq!(r.status, Status::Failed);
+    assert!(
+        brew.snapshot_installed().contains_key("vim"),
+        "never without an editor"
+    );
+    assert!(r.removals.is_empty());
+    let (state, _) = State::load(&sb.dirs.state_json());
+    assert!(state.packages.contains_key("vim"));
+}
+
+#[test]
+fn a_replaced_package_is_removed_with_the_provider_dots_recorded() {
+    // vim declares brew now, but dots installed it with apt.
+    let sb = replaces_repo();
+    own(&sb, "vim", "apt", "9.0");
+    let apt = FakeProvider::new("apt").with_installed("vim", "9.0");
+    let brew = FakeProvider::new("brew").with_latest("neovim", "0.10.0");
+    let reg = registry(&[&apt, &brew]);
+    let case = Case::new(&sb, &reg, &NoFiles);
+    let r = case.apply(true);
+    assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+    assert!(!apt.snapshot_installed().contains_key("vim"));
+    assert!(brew.snapshot_installed().contains_key("neovim"));
+    assert_eq!(r.removals[0].provider, "apt");
+}
+
+#[test]
+fn a_replaced_package_dots_did_not_install_is_left_and_reported() {
+    // On the machine, but no record: dots did not install it.
+    let sb = replaces_repo();
+    let brew = FakeProvider::new("brew")
+        .with_installed("vim", "9.1")
+        .with_latest("neovim", "0.10.0");
+    let reg = registry(&[&brew]);
+    let case = Case::new(&sb, &reg, &NoFiles);
+    let p = case.plan();
+    assert_eq!(p.replaced.len(), 1, "{p:#?}");
+    assert!(p.replaced[0].old.remove.is_empty() && p.replaced[0].old.keep.is_some());
+    let text = plan_text(&p);
+    assert!(
+        text.contains("keep      vim") && text.contains("replaced by neovim"),
+        "{text}"
+    );
+    let r = case.apply(true);
+    assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+    assert!(brew.snapshot_installed().contains_key("vim"), "left alone");
+    assert!(brew.snapshot_installed().contains_key("neovim"));
+    assert!(!r.removals[0].removed && r.removals[0].detail.is_some());
+}
+
+#[test]
+fn a_dry_run_plans_the_replaced_removal_and_changes_nothing() {
+    let sb = replaces_repo();
+    own(&sb, "vim", "brew", "9.1");
+    let brew = FakeProvider::new("brew")
+        .with_installed("vim", "9.1")
+        .with_latest("neovim", "0.10.0");
+    let reg = registry(&[&brew]);
+    let case = Case::new(&sb, &reg, &NoFiles);
+    let r = case.with(|i| apply(i, &cfg(true), &NoPrompt, Mode::DryRun));
+    assert_eq!(r.status, Status::DryRun, "{:#?}", r.errors);
+    assert!(brew.executed().is_empty());
+    assert!(brew.snapshot_installed().contains_key("vim"));
+    assert_eq!(r.plan.replaced.len(), 1);
 }
 
 #[test]

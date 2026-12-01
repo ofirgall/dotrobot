@@ -178,6 +178,76 @@
           },
           "type": "array"
         },
+        "replaced": {
+          "items": {
+            "properties": {
+              "by": {
+                "type": "string"
+              },
+              "commands": {
+                "items": {
+                  "properties": {
+                    "argv": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "needs_root": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "argv",
+                    "needs_root"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "keep": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "package": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "removes": {
+                "type": "boolean"
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "package",
+              "by",
+              "reason",
+              "provider",
+              "name",
+              "version",
+              "removes",
+              "keep",
+              "commands"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "services": {
           "items": {
             "properties": {
