@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "dots-cli"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "clap",
  "ctrlc",
@@ -477,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "dots-config"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-core",
  "dots-facts",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "dots-core"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -498,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "dots-engine"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-core",
  "dots-env",
@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "dots-env"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-core",
  "dots-files",
@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "dots-facts"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-core",
  "serde_json",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "dots-files"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-core",
  "dots-facts",
@@ -552,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "dots-lock"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-core",
  "dots-model",
@@ -562,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "dots-model"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-core",
  "regex",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "dots-providers"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-core",
  "dots-facts",
@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "dots-resolve"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-config",
  "dots-core",
@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "dots-services"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-model",
  "dots-providers",
@@ -624,7 +624,7 @@ dependencies = [
 
 [[package]]
 name = "dots-settings"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-core",
  "dots-model",
@@ -638,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "dots-testkit"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-facts",
  "dots-providers",
@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "dots-tui"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "crossterm",
  "dots-core",
@@ -660,7 +660,7 @@ dependencies = [
 
 [[package]]
 name = "dots-ui"
-version = "1.0.0-rc.1"
+version = "1.0.0"
 dependencies = [
  "dots-core",
  "rustix",

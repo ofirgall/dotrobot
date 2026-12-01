@@ -98,7 +98,7 @@ the supervisor runs; a task starts once its wave's dependencies are merged.
 - [x] 8.1 (wave C) Publish release binaries (macOS universal, Linux musl, Windows MSVC) with checksums from a tag-triggered GitHub Actions workflow, and the installer (`curl | sh` and PowerShell `irm | iex`) that verifies the checksum. Verify the installer checksum-failure scenario. Making dots self-managed as an `archive` package is optional for v1 (not done).
 - [x] 8.2 (wave C) Rewrite the README for the single-user v1: headline, quick start with the installer, the migration skill as the way in from another tool, and sharing shown as coming in v1.1. Every README block is a golden test or a `golden-skip` for v1.1.
 - [x] 8.3 Freeze the compatibility baseline: JSON schemas, exit codes and file `schema = 1`. Add a test that fails when a schema changes without a version bump.
-- [ ] 8.4 Zero open bugs, all non-v1.1 spec scenarios passing, clippy clean on macOS and Linux (CI). Tag `v1.0.0`, with Windows marked as a preview. `v1.0.0-rc.1` released (pre-release; installer verified on macOS); CI green on ubuntu and macos. The PC and the Air are not required (decided 2026-12-01; Windows is in `full-windows-support`). Left: tag `v1.0.0`.
+- [x] 8.4 Zero open bugs, all non-v1.1 spec scenarios passing, clippy clean on macOS and Linux (CI). Tag `v1.0.0`, with Windows marked as a preview (done 2026-12-01). `v1.0.0-rc.1` released (pre-release; installer verified on macOS); CI green on ubuntu and macos. The PC and the Air are not required (decided 2026-12-01; Windows is in `full-windows-support`).
 
 ## 9. v1.1: sharing (deferred)
 
