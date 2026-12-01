@@ -3,7 +3,180 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "data": {
-      "type": "object"
+      "anyOf": [
+        {
+          "maxProperties": 0,
+          "type": "object"
+        },
+        {
+          "properties": {
+            "applied": {
+              "type": "boolean"
+            },
+            "as": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "commit": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "counts": {
+              "properties": {
+                "bundles": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "packages": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bundles",
+                "packages"
+              ],
+              "type": "object"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "files": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "items": {
+              "items": {
+                "properties": {
+                  "as": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "explicit": {
+                    "type": "boolean"
+                  },
+                  "hooks": {
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "enum": [
+                      "bundle",
+                      "package"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "scripts": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name",
+                  "as",
+                  "description",
+                  "explicit",
+                  "scripts",
+                  "hooks"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "bundle",
+                "package"
+              ]
+            },
+            "mode": {
+              "enum": [
+                "follow",
+                "copy"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "not_copied": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "source": {
+              "properties": {
+                "alias": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "input": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "github",
+                    "ssh",
+                    "https",
+                    "local"
+                  ]
+                },
+                "ref": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "rev": {
+                  "pattern": "^[0-9a-f]{40}$",
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "input",
+                "url",
+                "kind",
+                "ref",
+                "alias",
+                "rev"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "mode",
+            "kind",
+            "name",
+            "as",
+            "source",
+            "items",
+            "counts",
+            "dry_run",
+            "applied",
+            "files",
+            "not_copied",
+            "commit"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "errors": {
       "items": {

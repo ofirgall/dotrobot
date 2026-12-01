@@ -188,9 +188,10 @@ pub fn load_repo(
         return Err((vec![d], m.warnings));
     }
     // A lock with merge-conflict markers (or no valid TOML) stops everything but `lock --fix`.
-    if let Err(d) = dots_lock::Lock::load(&m.root.join(dots_lock::FILE)) {
-        return Err((vec![d], m.warnings));
-    }
+    let lock = match dots_lock::Lock::load(&m.root.join(dots_lock::FILE)) {
+        Ok(l) => l,
+        Err(d) => return Err((vec![d], m.warnings)),
+    };
     match Repo::load(&m.root) {
         Ok(l) => {
             m.warnings.extend(l.warnings);
@@ -206,12 +207,41 @@ pub fn load_repo(
             if !unknown.is_empty() {
                 return Err((unknown, m.warnings));
             }
+            // Followed upstreams join the repo before overrides, so a local override layers on
+            // top of what the upstream defines.
+            let definition = if l.value.manifest.upstream.is_empty() {
+                l.value
+            } else {
+                let resolved =
+                    crate::upstream::resolve(ctx, &l.value.manifest.upstream, &lock, &m.facts);
+                let layers = match resolved {
+                    Ok(r) => {
+                        m.warnings.extend(r.warnings);
+                        r.layers
+                    }
+                    Err((errors, warnings)) => {
+                        m.warnings.extend(warnings);
+                        return Err((errors, m.warnings));
+                    }
+                };
+                let composed = match l.value.follow(layers) {
+                    Ok(r) => r,
+                    Err(errors) => return Err((errors, m.warnings)),
+                };
+                // Followed bundles are selected: that is what puts them in the resolved set.
+                for name in &composed.follows.selected {
+                    if !m.machine.bundles.contains(name) {
+                        m.machine.bundles.push(name.clone());
+                    }
+                }
+                composed
+            };
             // Platform tables and overrides, merged into the repo everything else reads.
             let (facts, extra) = (&m.facts, &m.machine.platform_extra);
             let chain_of =
                 |man: &RepoManifest| Chain::build(facts, &manifest_parents(man), extra).ordered();
             let locations = override_locations(&m, ctx);
-            let repo = match l.value.effective(&chain_of, &locations) {
+            let repo = match definition.effective(&chain_of, &locations) {
                 Ok(e) => {
                     m.warnings.extend(e.warnings);
                     e.value

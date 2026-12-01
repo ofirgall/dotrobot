@@ -174,8 +174,6 @@ pub struct Inputs<'a> {
     pub when: &'a dyn Fn(&str) -> Result<bool, String>,
 }
 
-static NO_VALUES: SettingValues = BTreeMap::new();
-
 impl<'a> Inputs<'a> {
     /// The usual wiring: the machine's selected bundles, profile and local settings.
     pub fn new(
@@ -186,7 +184,7 @@ impl<'a> Inputs<'a> {
         Inputs {
             repo,
             bundles: &machine.bundles,
-            upstream: &NO_VALUES,
+            upstream: &repo.follows.settings,
             profile: &machine.profile_settings,
             profile_file: machine.profile.as_ref().map_or_else(
                 || "machines/<profile>.toml".to_string(),

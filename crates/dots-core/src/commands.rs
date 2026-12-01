@@ -112,6 +112,7 @@ pub fn schema_for(command: &str) -> Value {
         "roots" => roots_data_schema(),
         "diff" => diff_data_schema(),
         "search" => search_data_schema(),
+        "add" => add_data_schema(),
         _ => json!({ "type": "object" }),
     };
     json!({
@@ -399,6 +400,66 @@ fn search_data_schema() -> Value {
         }
     });
     // A failed search (bad source, unreachable, not offline-cached) reports an empty object.
+    json!({ "anyOf": [{ "type": "object", "maxProperties": 0 }, full] })
+}
+
+/// `dots add` data: what was (or, with `--dry-run`, would be) added, and from where.
+fn add_data_schema() -> Value {
+    let full = json!({
+        "type": "object",
+        "required": [
+            "mode", "kind", "name", "as", "source", "items", "counts", "dry_run", "applied",
+            "files", "not_copied", "commit"
+        ],
+        "properties": {
+            "mode": { "enum": ["follow", "copy"] },
+            "kind": { "enum": ["bundle", "package"] },
+            "name": { "type": "string" },
+            "as": { "type": ["string", "null"] },
+            "source": {
+                "type": "object",
+                "required": ["input", "url", "kind", "ref", "alias", "rev"],
+                "properties": {
+                    "input": { "type": "string" },
+                    "url": { "type": "string" },
+                    "kind": { "enum": ["github", "ssh", "https", "local"] },
+                    "ref": { "type": ["string", "null"] },
+                    "alias": { "type": ["string", "null"] },
+                    "rev": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+                }
+            },
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["kind", "name", "as", "description", "explicit", "scripts", "hooks"],
+                    "properties": {
+                        "kind": { "enum": ["bundle", "package"] },
+                        "name": { "type": "string" },
+                        "as": { "type": "string" },
+                        "description": { "type": ["string", "null"] },
+                        "explicit": { "type": "boolean" },
+                        "scripts": { "type": "boolean" },
+                        "hooks": { "type": "boolean" }
+                    }
+                }
+            },
+            "counts": {
+                "type": "object",
+                "required": ["bundles", "packages"],
+                "properties": {
+                    "bundles": { "type": "integer", "minimum": 0 },
+                    "packages": { "type": "integer", "minimum": 0 }
+                }
+            },
+            "dry_run": { "type": "boolean" },
+            "applied": { "type": "boolean" },
+            "files": { "type": "array", "items": { "type": "string" } },
+            "not_copied": { "type": "array", "items": { "type": "string" } },
+            "commit": { "type": ["string", "null"] }
+        }
+    });
+    // A failed add (wrong kind, name collision, unreachable source) reports an empty object.
     json!({ "anyOf": [{ "type": "object", "maxProperties": 0 }, full] })
 }
 

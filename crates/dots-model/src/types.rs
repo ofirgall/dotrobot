@@ -93,6 +93,34 @@ pub struct Upstream {
     pub integrity: Option<String>,
 }
 
+/// Where a followed bundle or package came from: set by [`crate::Repo::follow`], never read
+/// from a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Followed {
+    /// The `[[upstream]]` alias (the local one, for an item of a chained upstream).
+    pub alias: String,
+    /// The upstream's canonical url (`[[upstream]] url`).
+    pub url: String,
+    /// The pinned commit.
+    pub rev: String,
+    /// The item's name in the upstream (differs from its key in this repo after `rename`).
+    pub name: String,
+    /// Imported by name in `import`, as opposed to pulled in by an imported bundle's
+    /// membership or `requires`.
+    pub explicit: bool,
+}
+
+impl Followed {
+    /// `ofirgall @ f452241`
+    pub fn short(&self) -> String {
+        format!(
+            "{} @ {}",
+            self.alias,
+            self.rev.get(..7).unwrap_or(&self.rev)
+        )
+    }
+}
+
 // ------------------------------------------------------------------- bundle
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -109,6 +137,11 @@ pub struct Bundle {
     pub recommended: bool,
     pub integrity: Option<String>,
     pub platform: PlatformTables,
+    /// Written by `dots add --copy`; never by hand.
+    pub origin: Option<Origin>,
+    /// Set when the bundle comes from a followed upstream.
+    #[serde(skip)]
+    pub followed: Option<Followed>,
     /// Positions of keys, by key path (see [`Spans`]). Set by the loader.
     #[serde(skip)]
     pub spans: Spans,
@@ -188,6 +221,10 @@ pub struct Package {
     #[serde(skip)]
     pub manual: Vec<crate::manual::ManualAction>,
 
+    /// Set when the package comes from a followed upstream; its `dir` is then inside the
+    /// upstream's checkout.
+    #[serde(skip)]
+    pub followed: Option<Followed>,
     /// The package directory (set by the loader).
     #[serde(skip)]
     pub dir: PathBuf,

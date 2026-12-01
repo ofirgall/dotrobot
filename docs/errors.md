@@ -375,6 +375,56 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: {path} in {source} was not unpacked: {detail}
 - Hint: dots skips entries that would land outside the checkout. Nothing from it was used.
 
+## `add-wrong-kind`
+
+- Message: `{name}` is a {actual} in {source}, not a {wanted}
+- Hint: Run `dots add {actual_word} {address}`.
+
+## `add-item-not-found`
+
+- Message: {source} has no {kind} named `{name}`{suggestion}
+- Hint: `dots search {source}` lists what it offers.
+
+## `add-option-unavailable`
+
+- Message: `{option}` is not available for `dots add` yet
+- Hint: {detail}
+
+## `add-copy-blocked`
+
+- Message: {item} cannot be copied: {detail}
+- Hint: Follow it instead (`dots add` without `--copy`), or copy it from the repository that owns it.
+
+## `upstream-import-invalid`
+
+- Message: `{import}` in `[[upstream]]` `{alias}` is not `bundle:<name>` or `pkg:<name>`
+- Hint: Fix the `import` list in dots.toml.
+
+## `upstream-item-missing`
+
+- Message: `{alias}` imports the {kind} `{name}`, but {alias} at {rev} has none
+- Hint: `dots search {alias}` lists what it offers; remove the entry from `import` in dots.toml if it is gone.
+
+## `upstream-alias-duplicate`
+
+- Message: two `[[upstream]]` entries use the alias `{alias}`
+- Hint: Give each upstream its own `alias` in dots.toml.
+
+## `upstream-not-locked`
+
+- Message: `[[upstream]]` `{alias}` has no pinned rev in dots.lock
+- Hint: Add it again with `dots add`, which pins it, or restore dots.lock from git.
+
+## `upstream-missing`
+
+- Message: {alias} at {rev} is not on this machine and could not be fetched: {detail}
+- Hint: Connect to the network and retry; `dots doctor` lists the missing checkouts.
+
+## `upstream-cycle`
+
+- Message: upstreams follow each other in a circle: {cycle}
+- Hint: Remove one `[[upstream]]` entry from the cycle.
+
 ## `bad-root-range`
 
 - Message: `{value}` does not name two roots

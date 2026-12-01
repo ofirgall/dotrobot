@@ -8,6 +8,7 @@ use dots_core::Diagnostic;
 
 use crate::defs;
 use crate::effective::{EffectiveInfo, PlatformKeyRef};
+use crate::follow::Follows;
 use crate::load::{load_typed, read_source, top_key_span};
 use crate::setting::DeclProblem;
 use crate::source::{Diags, SourceFile};
@@ -25,6 +26,8 @@ pub struct Repo {
     pub platform_keys: Vec<PlatformKeyRef>,
     /// Set by [`Repo::effective`]: provenance and the raw objects. `None` on a plain load.
     pub effective: Option<Arc<EffectiveInfo>>,
+    /// What following `[[upstream]]` entries added (see [`Repo::follow`]); empty otherwise.
+    pub follows: Follows,
 }
 
 /// Result of a successful load: the value plus lint warnings (such as `escape-hatch-path`).
@@ -68,6 +71,7 @@ impl Repo {
                     packages,
                     platform_keys: keys,
                     effective: None,
+                    follows: Follows::default(),
                 },
                 warnings: diags.warnings,
             }),

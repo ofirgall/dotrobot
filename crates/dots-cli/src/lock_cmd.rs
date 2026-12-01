@@ -242,9 +242,17 @@ pub fn run(ctx: &Context) -> Report {
     };
     let broken = has_conflict_markers(&text) || Lock::parse(&text).is_err();
     // Rows for packages the repo no longer has go too, when the repo can be read.
-    let known: Option<std::collections::BTreeSet<String>> = dots_model::Repo::load(&m.root)
-        .ok()
-        .map(|l| l.value.packages.keys().cloned().collect());
+    // Followed packages count as known; when the upstreams cannot be read (the lock itself is
+    // what is broken), nothing is pruned rather than dropping a followed package's rows.
+    let known: Option<std::collections::BTreeSet<String>> = match dots_model::Repo::load(&m.root) {
+        Ok(l) if l.value.manifest.upstream.is_empty() => {
+            Some(l.value.packages.keys().cloned().collect())
+        }
+        Ok(_) => crate::context::load_repo(ctx, None)
+            .ok()
+            .map(|rc| rc.repo.packages.keys().cloned().collect()),
+        Err(_) => None,
+    };
     let stale_in = |lock: &Lock| -> Vec<String> {
         known.as_ref().map_or(Vec::new(), |k| {
             let mut v: Vec<String> = lock

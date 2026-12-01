@@ -1,5 +1,6 @@
 //! The `dots` binary: argument parsing, dispatch and exit codes.
 
+mod add;
 mod adopt;
 mod agent_skill;
 mod app;
@@ -42,6 +43,7 @@ mod sudo_guard;
 mod todo;
 mod tui;
 mod upgrade;
+mod upstream;
 mod verify;
 mod views;
 mod why;

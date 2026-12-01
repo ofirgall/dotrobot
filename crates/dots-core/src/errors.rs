@@ -427,6 +427,72 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "adopt-followed",
+        "`{dst}` belongs to `{package}`, which is followed from {source}: adopting would edit the pinned checkout",
+        "Keep the change on this machine with `dots adopt {dst} --machine`, or take the package over with `dots eject {package}`.",
+        []
+    ),
+    def!(
+        "add-wrong-kind",
+        "`{name}` is a {actual} in {source}, not a {wanted}",
+        "Run `dots add {actual_word} {address}`.",
+        []
+    ),
+    def!(
+        "add-item-not-found",
+        "{source} has no {kind} named `{name}`{suggestion}",
+        "`dots search {source}` lists what it offers.",
+        []
+    ),
+    def!(
+        "add-option-unavailable",
+        "`{option}` is not available for `dots add` yet",
+        "{detail}",
+        []
+    ),
+    def!(
+        "add-copy-blocked",
+        "{item} cannot be copied: {detail}",
+        "Follow it instead (`dots add` without `--copy`), or copy it from the repository that owns it.",
+        []
+    ),
+    def!(
+        "upstream-import-invalid",
+        "`{import}` in `[[upstream]]` `{alias}` is not `bundle:<name>` or `pkg:<name>`",
+        "Fix the `import` list in dots.toml.",
+        []
+    ),
+    def!(
+        "upstream-item-missing",
+        "`{alias}` imports the {kind} `{name}`, but {alias} at {rev} has none",
+        "`dots search {alias}` lists what it offers; remove the entry from `import` in dots.toml if it is gone.",
+        []
+    ),
+    def!(
+        "upstream-alias-duplicate",
+        "two `[[upstream]]` entries use the alias `{alias}`",
+        "Give each upstream its own `alias` in dots.toml.",
+        []
+    ),
+    def!(
+        "upstream-not-locked",
+        "`[[upstream]]` `{alias}` has no pinned rev in dots.lock",
+        "Add it again with `dots add`, which pins it, or restore dots.lock from git.",
+        []
+    ),
+    def!(
+        "upstream-missing",
+        "{alias} at {rev} is not on this machine and could not be fetched: {detail}",
+        "Connect to the network and retry; `dots doctor` lists the missing checkouts.",
+        []
+    ),
+    def!(
+        "upstream-cycle",
+        "upstreams follow each other in a circle: {cycle}",
+        "Remove one `[[upstream]]` entry from the cycle.",
+        []
+    ),
+    def!(
         "bad-root-range",
         "`{value}` does not name two roots",
         "Write it as `<a>..<b>`, for example `dots diff main..try-zellij`.",
