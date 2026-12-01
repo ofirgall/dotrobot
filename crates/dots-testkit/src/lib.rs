@@ -3,12 +3,14 @@
 
 pub mod conformance;
 mod fake;
+mod gitrepo;
 mod golden;
 mod recording;
 mod sys;
 
 pub use conformance::{ConformanceFixture, Failure};
 pub use fake::FakeProvider;
+pub use gitrepo::GitRepo;
 pub use golden::{Golden, RunOutput};
 pub use recording::RecordingRunner;
 pub use sys::{PATH_SEP, bash_on_windows, canonical, path_with, system_env, system_path};

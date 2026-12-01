@@ -353,3 +353,63 @@ opens, and the default stays. The action names and their default keys:
 | `next_match` | `n` | `menu` | `.` |
 | `prev_match` | `N` | `help` | `?` |
 | `quit` | `q` `Esc` | `view_1` ... `view_9` | `1` ... `9` |
+
+## Sources and `dots search`
+
+A *source* is someone else's dots repository. A source is written as:
+
+| Form | Meaning |
+|---|---|
+| `owner/repo` | a GitHub repository (cloned over https) |
+| `github:owner/repo[@ref]` | the same, at a branch, tag or commit |
+| `git+ssh://[user@]host/path[#ref]` | any git server over ssh |
+| `git+https://host/path[#ref]` | any git server over https |
+| `./dir`, `../dir`, `/abs/dir`, `~/dir` | a local git repository (its committed history; uncommitted edits are not seen) |
+
+`#ref` on the `git+` forms is how those spell a ref; `[[upstream]] follow` carries it in `dots.toml`.
+Anything else (a bare word, `a/b/c`, a plain `https://` URL) is `source-invalid`. Where a command takes
+`<source>:<name>`, the name is whatever follows the last `:` that is a valid item name, so
+`ofirgall/dotfiles:cli` and `github:ofirgall/dotfiles@main:cli` both work.
+
+Remote sources are kept as bare git mirrors under `<cache>/remotes/` (`~/.cache/dots/remotes/`):
+
+- A mirror is cloned the first time a source is read and fetched on every later read.
+  If the fetch fails the cached copy is used, with a `source-cache-stale` warning.
+- `--offline` never touches the network: it reads the mirror as it is, or fails with
+  `source-not-cached`. A commit that is already in the mirror (a rev pinned in `dots.lock`)
+  is read without fetching.
+- A lock file beside each mirror keeps two dots processes from writing it at once; the second
+  waits (up to two minutes, then `source-busy`).
+- Reading never runs anything from the source: files are unpacked from the git object database
+  (no checkout, so no hook, filter or attribute applies), and entries that would land outside
+  the target directory are skipped (`source-entry-skipped`).
+
+```
+dots search <source> [<query>]
+```
+
+Lists the bundles and packages a source offers, with their descriptions. `<source>` is an address
+above, or the alias of an `[[upstream]]` in your `dots.toml`. The query is optional: every word
+must appear (case-insensitively) in a name or description. Bundles are listed before packages, and
+name matches before description matches. The last line is the `dots add` command for the first hit.
+
+`--json` (`dots/search@1`):
+
+```json
+{
+  "source": { "input": "ofirgall/dotfiles", "url": "github:ofirgall/dotfiles", "kind": "github", "ref": null, "alias": null },
+  "commit": "<40 hex>",
+  "sync": "cloned | fetched | offline | stale | present",
+  "query": "fast",
+  "results": [
+    { "kind": "package", "name": "fd", "description": "A fast find alternative",
+      "address": "ofirgall/dotfiles:fd", "matched": "description" }
+  ],
+  "counts": { "bundles": 0, "packages": 1 }
+}
+```
+
+`matched` is `name`, `description`, or `null` when there is no query. `address` is what `dots add`
+takes (the alias is used when you searched by alias). A failed search has `data: {}` and the error
+in `errors[]` (`source-invalid`, `source-unreachable`, `source-not-cached`, `ref-not-found`,
+`source-not-dots-repo`, `git-missing`).

@@ -111,6 +111,7 @@ pub fn schema_for(command: &str) -> Value {
         "use" | "try" => use_data_schema(command == "try"),
         "roots" => roots_data_schema(),
         "diff" => diff_data_schema(),
+        "search" => search_data_schema(),
         _ => json!({ "type": "object" }),
     };
     json!({
@@ -351,6 +352,54 @@ fn adopt_data_schema() -> Value {
             "value": {}
         }
     })
+}
+
+/// `dots search` data: the source as resolved, and the matching bundles and packages.
+fn search_data_schema() -> Value {
+    let full = json!({
+        "type": "object",
+        "required": ["source", "commit", "sync", "query", "results", "counts"],
+        "properties": {
+            "source": {
+                "type": "object",
+                "required": ["input", "url", "kind", "ref", "alias"],
+                "properties": {
+                    "input": { "type": "string" },
+                    "url": { "type": "string" },
+                    "kind": { "enum": ["github", "ssh", "https", "local"] },
+                    "ref": { "type": ["string", "null"] },
+                    "alias": { "type": ["string", "null"] }
+                }
+            },
+            "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "sync": { "enum": ["cloned", "fetched", "offline", "stale", "present"] },
+            "query": { "type": ["string", "null"] },
+            "results": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["kind", "name", "description", "address", "matched"],
+                    "properties": {
+                        "kind": { "enum": ["bundle", "package"] },
+                        "name": { "type": "string" },
+                        "description": { "type": ["string", "null"] },
+                        "address": { "type": "string" },
+                        "matched": { "enum": ["name", "description", null] }
+                    }
+                }
+            },
+            "counts": {
+                "type": "object",
+                "required": ["bundles", "packages"],
+                "properties": {
+                    "bundles": { "type": "integer", "minimum": 0 },
+                    "packages": { "type": "integer", "minimum": 0 }
+                }
+            }
+        }
+    });
+    // A failed search (bad source, unreachable, not offline-cached) reports an empty object.
+    json!({ "anyOf": [{ "type": "object", "maxProperties": 0 }, full] })
 }
 
 /// `dots lint` data: what was checked and how many problems were found (the problems

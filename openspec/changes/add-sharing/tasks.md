@@ -4,7 +4,7 @@ Moved from `implement-dots-v1` group 9 on 2026-12-01 (old numbers noted).
 
 ## 1. Sources and adding
 
-- [ ] 1.1 (was 9.1) Implement source parsing (`owner/repo`, `github:…@ref`, `git+ssh`, local path), the remote mirror cache, and `dots search`. Verify against a local fixture remote.
+- [x] 1.1 (was 9.1) Implement source parsing (`owner/repo`, `github:…@ref`, `git+ssh`, local path), the remote mirror cache, and `dots search`. Verify against a local fixture remote.
 - [ ] 1.2 (was 9.2) Implement `add bundle|pkg` in follow mode: upstream entries, lock pin, namespacing, `--as`, the wrong-kind error and upstream resolution isolation (chains, cycles). Verify the follow-a-bundle, wrong-kind, local-name-taken and chained-upstreams scenarios.
 - [ ] 1.3 (was 9.3) Implement `add --copy` with `[origin]`. Verify the source-disappears scenario.
 - [ ] 1.4 (was 9.4) Implement the real-machine preview (package and file verdicts, the headline counts, read-only, `--dry-run`, `--exclude`). Verify the existing-unmanaged-install, replace-with-diff and unknown-copy-on-PATH scenarios.
