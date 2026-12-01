@@ -36,7 +36,9 @@
                 "enum": [
                   "source",
                   "file",
-                  "download"
+                  "download",
+                  "upstream",
+                  "pin"
                 ]
               },
               "source": {

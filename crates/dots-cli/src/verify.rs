@@ -28,6 +28,19 @@ struct Check {
 }
 
 impl Check {
+    fn from_finding(f: integrity::Finding) -> Check {
+        Check {
+            kind: f.kind,
+            item: f.item,
+            subject: f.subject,
+            status: f.status,
+            expected: f.expected,
+            actual: f.actual,
+            source: f.source,
+            detail: f.detail,
+        }
+    }
+
     fn to_json(&self) -> Value {
         json!({
             "kind": self.kind,
@@ -107,6 +120,20 @@ pub fn run(ctx: &Context, item: Option<&str>) -> Report {
                 source: "dots.lock [[content]] (tree hash at the locked rev)".into(),
                 detail,
             });
+        }
+    }
+
+    // The repo as `apply` sees it: followed packages and overrides included, which is where a
+    // follower's pin on an upstream's file lives.
+    let resolved = crate::context::load_repo(ctx, None).ok().map(|rc| rc.repo);
+    // Followed upstreams: the unpacked copy of each locked item, against the lock's tree id.
+    for f in integrity::check_upstreams(dirs, &lock, item) {
+        checks.push(Check::from_finding(f));
+    }
+    // Author pins: `[integrity]` hashes of a package's files or tree.
+    if let Some(repo) = resolved.as_ref().or(repo.as_ref()) {
+        for f in integrity::check_pins(repo, item) {
+            checks.push(Check::from_finding(f));
         }
     }
 
@@ -302,13 +329,17 @@ fn report(checks: Vec<Check>, item: Option<&str>, warnings: Vec<Diagnostic>) -> 
         );
         for c in checks.iter().filter(|c| c.status == "mismatch") {
             r.push(Block::text(format!(
-                "{} {} ({})\n  expected {}  (from {})\n  actual   {}",
+                "{} {} ({})\n  expected {}  (from {})\n  actual   {}{}",
                 c.kind,
                 c.item,
                 c.subject,
                 c.expected.as_deref().unwrap_or("-"),
                 c.source,
                 c.actual.as_deref().unwrap_or("-"),
+                c.detail
+                    .as_deref()
+                    .map(|d| format!("\n  {d}"))
+                    .unwrap_or_default(),
             )));
         }
         r.errors = errors;

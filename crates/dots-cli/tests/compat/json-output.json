@@ -2449,7 +2449,7 @@
       "data.checks[].detail": {"required":true,"types":"null|string"},
       "data.checks[].expected": {"required":true,"types":"null|string"},
       "data.checks[].item": {"required":true,"types":"string"},
-      "data.checks[].kind": {"required":true,"types":"enum","values":["download","file","source"]},
+      "data.checks[].kind": {"required":true,"types":"enum","values":["download","file","pin","source","upstream"]},
       "data.checks[].source": {"required":true,"types":"string"},
       "data.checks[].status": {"required":true,"types":"enum","values":["changed","mismatch","missing","ok","unverified"]},
       "data.checks[].subject": {"required":true,"types":"string"},

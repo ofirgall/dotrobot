@@ -15,6 +15,7 @@
 //! It depends on `dots-core` (diagnostics) and `dots-model` (the repo model), and on nothing
 //! that renders, so the CLI, the TUI and the engine can all use it.
 
+mod dirtree;
 mod git;
 mod spec;
 mod store;

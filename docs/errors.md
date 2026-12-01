@@ -415,6 +415,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: pulling `{source}` to {rev} was stopped: {detail}; dots.lock is unchanged
 - Hint: Fix what is named below (or pull a different rev with `--to`), then pull again.
 
+## `upstream-history-rewritten`
+
+- Message: `{alias}` was rewritten upstream: the pinned {pinned} is not an ancestor of {head}, and {head} is not one of the pinned's
+- Hint: The pinned content is still unpacked here and unchanged, so nothing breaks. Review what {head} brings (`dots pull {alias} --dry-run`) before accepting it.
+
 ## `pull-gone-upstream`
 
 - Message: {item} no longer exists at `{path}` in the source at {rev}

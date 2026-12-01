@@ -86,6 +86,13 @@ pub fn problems(ctx: &Context, root: &Path, lock: &Lock) -> (Option<RepoCtx>, Ve
                         .filter(|d| d.code == "patch-does-not-apply"),
                 );
             }
+            // An author pin the new content no longer meets (`integrity-mismatch`).
+            stale.extend(
+                crate::integrity::check_pins(&rc.repo, None)
+                    .into_iter()
+                    .filter(crate::integrity::Finding::is_mismatch)
+                    .map(|f| f.diagnostic()),
+            );
             (Some(rc), stale)
         }
     }
@@ -412,6 +419,24 @@ impl Job<'_> {
                 .and_then(|p| self.store.count_between(&resolved, p, &commit))
         );
 
+        // A force-push: the pinned commit and the new one are not on one line of history.
+        if let Some(p) = pinned.as_deref() {
+            let git = self.store.git();
+            let mirror = Some(resolved.mirror.as_path());
+            let on_line =
+                |a: &str, b: &str| git.succeeds(mirror, &["merge-base", "--is-ancestor", a, b]);
+            if !on_line(p, &commit) && !on_line(&commit, p) {
+                self.warnings.push(Diagnostic::from_code(
+                    "upstream-history-rewritten",
+                    &[
+                        ("alias", &alias),
+                        ("pinned", short(p)),
+                        ("head", short(&commit)),
+                    ],
+                ));
+            }
+        }
+
         // The repo at the new rev, against what is wrong today.
         let mut candidate = self.lock.clone();
         match candidate.upstream.iter_mut().find(|r| r.alias == alias) {
@@ -433,7 +458,17 @@ impl Job<'_> {
                     .iter()
                     .filter(|d| d.code == "stale-override")
                     .count();
-                let detail = if stale > 0 {
+                let pinned = blockers
+                    .iter()
+                    .filter(|d| d.code == "integrity-mismatch")
+                    .count();
+                let detail = if pinned > 0 {
+                    format!(
+                        "{} no longer {} the content",
+                        plural(pinned, "pin", "pins"),
+                        if pinned == 1 { "matches" } else { "match" }
+                    )
+                } else if stale > 0 {
                     format!(
                         "{} no longer {} to anything",
                         plural(stale, "override", "overrides"),
@@ -492,6 +527,29 @@ impl Job<'_> {
             row.rev = Some(commit.clone());
             row.tree = Some(tree);
             rows.push(row);
+        }
+        // What was unpacked for the new rev must be what the mirror has: the hash of the
+        // checkout against the tree id the lock is about to record.
+        let row_refs: Vec<&ContentRow> = rows.iter().collect();
+        let tampered: Vec<Diagnostic> =
+            crate::integrity::check_rows(&ctx.dirs, &alias, &commit, &row_refs, None)
+                .into_iter()
+                .filter(crate::integrity::Finding::is_mismatch)
+                .map(|f| f.diagnostic())
+                .collect();
+        if !tampered.is_empty() {
+            self.errors.push(Diagnostic::from_code(
+                "pull-stopped",
+                &[
+                    ("source", &alias),
+                    ("rev", short(&commit)),
+                    ("detail", "the unpacked content does not match its hash"),
+                ],
+            ));
+            self.errors.extend(tampered);
+            node["status"] = json!("blocked");
+            self.sources.push(node);
+            return Ok(());
         }
         for row in crate::sources::rows_of(&self.lock, &alias) {
             if !keep.contains(&row.item)

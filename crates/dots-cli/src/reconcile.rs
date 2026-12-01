@@ -539,6 +539,12 @@ pub(crate) fn apply_inner_with(
     if !errors.is_empty() {
         return none(failure(command, ExitCode::Error, errors, warnings));
     }
+    // Changed upstream content or a failed author pin: nothing is installed on top of it.
+    let active: BTreeSet<String> = p.resolution.active().map(|r| r.name.clone()).collect();
+    let refused = crate::integrity::refusals(&ctx.dirs, &p.rc.repo, &p.lock, &active);
+    if !refused.is_empty() {
+        return none(failure(command, ExitCode::Error, refused, warnings));
+    }
     // A package whose check hung has unknown state: acting on a guess (an install over what
     // may be there) is worse than stopping, so nothing is applied until it answers.
     if !p.problems.errors.is_empty() {

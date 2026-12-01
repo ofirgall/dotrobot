@@ -475,6 +475,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "upstream-history-rewritten",
+        "`{alias}` was rewritten upstream: the pinned {pinned} is not an ancestor of {head}, and {head} is not one of the pinned's",
+        "The pinned content is still unpacked here and unchanged, so nothing breaks. Review what {head} brings (`dots pull {alias} --dry-run`) before accepting it.",
+        []
+    ),
+    def!(
         "pull-gone-upstream",
         "{item} no longer exists at `{path}` in the source at {rev}",
         "Your copy is left as it is; delete it, or keep it as a local package.",

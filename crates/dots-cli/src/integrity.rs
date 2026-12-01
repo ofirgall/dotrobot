@@ -165,6 +165,267 @@ pub fn mismatch_diag(item: &str, expected: &str, actual: &str, source: &str) -> 
     })
 }
 
+// ------------------------------------------------------------------ upstream content hashes
+
+/// One recomputed hash of a followed upstream's content or of an author pin, with where the
+/// expectation came from. `status` is `ok`, `mismatch` or `unverified`.
+#[derive(Debug, Clone)]
+pub struct Finding {
+    /// `upstream` (a `[[content]]` row of a followed item) or `pin` (an `[integrity]` pin).
+    pub kind: &'static str,
+    pub item: String,
+    pub subject: String,
+    pub status: &'static str,
+    pub expected: Option<String>,
+    pub actual: Option<String>,
+    pub source: String,
+    pub detail: Option<String>,
+}
+
+impl Finding {
+    pub fn is_mismatch(&self) -> bool {
+        self.status == "mismatch"
+    }
+
+    /// The `integrity-mismatch` error of a mismatching finding.
+    pub fn diagnostic(&self) -> Diagnostic {
+        mismatch_diag(
+            &self.item,
+            self.expected.as_deref().unwrap_or("-"),
+            self.actual.as_deref().unwrap_or("-"),
+            &self.source,
+        )
+    }
+}
+
+const UPSTREAM_SOURCE: &str = "dots.lock [[content]] (the upstream's git tree at the locked rev)";
+
+/// Does `only` (a `verify <item>` argument) name this followed item: its `[[content]]` id, its
+/// alias or its name in the upstream?
+fn names_item(only: Option<&str>, alias: &str, id: &str, name: &str) -> bool {
+    only.is_none_or(|o| o == id || o == alias || o == name)
+}
+
+/// Recompute the git tree (or blob, for a bundle) of every followed item that `rows` records
+/// for `alias`, from the checkout dots unpacked at `<data>/upstreams/<alias>/<rev>/`. A checkout
+/// whose bytes were changed after it was unpacked, or a row that does not describe the pinned
+/// rev's content (a rewritten or hand-edited lock), is a `mismatch`. A missing checkout is
+/// `unverified`: the next load unpacks it again from the mirror.
+pub fn check_rows(
+    dirs: &dots_core::Dirs,
+    alias: &str,
+    rev: &str,
+    rows: &[&ContentRow],
+    only: Option<&str>,
+) -> Vec<Finding> {
+    let checkout = dirs.upstream(alias, rev);
+    let git = dots_source::Git::find().ok();
+    let mut out = Vec::new();
+    for row in rows {
+        let Some((kind, name, path)) = crate::sources::content_item(&row.item, alias) else {
+            continue;
+        };
+        if !names_item(only, alias, &row.item, &name) {
+            continue;
+        }
+        let mut f = Finding {
+            kind: "upstream",
+            item: row.item.clone(),
+            subject: format!("{alias} @ {}", short(rev)),
+            status: "unverified",
+            expected: row.tree.clone(),
+            actual: None,
+            source: UPSTREAM_SOURCE.into(),
+            detail: None,
+        };
+        let Some(expected) = row.tree.clone() else {
+            continue;
+        };
+        if row.rev.as_deref() != Some(rev) {
+            f.detail = Some(format!(
+                "the row was recorded at {}, not at the pinned rev",
+                row.rev.as_deref().map_or("-", short)
+            ));
+            out.push(f);
+            continue;
+        }
+        if !checkout.is_dir() {
+            f.detail = Some("the checkout is not on this machine yet (apply unpacks it)".into());
+            out.push(f);
+            continue;
+        }
+        let Some(git) = &git else {
+            f.detail = Some("git is not available".into());
+            out.push(f);
+            continue;
+        };
+        let at = checkout.join(&path);
+        let actual = match kind {
+            dots_model::ItemKind::Package => git.tree_id_of_dir(&at),
+            dots_model::ItemKind::Bundle => git.blob_id_of_file(&at),
+        };
+        match actual {
+            Ok(a) if a == expected => {
+                f.status = "ok";
+                f.actual = Some(a);
+            }
+            Ok(a) => {
+                f.status = "mismatch";
+                f.actual = Some(a);
+                f.detail = Some(format!(
+                    "the unpacked copy of {alias} at {} differs from what the lock recorded",
+                    short(rev)
+                ));
+            }
+            Err(e) if !at.exists() => {
+                f.status = "mismatch";
+                f.actual = Some("missing".into());
+                f.detail = Some(format!("{} is gone from the checkout ({e})", path));
+            }
+            Err(e) => f.detail = Some(format!("could not hash it: {e}")),
+        }
+        out.push(f);
+    }
+    out
+}
+
+/// [`check_rows`] for every pinned upstream of `lock`.
+pub fn check_upstreams(dirs: &dots_core::Dirs, lock: &Lock, only: Option<&str>) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for up in &lock.upstream {
+        let rows = crate::sources::rows_of(lock, &up.alias);
+        out.extend(check_rows(dirs, &up.alias, &up.rev, &rows, only));
+    }
+    out
+}
+
+// ------------------------------------------------------------------ author pins
+
+/// The `tree` pin of a package: the SHA-256 of its `sha256sum` listing, that is one
+/// `<hex>  <path>` line per file under the package directory (paths relative to it, `/`
+/// separators, sorted bytewise), without the top-level `package.toml`, which can hold the pin
+/// itself. `None` when the directory cannot be read.
+pub fn pin_tree_hash(dir: &Path) -> Option<String> {
+    fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, String)>) -> Option<()> {
+        for e in std::fs::read_dir(dir).ok()?.filter_map(Result::ok) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let path = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
+            if e.path().is_dir() {
+                walk(&e.path(), &path, out)?;
+            } else if !(rel.is_empty() && name == "package.toml") {
+                out.push((path, sha256_hex(&std::fs::read(e.path()).ok()?)));
+            }
+        }
+        Some(())
+    }
+    let mut files = Vec::new();
+    walk(dir, "", &mut files)?;
+    files.sort();
+    let listing: String = files.iter().map(|(p, h)| format!("{h}  {p}\n")).collect();
+    Some(format!("sha256:{}", sha256_hex(listing.as_bytes())))
+}
+
+const PIN_SOURCE: &str = "the package's [integrity] pin (package.toml or an override)";
+
+/// Check every `[integrity]` author pin (`"<path>" = "sha256:..."` and `tree`) of the packages
+/// of `repo` (only the package `only`, when given) against the files under the package
+/// directory, which for a followed package is the pinned checkout. A pin that is not a SHA-256,
+/// or whose file is gone, is a mismatch too.
+pub fn check_pins(repo: &Repo, only: Option<&str>) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for (name, p) in &repo.packages {
+        let Some(dots_model::Integrity::Pins(pins)) = &p.integrity else {
+            continue;
+        };
+        if only.is_some_and(|o| o != name) {
+            continue;
+        }
+        for (key, want) in pins {
+            let subject = if key == "tree" {
+                format!("packages/{name} (tree)")
+            } else {
+                format!("packages/{name}/{key}")
+            };
+            let mut f = Finding {
+                kind: "pin",
+                item: name.clone(),
+                subject,
+                status: "mismatch",
+                expected: Some(want.clone()),
+                actual: None,
+                source: PIN_SOURCE.into(),
+                detail: None,
+            };
+            let Some(expected) = dots_providers::verify::normalize_hash(want) else {
+                f.detail = Some("the pin is not a `sha256:` hash of 64 hex digits".into());
+                out.push(f);
+                continue;
+            };
+            f.expected = Some(format!("sha256:{expected}"));
+            let actual = if key == "tree" {
+                pin_tree_hash(&p.dir)
+            } else if is_inside(key) {
+                std::fs::read(p.dir.join(key))
+                    .ok()
+                    .map(|b| format!("sha256:{}", sha256_hex(&b)))
+            } else {
+                f.detail = Some("the pinned path is not inside the package".into());
+                out.push(f);
+                continue;
+            };
+            match actual {
+                Some(a) if a == f.expected.clone().unwrap_or_default() => {
+                    f.status = "ok";
+                    f.actual = Some(a);
+                }
+                Some(a) => f.actual = Some(a),
+                None => {
+                    f.actual = Some("missing".into());
+                    f.detail = Some("the pinned file is not in the package".into());
+                }
+            }
+            out.push(f);
+        }
+    }
+    out
+}
+
+/// What stops an `apply` before anything runs: a followed upstream whose unpacked content no
+/// longer matches the lock, and an author pin of a package in the resolved set that its files
+/// no longer meet (`integrity-mismatch` each, naming the item and both hashes).
+pub fn refusals(
+    dirs: &dots_core::Dirs,
+    repo: &Repo,
+    lock: &Lock,
+    active: &std::collections::BTreeSet<String>,
+) -> Vec<Diagnostic> {
+    let mut out: Vec<Diagnostic> = check_upstreams(dirs, lock, None)
+        .into_iter()
+        .filter(Finding::is_mismatch)
+        .map(|f| f.diagnostic())
+        .collect();
+    out.extend(
+        check_pins(repo, None)
+            .into_iter()
+            .filter(|f| f.is_mismatch() && active.contains(&f.item))
+            .map(|f| f.diagnostic()),
+    );
+    out
+}
+
+/// A relative path with no `..`, root or prefix component.
+fn is_inside(p: &str) -> bool {
+    use std::path::Component;
+    !p.is_empty()
+        && Path::new(p)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

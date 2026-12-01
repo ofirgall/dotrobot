@@ -1176,7 +1176,7 @@ fn verify_data_schema() -> Value {
                     "required": ["kind", "item", "subject", "status", "expected", "actual",
                                  "source", "detail"],
                     "properties": {
-                        "kind": { "enum": ["source", "file", "download"] },
+                        "kind": { "enum": ["source", "file", "download", "upstream", "pin"] },
                         "item": { "type": "string" },
                         "subject": { "type": "string" },
                         "status": { "enum": ["ok", "mismatch", "changed", "missing", "unverified"] },
