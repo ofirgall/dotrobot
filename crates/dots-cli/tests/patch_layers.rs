@@ -128,7 +128,12 @@ fn followed(s: &Sandbox) -> GitRepo {
     r.write("packages/shell/rc", RC);
     r.write("packages/shell/profile", PROFILE);
     r.commit("first");
-    let o = s.run(&["add", "bundle", &format!("{}:all", r.dir.display()), "--yes"]);
+    let o = s.run(&[
+        "add",
+        "bundle",
+        &format!("{}:all", r.dir.display()),
+        "--yes",
+    ]);
     assert_eq!(o.code, 0, "{}", o.all());
     r
 }
@@ -149,4 +154,82 @@ fn a_patch_layers_over_a_followed_file() {
     assert!(rc.contains("alias la='ls -a'"), "{rc}");
     // The unpatched file is still a link into the checkout.
     assert!(s.is_link(".zprofile"));
+}
+
+const STALE_PATCH: &str = "@@ -1,3 +1,3 @@\n # friend's zshrc\n-export EDITOR=emacs\n+export EDITOR=nvim\n alias ll='ls -l'\n";
+
+#[test]
+fn a_patch_that_does_not_apply_writes_nothing_of_its_package() {
+    let s = sandbox();
+    followed(&s);
+    s.write(PATCH_REL, STALE_PATCH);
+    let o = s.run(&["apply", "--yes"]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    let all = o.all();
+    assert!(all.contains("patch-does-not-apply"), "{all}");
+    assert!(
+        all.contains(".zshrc.patch") && all.contains("hunk 1"),
+        "{all}"
+    );
+    // Neither file of the package was written, not even the one with no patch.
+    assert!(!s.home.join(".zshrc").exists(), "{all}");
+    assert!(!s.home.join(".zprofile").exists(), "{all}");
+}
+
+fn pull(s: &Sandbox, args: &[&str]) -> (i32, Value) {
+    let mut a = vec!["pull"];
+    a.extend_from_slice(args);
+    s.json_valid(&a)
+}
+
+#[test]
+fn a_patch_that_goes_stale_on_pull_stops_it_and_changes_nothing() {
+    let s = sandbox();
+    let r = followed(&s);
+    s.write(PATCH_REL, EDITOR_PATCH);
+    assert_eq!(s.run(&["apply", "--yes"]).code, 0);
+    let (lock, shown) = (s.read("dots.lock"), s.home_read(".zshrc"));
+    assert!(shown.contains("EDITOR=nvim"), "{shown}");
+
+    // The friend rewrites the line the patch removes (and touches the other file too).
+    r.write("packages/shell/rc", &RC.replace("EDITOR=vim", "EDITOR=hx"));
+    r.write("packages/shell/profile", "export LANG=C.UTF-8\n");
+    r.commit("hx");
+    let (code, doc) = pull(&s, &["--yes"]);
+    assert_ne!(code, 0, "{doc:#}");
+    let all = doc["errors"].to_string();
+    assert!(all.contains("patch-does-not-apply"), "{all}");
+    assert!(
+        all.contains(".zshrc.patch") && all.contains("hunk 1"),
+        "{all}"
+    );
+    assert_eq!(s.read("dots.lock"), lock);
+    assert_eq!(s.home_read(".zshrc"), shown);
+    assert_eq!(s.home_read(".zprofile"), PROFILE);
+
+    // Re-making the patch against the new text lets the pull through.
+    s.write(
+        PATCH_REL,
+        &EDITOR_PATCH.replace("-export EDITOR=vim", "-export EDITOR=hx"),
+    );
+    let (code, doc) = pull(&s, &["--yes"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(s.run(&["apply", "--yes"]).code, 0);
+    assert!(s.home_read(".zshrc").contains("EDITOR=nvim"));
+    assert_eq!(s.home_read(".zprofile"), "export LANG=C.UTF-8\n");
+}
+
+#[test]
+fn a_pull_that_leaves_the_patched_lines_alone_goes_through() {
+    let s = sandbox();
+    let r = followed(&s);
+    s.write(PATCH_REL, EDITOR_PATCH);
+    assert_eq!(s.run(&["apply", "--yes"]).code, 0);
+    r.write("packages/shell/rc", &format!("{RC}export NEW=1\n"));
+    r.commit("append");
+    let (code, doc) = pull(&s, &["--yes"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(s.run(&["apply", "--yes"]).code, 0);
+    let rc = s.home_read(".zshrc");
+    assert!(rc.contains("EDITOR=nvim") && rc.contains("export NEW=1"), "{rc}");
 }

@@ -351,6 +351,7 @@ impl RepoFiles<'_> {
             }
             steps.push(unresolved_step(&name, &entry, d, ctx));
         }
+        hold_back_patch_failures(&mut steps, &mut unresolved);
         (steps, unresolved)
     }
 }
@@ -606,6 +607,28 @@ impl RepoFiles<'_> {
     }
 }
 
+/// The code of a patch layer that no longer applies to its source.
+const PATCH_FAILED: &str = "patch-does-not-apply";
+
+/// A package whose patch layers do not apply is all-or-nothing: of its file steps only the
+/// failed ones stay (they carry the error), so none of its other files is written or removed
+/// while the package is in that state.
+fn hold_back_patch_failures(
+    steps: &mut Vec<dots_files::FileStep>,
+    unresolved: &mut BTreeSet<String>,
+) {
+    let broken: BTreeSet<String> = steps
+        .iter()
+        .filter(|s| s.error.as_ref().is_some_and(|d| d.code == PATCH_FAILED))
+        .map(|s| s.package.clone())
+        .collect();
+    if broken.is_empty() {
+        return;
+    }
+    steps.retain(|s| !broken.contains(&s.package) || s.action == Action::Failed);
+    unresolved.extend(broken);
+}
+
 /// `path` is a symlink whose target does not exist.
 fn is_dangling_link(path: &std::path::Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
@@ -685,6 +708,8 @@ impl FilesPhase for RepoFiles<'_> {
         let ctx = self.ctx(req);
         for s in steps {
             let started = Instant::now();
+            // A patch that no longer applies is reported as itself, not as a failed write.
+            let mut error = None;
             let (ok, note) = match s.payload.get::<Planned>() {
                 None => (
                     false,
@@ -694,13 +719,18 @@ impl FilesPhase for RepoFiles<'_> {
                     Ok(()) => (true, None),
                     Err(e) => (false, Some(e)),
                 },
-                Some(Planned::File(fs)) => result_of(dots_files::apply(fs, &ctx)),
+                Some(Planned::File(fs)) => {
+                    let out = dots_files::apply(fs, &ctx);
+                    error = out.error.clone().filter(|d| d.code == PATCH_FAILED);
+                    result_of(out)
+                }
                 Some(Planned::Deferred(package)) => self.apply_deferred(package, &ctx),
             };
             done(FileStepResult {
                 step: s.clone(),
                 ok,
                 detail: note,
+                error,
                 dur_ms: started.elapsed().as_millis() as u64,
             });
         }

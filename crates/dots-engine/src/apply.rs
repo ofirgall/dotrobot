@@ -2065,16 +2065,18 @@ fn apply_file_steps(
             reason: None,
         });
         if !r.ok {
-            run.errors.push(Diagnostic::from_code(
-                "write-failed",
-                &[
-                    ("path", &r.step.dst),
-                    (
-                        "detail",
-                        r.detail.as_deref().unwrap_or("file action failed"),
-                    ),
-                ],
-            ));
+            run.errors.push(r.error.clone().unwrap_or_else(|| {
+                Diagnostic::from_code(
+                    "write-failed",
+                    &[
+                        ("path", &r.step.dst),
+                        (
+                            "detail",
+                            r.detail.as_deref().unwrap_or("file action failed"),
+                        ),
+                    ],
+                )
+            }));
         }
         files_done.push(r);
     });
