@@ -100,21 +100,10 @@ the supervisor runs; a task starts once its wave's dependencies are merged.
 - [x] 8.3 Freeze the compatibility baseline: JSON schemas, exit codes and file `schema = 1`. Add a test that fails when a schema changes without a version bump.
 - [x] 8.4 Zero open bugs, all non-v1.1 spec scenarios passing, clippy clean on macOS and Linux (CI). Tag `v1.0.0`, with Windows marked as a preview (done 2026-12-01). `v1.0.0-rc.1` released (pre-release; installer verified on macOS); CI green on ubuntu and macos. The PC and the Air are not required (decided 2026-12-01; Windows is in `full-windows-support`).
 
-## 9. v1.1: sharing (deferred)
+## 9. v1.1: sharing
 
-Not part of v1. Kept here unchanged until v1 ships, then moved to its own change.
-
-- [ ] 9.1 (was 6.1) Implement source parsing (`owner/repo`, `github:…@ref`, `git+ssh`, local path), the remote mirror cache, and `dots search`. Verify against a local fixture remote.
-- [ ] 9.2 (was 6.2) Implement `add bundle|pkg` in follow mode: upstream entries, lock pin, namespacing, `--as`, the wrong-kind error and upstream resolution isolation (chains, cycles). Verify the follow-a-bundle, wrong-kind, local-name-taken and chained-upstreams scenarios.
-- [ ] 9.3 (was 6.3) Implement `add --copy` with `[origin]`. Verify the source-disappears scenario.
-- [ ] 9.4 (was 6.4) Implement the real-machine preview (package and file verdicts, the headline counts, read-only, `--dry-run`, `--exclude`). Verify the existing-unmanaged-install, replace-with-diff and unknown-copy-on-PATH scenarios.
-- [ ] 9.5 (was 6.5) Implement the code review (scripts, hooks, checks and skills, with line counts and the `v` viewer), `trust = "review"` and `scripts = "deny"`. Verify the pull-with-changed-script and declarative-only-upstream scenarios.
-- [ ] 9.6 (was 6.6) Implement `dots sources` and `dots pull` (followed rev bump, 3-way merge for copies, stale-override stop, `--to`). Verify the behind-upstream, stale-override-stops-pull and pin-to-rev scenarios.
-- [ ] 9.7 (was 6.7) Implement `eject` and `uneject`. Verify the eject-followed-package and free-text-edit-blocks-uneject scenarios.
-- [ ] 9.8 (was 6.8) Implement patch layers (no fuzz, atomic, the `patch-does-not-apply` error) and `adopt --as-patch`. Verify the stale-patch scenario.
-- [ ] 9.9 The parts of 6.9 and 6.12 that need sources: author pins, upstream content hashes, trialling a package from a source.
+Moved to the `add-sharing` change on 2026-12-01 (tasks 9.1 to 9.9 there as 1.1 to 2.4).
 
 ## Workflow follow-up
 
-- Archive the v1 part of the change once group 8 is done; move group 9 into its own change (`add-sharing`).
-- After archiving, confirm that `openspec/specs/` contains all 24 capabilities.
+- Done 2026-12-01: group 9 moved to `add-sharing`; specs were synced into `openspec/specs/` before archiving (with `sharing-sources` moved out, since it ships in v1.1).
