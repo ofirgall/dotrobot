@@ -78,10 +78,12 @@ pub fn kind(argv: &[String]) -> Kind {
 
 /// Commands whose data comes from TTL caches and accept `--refresh` (`Ctrl-r`).
 pub fn supports_refresh(argv: &[String]) -> bool {
-    matches!(
-        argv.first().map(String::as_str),
-        Some("status" | "outdated")
-    )
+    match argv.first().map(String::as_str) {
+        Some("status" | "outdated" | "doctor" | "bins" | "which") => true,
+        // Only the list takes it, not `todo done <id>` and friends.
+        Some("todo") => argv.get(1).is_none_or(|a| a.starts_with('-')),
+        _ => false,
+    }
 }
 
 /// `argv` plus `--refresh`, for the commands that take it.
@@ -128,6 +130,11 @@ mod tests {
             with_refresh(&v(&["status", "--all"])),
             v(&["status", "--all", "--refresh"])
         );
-        assert_eq!(with_refresh(&v(&["todo"])), v(&["todo"]));
+        assert_eq!(with_refresh(&v(&["todo"])), v(&["todo", "--refresh"]));
+        assert_eq!(
+            with_refresh(&v(&["todo", "done", "x"])),
+            v(&["todo", "done", "x"])
+        );
+        assert_eq!(with_refresh(&v(&["log"])), v(&["log"]));
     }
 }
