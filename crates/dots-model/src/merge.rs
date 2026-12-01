@@ -17,12 +17,12 @@ use crate::effective::{Prov, RawErr, RawMiss};
 use crate::spans::Spans;
 
 /// Top-level arrays whose entries are addressed by a key and merged entry by entry.
-fn keyed_array(path: &str) -> bool {
+pub(crate) fn keyed_array(path: &str) -> bool {
     matches!(path, "files" | "defaults" | "registry" | "xdg")
 }
 
 /// Tables whose entries are keyed objects that `remove = true` deletes.
-fn keyed_map(path: &str) -> bool {
+pub(crate) fn keyed_map(path: &str) -> bool {
     matches!(
         path,
         "providers" | "settings" | "members" | "tags" | "paths" | "platforms" | "provider"

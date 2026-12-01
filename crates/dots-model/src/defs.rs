@@ -357,6 +357,7 @@ const UPSTREAM: Ty = Ty::Table(&[
     ("import", STRS),
     ("rename", Ty::Map(&Ty::Str)),
     ("exclude", STRS),
+    ("ejected", STRS),
     ("trust", Ty::Enum(&["review", "auto"])),
     ("scripts", Ty::Enum(&["allow", "deny"])),
     ("integrity", Ty::Enum(INTEGRITY)),

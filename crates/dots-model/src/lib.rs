@@ -8,6 +8,7 @@ mod address;
 mod defs;
 mod effective;
 mod explain;
+mod express;
 mod follow;
 mod load;
 mod machine;
@@ -28,6 +29,8 @@ pub use effective::{
     EffObject, EffectiveInfo, Located, Miss, OverrideFile, OverrideLocation, PlatformKeyRef, Prov,
     Scope, Source,
 };
+pub use effective::merge_override;
+pub use express::{Expressed, express, to_toml};
 pub use explain::{Change, Origin, RenderLine, Rendered};
 pub use follow::{FollowedUpstream, Follows, ItemKind, UpstreamLayer, closure_of, parse_import};
 pub use load::SUPPORTED_SCHEMA;

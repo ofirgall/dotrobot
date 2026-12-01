@@ -99,6 +99,9 @@ pub struct Follows {
     pub defs: BTreeMap<String, Value>,
     /// `[settings]` of the upstreams' `dots.toml`: the `upstream` settings scope.
     pub settings: SettingValues,
+    /// Items an `[[upstream]]` lists in `ejected` whose local copy exists: the key here, per
+    /// kind. They are local items now; the upstream no longer supplies them.
+    pub ejected: BTreeSet<(ItemKind, String)>,
 }
 
 impl Follows {
@@ -200,8 +203,37 @@ impl Repo {
             };
         }
 
+        // Taken over with `dots eject`: the local copy is the item (when there is one).
+        let mut taken: BTreeSet<(ItemKind, String)> = BTreeSet::new();
+        for e in &entry.ejected {
+            let Some((kind, name)) = parse_import(e) else {
+                errors.push(Diagnostic::from_code(
+                    "upstream-import-invalid",
+                    &[("alias", &alias), ("import", e)],
+                ));
+                continue;
+            };
+            if !closure.contains(&(kind, name.clone())) {
+                continue;
+            }
+            let key = match kind {
+                ItemKind::Package => pkg_map[&name].clone(),
+                ItemKind::Bundle => bundle_map[&name].clone(),
+            };
+            let local = match kind {
+                ItemKind::Package => self.packages.contains_key(&key),
+                ItemKind::Bundle => self.bundles.contains_key(&key),
+            };
+            if local {
+                taken.insert((kind, name));
+            }
+        }
+
         // 4. Collisions: with a local item, and with another upstream's item.
         for (kind, name) in &closure {
+            if taken.contains(&(*kind, name.clone())) {
+                continue;
+            }
             let key = match kind {
                 ItemKind::Package => &pkg_map[name],
                 ItemKind::Bundle => &bundle_map[name],
@@ -242,6 +274,18 @@ impl Repo {
         let renames = pkg_map.iter().any(|(a, b)| a != b) || bundle_map.iter().any(|(a, b)| a != b);
         for (kind, name) in &closure {
             let is_explicit = explicit.contains(&(*kind, name.clone()));
+            if taken.contains(&(*kind, name.clone())) {
+                // A local item now: selected like an import, but not supplied by the upstream.
+                let key = match kind {
+                    ItemKind::Package => pkg_map[name].clone(),
+                    ItemKind::Bundle => bundle_map[name].clone(),
+                };
+                if is_explicit {
+                    self.follows.roots.push((*kind, key.clone()));
+                }
+                self.follows.ejected.insert((*kind, key));
+                continue;
+            }
             let followed = |key_name: &str| Followed {
                 alias: alias.clone(),
                 url: url.clone(),
@@ -333,7 +377,8 @@ impl Repo {
                 ItemKind::Bundle => self.bundles.get(key).and_then(|b| b.followed.as_ref()),
                 ItemKind::Package => self.packages.get(key).and_then(|p| p.followed.as_ref()),
             };
-            if ours.is_none_or(|f| f.alias != alias) {
+            let ejected = self.follows.ejected.contains(&(*kind, key.clone()));
+            if !ejected && ours.is_none_or(|f| f.alias != alias) {
                 continue;
             }
             match kind {
