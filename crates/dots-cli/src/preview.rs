@@ -96,7 +96,6 @@ impl PackageVerdict {
         }
     }
 
-
     fn marker(self) -> Marker {
         match self {
             PackageVerdict::New => Marker::Add,
@@ -135,7 +134,6 @@ impl FileVerdict {
             FileVerdict::Blocked => "blocked",
         }
     }
-
 
     fn marker(self) -> Marker {
         match self {
@@ -303,16 +301,15 @@ impl Preview {
                     .cell(Cell::new(p.verdict.word(), Style::Plain))
                     .cell(Cell::muted(p.note.clone()));
                 if let Some(s) = &p.shadow {
-                    row = row.hint(format!("dots add ... --exclude {}", p.name)).hint(format!(
-                        "{} at {}: {}",
-                        s.bin,
-                        s.path,
-                        shadow_wins(s)
-                    ));
+                    row = row
+                        .hint(format!("dots add ... --exclude {}", p.name))
+                        .hint(format!("{} at {}: {}", s.bin, s.path, shadow_wins(s)));
                 }
                 t.push(row);
             }
-            section = section.block(Block::Section(Section::new("Packages").block(Block::Table(t))));
+            section = section.block(Block::Section(
+                Section::new("Packages").block(Block::Table(t)),
+            ));
         }
         if !self.files.is_empty() {
             let mut t = Table::new()
@@ -410,8 +407,8 @@ pub fn run(
     let wanted: Vec<String> = match targets {
         Targets::Packages(p) => p.clone(),
         Targets::NewlyActive => {
-            let before = load_repo_with(ctx, Some(root), &Candidate::default())
-                .map_err(|(e, _)| e)?;
+            let before =
+                load_repo_with(ctx, Some(root), &Candidate::default()).map_err(|(e, _)| e)?;
             let was = active_set(&before);
             active_set(&rc)
                 .into_iter()
@@ -459,11 +456,10 @@ pub fn run(
     );
 
     let owned = dots_engine::State::load(&ctx.dirs.state_json()).0;
-    let path_dirs: Vec<PathBuf> = std::env::split_paths(
-        pctx.env.get("PATH").map(String::as_str).unwrap_or_default(),
-    )
-    .filter(|d| !d.as_os_str().is_empty())
-    .collect();
+    let path_dirs: Vec<PathBuf> =
+        std::env::split_paths(pctx.env.get("PATH").map(String::as_str).unwrap_or_default())
+            .filter(|d| !d.as_os_str().is_empty())
+            .collect();
 
     let mut active: Vec<String> = Vec::new();
     for name in &wanted {
@@ -509,10 +505,16 @@ pub fn run(
             }
         }
         active.push(name.clone());
-        preview
-            .packages
-            .push(package_line(
-            name, &rc, &resolution, &installed, &failed, &owned, &registry, &pctx, &path_dirs,
+        preview.packages.push(package_line(
+            name,
+            &rc,
+            &resolution,
+            &installed,
+            &failed,
+            &owned,
+            &registry,
+            &pctx,
+            &path_dirs,
             &ctx.dirs.home,
         ));
     }
@@ -624,10 +626,8 @@ fn package_line(
                 }
                 dots_engine::Change::Upgrade(to) | dots_engine::Change::Install(to) => {
                     line.verdict = PackageVerdict::Upgrade;
-                    line.note = format!(
-                        "{via} {v} -> {}",
-                        to.unwrap_or_else(|| "newer".to_string())
-                    );
+                    line.note =
+                        format!("{via} {v} -> {}", to.unwrap_or_else(|| "newer".to_string()));
                 }
                 dots_engine::Change::Downgrade(to) => {
                     line.verdict = PackageVerdict::Upgrade;
@@ -743,12 +743,7 @@ fn provider_bin_dir(
 
 // ----------------------------------------------------------------------------- files
 
-fn file_lines(
-    ctx: &Context,
-    rc: &RepoCtx,
-    res: &Resolution,
-    packages: &[String],
-) -> Vec<FileLine> {
+fn file_lines(ctx: &Context, rc: &RepoCtx, res: &Resolution, packages: &[String]) -> Vec<FileLine> {
     if packages.is_empty() {
         return Vec::new();
     }

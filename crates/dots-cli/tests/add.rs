@@ -596,7 +596,7 @@ fn unavailable_options_are_refused_clearly() {
     let s = sandbox();
     let r = friend(&s);
     let src = format!("{}:cli", path_of(&r));
-    let (code, doc) = s.add_json(&["add", "bundle", &src, "--exclude", "fd", "--yes"]);
+    let (code, doc) = s.add_json(&["add", "bundle", &src, "--copy", "--exclude", "fd", "--yes"]);
     assert_ne!(code, 0);
     assert_eq!(codes(&doc), ["add-option-unavailable"]);
     let (_, doc) = s.add_json(&["add", "bundle", &src, "--no-deps", "--yes"]);

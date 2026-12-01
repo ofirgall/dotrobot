@@ -656,7 +656,7 @@ fn add_data_schema() -> Value {
             "name": { "type": "string" },
             "as": { "type": ["string", "null"] },
             "source": {
-                "type": ["object", "null"],
+                "type": "object",
                 "required": ["input", "url", "kind", "ref", "alias", "rev"],
                 "properties": {
                     "input": { "type": "string" },
@@ -696,7 +696,7 @@ fn add_data_schema() -> Value {
             "files": { "type": "array", "items": { "type": "string" } },
             "not_copied": { "type": "array", "items": { "type": "string" } },
             "commit": { "type": ["string", "null"] },
-            "review": { "anyOf": [{ "type": "null" }, review_schema()] },
+            "review": review_schema(),
             "preview": preview_schema()
         }
     });

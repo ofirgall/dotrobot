@@ -1230,7 +1230,12 @@ fn enable_own(ctx: &Context, a: &Args<'_>, name: &str) -> Report {
             "kind": "bundle",
             "name": name,
             "as": Value::Null,
-            "source": Value::Null,
+            // Enabling your own bundle has no source: the keys stay (the schema is additive),
+            // empty, with the all-zero rev.
+            "source": {
+                "input": "", "url": "", "kind": "local", "ref": Value::Null,
+                "alias": Value::Null, "rev": "0".repeat(40),
+            },
             "items": added.iter().map(Added::to_json).collect::<Vec<_>>(),
             "counts": counts(&added),
             "dry_run": a.dry_run,
@@ -1238,7 +1243,14 @@ fn enable_own(ctx: &Context, a: &Args<'_>, name: &str) -> Report {
             "files": files,
             "not_copied": Vec::<String>::new(),
             "commit": Value::Null,
-            "review": Value::Null,
+            "review": {
+                "source": "", "rev": "0".repeat(40), "previous_rev": Value::Null,
+                "policy": { "trust": "review", "scripts": "allow" },
+                "packages": Vec::<String>::new(), "complete": true, "needs_confirmation": false,
+                "summary": { "new": 0, "changed": 0, "unchanged": 0, "removed": 0, "blocked": 0, "lines": 0 },
+                "items": Vec::<Value>::new(), "removed": Vec::<Value>::new(),
+                "blocked_packages": Vec::<Value>::new(), "unread_plugins": Vec::<Value>::new(),
+            },
             "preview": preview.to_json(),
         })
     };

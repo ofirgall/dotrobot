@@ -171,7 +171,10 @@ fn friend(s: &Sandbox) -> GitRepo {
         "schema = 1\ndescription = \"CLI\"\npackages = [\"fd\", \"ripgrep\", \"fzf\", \"yazi\"]\n",
     );
     r.write("packages/fd/package.toml", &pkg("fd", ""));
-    r.write("packages/ripgrep/package.toml", &pkg("ripgrep", "bins = [\"rg\"]"));
+    r.write(
+        "packages/ripgrep/package.toml",
+        &pkg("ripgrep", "bins = [\"rg\"]"),
+    );
     r.write("packages/fzf/package.toml", &pkg("fzf", "bins = [\"fzf\"]"));
     r.write(
         "packages/yazi/package.toml",
@@ -233,7 +236,10 @@ fn existing_unmanaged_install_is_adopted_and_nothing_is_reinstalled() {
     assert!(!s.repo.join("dots.lock").exists());
 
     // The text report reads the same.
-    let t = s.run("brew", &["add", "bundle", &src, "--dry-run", "--color", "never"]);
+    let t = s.run(
+        "brew",
+        &["add", "bundle", &src, "--dry-run", "--color", "never"],
+    );
     assert_eq!(t.code, 0, "{}{}", t.stdout, t.stderr);
     assert!(t.stdout.contains("On this machine"), "{}", t.stdout);
     assert!(t.stdout.contains("1 adopt"), "{}", t.stdout);
@@ -258,18 +264,29 @@ fn existing_config_that_differs_is_replaced_with_a_diff_and_a_backup() {
     assert!(f["backup"].as_str().unwrap().contains("backup/"), "{f:#}");
     let lines = f["diff"]["lines"].as_array().expect("a diff");
     assert!(
-        lines.iter().any(|l| l["tag"] == "-" && l["text"].as_str().unwrap().contains("1, 2, 3")),
+        lines
+            .iter()
+            .any(|l| l["tag"] == "-" && l["text"].as_str().unwrap().contains("1, 2, 3")),
         "{f:#}"
     );
     assert!(
-        lines.iter().any(|l| l["tag"] == "+" && l["text"].as_str().unwrap().contains("1, 4, 3")),
+        lines
+            .iter()
+            .any(|l| l["tag"] == "+" && l["text"].as_str().unwrap().contains("1, 4, 3")),
         "{f:#}"
     );
     assert_eq!(doc["data"]["preview"]["counts"]["files"]["replace"], 1);
     // The file on disk is untouched.
-    assert!(std::fs::read_to_string(&existing).unwrap().contains("1, 2, 3"));
+    assert!(
+        std::fs::read_to_string(&existing)
+            .unwrap()
+            .contains("1, 2, 3")
+    );
 
-    let t = s.run("brew", &["add", "bundle", &src, "--dry-run", "--color", "never"]);
+    let t = s.run(
+        "brew",
+        &["add", "bundle", &src, "--dry-run", "--color", "never"],
+    );
     assert!(t.stdout.contains("replace"), "{}", t.stdout);
     assert!(t.stdout.contains("backed up first"), "{}", t.stdout);
     assert!(t.stdout.contains("1, 4, 3"), "{}", t.stdout);
@@ -308,15 +325,24 @@ fn unknown_copy_of_a_binary_on_path_is_a_shadow_and_exclude_persists() {
     assert_eq!(fzf["shadow"]["wins"], "existing");
     assert_eq!(doc["data"]["preview"]["counts"]["packages"]["shadow"], 1);
 
-    let t = s.run("brew", &["add", "bundle", &src, "--dry-run", "--color", "never"]);
+    let t = s.run(
+        "brew",
+        &["add", "bundle", &src, "--dry-run", "--color", "never"],
+    );
     assert!(t.stdout.contains("--exclude fzf"), "{}", t.stdout);
     assert!(t.stdout.contains("keeps winning"), "{}", t.stdout);
 
     // `--exclude` is validated, and persisted on the `[[upstream]]` entry.
-    let (code, bad) = s.add_json("brew", &["add", "bundle", &src, "--exclude", "nope", "--yes"]);
+    let (code, bad) = s.add_json(
+        "brew",
+        &["add", "bundle", &src, "--exclude", "nope", "--yes"],
+    );
     assert_eq!(code, 1, "{bad:#}");
     assert_eq!(bad["errors"][0]["code"], "add-exclude-unknown");
-    let (code, doc) = s.add_json("brew", &["add", "bundle", &src, "--exclude", "fzf", "--yes"]);
+    let (code, doc) = s.add_json(
+        "brew",
+        &["add", "bundle", &src, "--exclude", "fzf", "--yes"],
+    );
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(doc["data"]["applied"], true);
     assert!(
@@ -333,7 +359,10 @@ fn unknown_copy_of_a_binary_on_path_is_a_shadow_and_exclude_persists() {
     // fzf stays off this machine: it is not in the resolved set.
     let (_, plan) = s.json("brew", &["plan"]);
     let text = plan.to_string();
-    assert!(text.contains("\"ripgrep\"") && !text.contains("\"fzf\""), "{text}");
+    assert!(
+        text.contains("\"ripgrep\"") && !text.contains("\"fzf\""),
+        "{text}"
+    );
 }
 
 #[test]
@@ -373,7 +402,10 @@ fn a_copy_previews_the_same_way() {
     let (code, doc) = s.add_json("brew", &["add", "bundle", &src, "--copy", "--dry-run"]);
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(doc["data"]["mode"], "copy");
-    assert_eq!(find(&doc, "packages", "name", "ripgrep")["verdict"], "adopt");
+    assert_eq!(
+        find(&doc, "packages", "name", "ripgrep")["verdict"],
+        "adopt"
+    );
     assert_eq!(find(&doc, "packages", "name", "fd")["verdict"], "new");
     assert!(
         doc["data"]["preview"]["files"]
@@ -384,7 +416,10 @@ fn a_copy_previews_the_same_way() {
         "{doc:#}"
     );
     // `--exclude` has no meaning for a copy.
-    let (code, bad) = s.add_json("brew", &["add", "bundle", &src, "--copy", "--exclude", "fd", "--yes"]);
+    let (code, bad) = s.add_json(
+        "brew",
+        &["add", "bundle", &src, "--copy", "--exclude", "fd", "--yes"],
+    );
     assert_eq!(code, 1, "{bad:#}");
     assert_eq!(bad["errors"][0]["code"], "add-option-unavailable");
     assert!(!s.repo.join("bundles").exists());
@@ -396,7 +431,11 @@ fn add_bundle_without_a_source_enables_your_own_bundle() {
     let s = sandbox();
     std::fs::create_dir_all(s.repo.join("bundles")).unwrap();
     std::fs::create_dir_all(s.repo.join("packages/bat")).unwrap();
-    std::fs::write(s.repo.join("bundles/dev.toml"), "schema = 1\ndescription = \"Dev\"\npackages = [\"bat\"]\n").unwrap();
+    std::fs::write(
+        s.repo.join("bundles/dev.toml"),
+        "schema = 1\ndescription = \"Dev\"\npackages = [\"bat\"]\n",
+    )
+    .unwrap();
     std::fs::write(s.repo.join("packages/bat/package.toml"), pkg("bat", "")).unwrap();
     s.brew_has(&[("bat", "0.24.0")]);
 
