@@ -465,6 +465,7 @@ dependencies = [
  "dots-resolve",
  "dots-services",
  "dots-settings",
+ "dots-source",
  "dots-testkit",
  "dots-tui",
  "dots-ui",
@@ -634,6 +635,18 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml_edit",
+]
+
+[[package]]
+name = "dots-source"
+version = "1.0.0"
+dependencies = [
+ "dots-core",
+ "dots-model",
+ "dots-testkit",
+ "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]

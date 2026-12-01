@@ -325,6 +325,56 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: git could not do that: {detail}
 - Hint: Fix the git problem and run the command again.
 
+## `source-invalid`
+
+- Message: `{input}` is not a source: {detail}
+- Hint: A source is `owner/repo`, `github:owner/repo[@ref]`, `git+ssh://host/path`, `git+https://host/path` or a local path (`./dir`, `/abs/dir`, `~/dir`).
+
+## `source-unreachable`
+
+- Message: cannot reach {source}: {detail}
+- Hint: Check the address and your network or credentials. With a cached copy, `--offline` reads that.
+
+## `source-not-cached`
+
+- Message: {source} has not been fetched yet, and --offline forbids fetching it
+- Hint: Run the command once without `--offline`.
+
+## `source-cache-stale`
+
+- Message: could not update {source} ({detail}); using the copy cached earlier
+- Hint: Retry when the source is reachable. Nothing was changed.
+
+## `source-busy`
+
+- Message: another dots process is updating {source}
+- Hint: Wait for it to finish, then retry.
+
+## `source-git-failed`
+
+- Message: git failed while reading {source}: {detail}
+- Hint: Run `git -C {mirror} fsck`, or delete {mirror} so dots fetches it again.
+
+## `git-missing`
+
+- Message: git is needed to read a source and was not found
+- Hint: Install git (`brew install git`, `apt install git`, `winget install Git.Git`) and retry.
+
+## `ref-not-found`
+
+- Message: {source} has no branch, tag or commit `{ref}`
+- Hint: Check the spelling; `git ls-remote {source}` lists what exists.
+
+## `source-not-dots-repo`
+
+- Message: {source} at {rev} is not a dots repository: it has no dots.toml
+- Hint: Point at a repository whose root holds `dots.toml`, `bundles/` and `packages/`.
+
+## `source-entry-skipped`
+
+- Message: {path} in {source} was not unpacked: {detail}
+- Hint: dots skips entries that would land outside the checkout. Nothing from it was used.
+
 ## `bad-root-range`
 
 - Message: `{value}` does not name two roots

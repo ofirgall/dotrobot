@@ -367,6 +367,66 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "source-invalid",
+        "`{input}` is not a source: {detail}",
+        "A source is `owner/repo`, `github:owner/repo[@ref]`, `git+ssh://host/path`, `git+https://host/path` or a local path (`./dir`, `/abs/dir`, `~/dir`).",
+        []
+    ),
+    def!(
+        "source-unreachable",
+        "cannot reach {source}: {detail}",
+        "Check the address and your network or credentials. With a cached copy, `--offline` reads that.",
+        []
+    ),
+    def!(
+        "source-not-cached",
+        "{source} has not been fetched yet, and --offline forbids fetching it",
+        "Run the command once without `--offline`.",
+        []
+    ),
+    def!(
+        "source-cache-stale",
+        "could not update {source} ({detail}); using the copy cached earlier",
+        "Retry when the source is reachable. Nothing was changed.",
+        []
+    ),
+    def!(
+        "source-busy",
+        "another dots process is updating {source}",
+        "Wait for it to finish, then retry.",
+        []
+    ),
+    def!(
+        "source-git-failed",
+        "git failed while reading {source}: {detail}",
+        "Run `git -C {mirror} fsck`, or delete {mirror} so dots fetches it again.",
+        []
+    ),
+    def!(
+        "git-missing",
+        "git is needed to read a source and was not found",
+        "Install git (`brew install git`, `apt install git`, `winget install Git.Git`) and retry.",
+        []
+    ),
+    def!(
+        "ref-not-found",
+        "{source} has no branch, tag or commit `{ref}`",
+        "Check the spelling; `git ls-remote {source}` lists what exists.",
+        []
+    ),
+    def!(
+        "source-not-dots-repo",
+        "{source} at {rev} is not a dots repository: it has no dots.toml",
+        "Point at a repository whose root holds `dots.toml`, `bundles/` and `packages/`.",
+        []
+    ),
+    def!(
+        "source-entry-skipped",
+        "{path} in {source} was not unpacked: {detail}",
+        "dots skips entries that would land outside the checkout. Nothing from it was used.",
+        []
+    ),
+    def!(
         "bad-root-range",
         "`{value}` does not name two roots",
         "Write it as `<a>..<b>`, for example `dots diff main..try-zellij`.",
