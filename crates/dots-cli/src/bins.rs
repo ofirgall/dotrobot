@@ -112,7 +112,7 @@ fn walk_path(dirs: &[PathBuf], only: Option<&str>) -> Vec<(String, PathBuf)> {
 }
 
 /// `…/Cellar/<formula>/<version>/…` belongs to brew's `<formula>`.
-fn cellar_owner(real: &Path) -> Option<String> {
+pub(crate) fn cellar_owner(real: &Path) -> Option<String> {
     let comps: Vec<_> = real.components().collect();
     let i = comps.iter().position(|c| c.as_os_str() == "Cellar")?;
     Some(comps.get(i + 1)?.as_os_str().to_string_lossy().into_owned())

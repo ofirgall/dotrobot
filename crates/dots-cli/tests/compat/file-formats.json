@@ -253,6 +253,8 @@
       "upstream": {"types":"list"},
       "upstream[]": {"types":"table"},
       "upstream[].alias": {"types":"string"},
+      "upstream[].exclude": {"types":"list"},
+      "upstream[].exclude[]": {"types":"string"},
       "upstream[].follow": {"types":"string"},
       "upstream[].import": {"types":"list"},
       "upstream[].import[]": {"types":"string"},

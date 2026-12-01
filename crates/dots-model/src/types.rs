@@ -88,6 +88,10 @@ pub struct Upstream {
     pub follow: Option<String>,
     pub import: Vec<String>,
     pub rename: BTreeMap<String, String>,
+    /// Packages (by name in the upstream, or `pkg:<name>`) that stay off this repo's machines
+    /// although an import brings them in (`dots add --exclude`). They are excluded like the
+    /// machine's `exclude`; a package that another imported one requires is an error.
+    pub exclude: Vec<String>,
     pub trust: Option<String>,
     pub scripts: Option<String>,
     pub integrity: Option<String>,
