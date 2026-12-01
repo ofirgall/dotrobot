@@ -16,7 +16,7 @@ verifies it. `cargo test --workspace` (1504 passed, 0 failed, 4 ignored) and
 | PARTIAL before the audit | 14 |
 | MISSING before the audit | 7 |
 | Tests added by the audit (now COVERED) | 20 scenarios |
-| Still open after the audit | 1 (G1, needs a decision) |
+| Still open after the audit | 0 (G1 resolved by narrowing the spec, 2026-12-01) |
 | Windows-only, deferred to `full-windows-support` | 3 (in that change's delta spec, not in `openspec/specs`) |
 
 Windows behaviour inside `openspec/specs` is unit-testable cross-platform and counts as covered
@@ -42,7 +42,7 @@ Windows behaviour inside `openspec/specs` is unit-testable cross-platform and co
   Options: (a) implement it before v1.0.0 (plan a removal on the replacing package's step, like a
   provider switch's `remove`, plus the case where the replacement is already installed); or
   (b) narrow the requirement for v1 ("drops it from the set; the replaced copy is reported, not
-  removed") and track the uninstall for v1.0.x. Recommendation: (b) for the tag, since removal of
+  removed") and track the uninstall for v1.0.x. Decision (2026-12-01): (b). The spec now says the replaced copy is left installed; the uninstall is a v1.0.x follow-up, listed under known issues in CHANGELOG.md, with the ignored test as its target. Recommendation was: (b) for the tag, since removal of
   undeclared packages is not done anywhere else in v1 either (orphans are only reported).
 
 ### Spec drift (decision needed; specs not edited)

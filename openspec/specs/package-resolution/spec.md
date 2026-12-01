@@ -90,11 +90,11 @@ When a package is already installed by any of its candidate providers, that prov
 ### Requirement: Binary collisions
 Two resolved packages claiming the same binary name or shim SHALL be an error (`binary-collision`), unless:
 - one declares `conflicts`, which makes selecting both the error; or
-- one declares `replaces`, which drops the other from the set and uninstalls it if dots owns it.
+- one declares `replaces`, which drops the other from the set. A copy of the replaced package that is already installed SHALL be left installed; v1.0 does not uninstall it.
 
 #### Scenario: Replaces
 - **WHEN** `neovim` declares `replaces = ["vim"]` and both are selected
-- **THEN** `vim` is removed from the set, and the plan uninstalls it if dots installed it
+- **THEN** `vim` is removed from the set, nothing collides, and the plan installs only `neovim`; a `vim` already on the machine stays installed
 
 ### Requirement: Cycles are errors
 A cycle in `requires`, in `after`, or in implicit setting references SHALL fail with `dependency-cycle`, printing the cycle.
