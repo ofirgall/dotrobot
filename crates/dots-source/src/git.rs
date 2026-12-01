@@ -98,6 +98,43 @@ impl Git {
         }
     }
 
+    /// Three-way merge of text (`git merge-file -p`): the merged bytes (with standard conflict
+    /// markers where the sides disagree) and the number of conflicts. Nothing is read from or
+    /// written to a repository.
+    pub fn merge_file(
+        &self,
+        ours: &[u8],
+        base: &[u8],
+        theirs: &[u8],
+    ) -> Result<(Vec<u8>, usize), String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let mut paths = Vec::new();
+        for (name, bytes) in [("ours", ours), ("base", base), ("theirs", theirs)] {
+            let p = dir.path().join(name);
+            std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
+            paths.push(p);
+        }
+        let out = self
+            .command(None)
+            .args([
+                "merge-file",
+                "-p",
+                "-L",
+                "yours",
+                "-L",
+                "base",
+                "-L",
+                "theirs",
+            ])
+            .args(&paths)
+            .output()
+            .map_err(|e| format!("could not run git: {e}"))?;
+        match out.status.code() {
+            Some(n) if (0..=127).contains(&n) => Ok((out.stdout, n as usize)),
+            code => Err(failure_text(&out.stderr, code)),
+        }
+    }
+
     /// Does the command exit 0? (`cat-file -e`, `rev-parse --verify --quiet`.)
     pub fn succeeds(&self, git_dir: Option<&Path>, args: &[&str]) -> bool {
         self.command(git_dir)

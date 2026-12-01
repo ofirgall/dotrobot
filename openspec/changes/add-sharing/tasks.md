@@ -12,7 +12,7 @@ Moved from `implement-dots-v1` group 9 on 2026-12-01 (old numbers noted).
 
 ## 2. Updates and local control
 
-- [ ] 2.1 (was 9.6) Implement `dots sources` and `dots pull` (followed rev bump, 3-way merge for copies, stale-override stop, `--to`). Verify the behind-upstream, stale-override-stops-pull and pin-to-rev scenarios.
+- [x] 2.1 (was 9.6) Implement `dots sources` and `dots pull` (followed rev bump, 3-way merge for copies, stale-override stop, `--to`). Verify the behind-upstream, stale-override-stops-pull and pin-to-rev scenarios.
 - [ ] 2.2 (was 9.7) Implement `eject` and `uneject`. Verify the eject-followed-package and free-text-edit-blocks-uneject scenarios.
 - [ ] 2.3 (was 9.8) Implement patch layers on upstream content (no fuzz, atomic, the `patch-does-not-apply` error) and `adopt --as-patch`. Verify the stale-patch scenario.
 - [ ] 2.4 (was 9.9) The parts of integrity and worktrees that need sources: author pins, upstream content hashes, trialling a package from a source.

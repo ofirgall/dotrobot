@@ -504,6 +504,59 @@ question, or fails with `confirmation-required`. `--commit` commits `dots.toml` 
 include `add-wrong-kind`, `add-item-not-found`, `name-collision`, `add-copy-blocked`,
 `add-option-unavailable`, `upstream-cycle`, `review-required`, `review-declined`.
 
+## `dots sources` and `dots pull`
+
+`dots sources [--refresh]` lists every `[[upstream]]` (alias, source, followed ref, pinned rev, how
+many commits the source is ahead, how many of the followed items changed, when the mirror was last
+fetched) and every copy that carries an `[origin]` (and whether its source moved). It reads the
+local mirrors and **never touches the network** unless `--refresh` asks for a fetch (`--offline`
+always wins), so it is cheap enough for the TUI to run. A source it cannot read (`not-cached`,
+`unreachable`, a failed fetch) is a state of that entry, not a failure of the command. For each
+followed source it also says what a pull to the head would stop on (`pull_blockers`).
+
+`dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--commit]` updates what you follow or
+copied. The target is an alias, a source address, a copied item (`ghostty`, `pkg:ghostty`), or a
+followed item (`<alias>:<name>` or its bare name); with none, every source is pulled, and a source
+that cannot be reached is reported (`source-unreachable`, `source-not-cached`) while the others
+carry on. Nothing from a source runs: trees come from the mirror's object database.
+
+- **Followed** sources move to the head of the followed ref (or `--to <rev>`: any commit, a tag or
+  a prefix; an older rev than the pin is fine). `dots pull` then resolves the repo against a
+  *candidate* `dots.lock` and compares it with today: anything **new** that is wrong stops the
+  pull with `pull-stopped` and the lock stays as it was. That covers an override whose target the
+  new rev removed or renamed (`stale-override`, with the closest new address), a patch layer that
+  no longer applies to the new content (`patch-does-not-apply`, naming the patch and the first
+  hunk), a name collision and a repo that no longer loads. Problems that already existed before
+  the pull do not block it. Then only the code that changed since this machine last accepted it
+  is reviewed (see below), you confirm, and `dots.lock` is written: the `[[upstream]]` rev and
+  the `[[content]]` rows. Nothing else is written, so reverting the lock commit undoes the pull.
+- **Copies** get a three-way merge per file with `git merge-file`: base is the copy's `[origin]`
+  rev, theirs the source's new rev, ours your local files. Files only upstream changed are
+  replaced, files you changed alone are kept, files added or removed upstream are added or
+  removed. A file both sides changed is merged line by line; one you changed that upstream
+  deleted (or the reverse) keeps your version and counts as a conflict. Conflicts are left as the
+  standard `<<<<<<< yours` / `=======` / `>>>>>>> theirs` markers and reported per file
+  (`pull-merge-conflicts`, exit 1); `[origin]` moves to the new rev either way, so the next pull
+  does not merge the same change twice, and nothing is committed with `--commit` while markers
+  are in the files. A copy whose item left the source is kept and warned about
+  (`pull-gone-upstream`); one whose base rev the source no longer has is `pull-base-missing`.
+- `--dry-run` prints the same report (changes, code review, merge outcome, conflicts) and writes
+  nothing. `--yes` accepts the confirmation and a `trust = "review"` code review; without a
+  terminal and without `--yes` a pull with code to read fails with `review-required`, and one
+  without it with `confirmation-required`. `--commit` commits the lock (or the merged copies)
+  with `Dots-Op: pull` and `Dots-Origin: <source>@<rev>` trailers.
+
+`dots sources --json` (`dots/sources@1`, `schemas/dots-sources.schema.json`): `refreshed`,
+`offline`, `sources[]` (`name`, `alias`, `url`, `follow`, `rev`, `head`, `behind`, `changed`,
+`state` = `ok|stale|not-cached|unreachable|error`, `detail`, `checked_at`, `imports`, `trust`,
+`scripts`, `items[]` with `item`, `kind`, `name`, `change` = `same|changed|added|removed`,
+`pull_blockers[]` with `code` and `message`) and `copies[]` (`kind`, `name`, `key`, `url`, `path`,
+`rev`, `head`, `behind`, `moved`, `removed_upstream`, `state`, `checked_at`). `dots pull --json`
+(`dots/pull@1`, `schemas/dots-pull.schema.json`): `dry_run`, `to`, `sources[]` (`name`, `mode` =
+`follow|copy`, `from`, `to`, `behind`, `status` = `pulled|would-pull|would-conflict|conflicts|
+up-to-date|blocked|unreachable|not-cached|error`, `items`, `blockers`, `review`), `applied`,
+`files`, `commit`.
+
 ## Reviewing a source's code
 
 `dots add` and `dots pull` (v1.1) list every piece of code a source will run or install before

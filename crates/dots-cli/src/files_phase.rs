@@ -193,6 +193,14 @@ impl RepoFiles<'_> {
             .collect()
     }
 
+    /// The errors rendering the files of `packages` raises (`patch-does-not-apply` and the like):
+    /// what `dots pull` checks before it moves a pin. Nothing is written.
+    pub fn render_failures(&self, packages: &[String], dirs: &Dirs) -> Vec<Diagnostic> {
+        let ctx = self.base_ctx(&dirs.home, &dirs.state, "pull");
+        let (steps, _) = self.desired(packages, &ctx);
+        steps.into_iter().filter_map(|s| s.error).collect()
+    }
+
     /// Every `[[files]]` entry of `packages` resolved (conditions evaluated, layers found),
     /// plus the entries that could not be. `apply`, `plan` and `status` all go through this.
     pub fn resolved_files(&self, packages: &[String], ctx: &FilesCtx) -> ResolvedFiles<'_> {

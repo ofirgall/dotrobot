@@ -457,6 +457,36 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "pull-target-unknown",
+        "`{target}` is neither a source nor a followed or copied item{known}",
+        "`dots sources` lists the sources and the copies that can be pulled.",
+        []
+    ),
+    def!(
+        "pull-stopped",
+        "pulling `{source}` to {rev} was stopped: {detail}; dots.lock is unchanged",
+        "Fix what is named below (or pull a different rev with `--to`), then pull again.",
+        []
+    ),
+    def!(
+        "pull-gone-upstream",
+        "{item} no longer exists at `{path}` in the source at {rev}",
+        "Your copy is left as it is; delete it, or keep it as a local package.",
+        []
+    ),
+    def!(
+        "pull-base-missing",
+        "{item} was copied from revision {rev} of {source}, which that source no longer has",
+        "Without the revision there is nothing to merge from. Re-copy the item with `dots add --copy --as <new name>` and move your edits over.",
+        []
+    ),
+    def!(
+        "pull-merge-conflicts",
+        "{item} has {count} file(s) with merge conflicts: {files}",
+        "Edit them to remove the `<<<<<<<` markers; the item is already recorded at the new revision.",
+        []
+    ),
+    def!(
         "upstream-import-invalid",
         "`{import}` in `[[upstream]]` `{alias}` is not `bundle:<name>` or `pkg:<name>`",
         "Fix the `import` list in dots.toml.",

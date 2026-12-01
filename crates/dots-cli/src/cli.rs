@@ -279,10 +279,16 @@ pub enum Cmd {
         query: Option<String>,
     },
     /// List configured sources
-    #[command(override_usage = "dots sources")]
-    Sources,
+    #[command(override_usage = "dots sources [--refresh]")]
+    Sources {
+        /// Fetch every source now instead of reading what was fetched last
+        #[arg(long)]
+        refresh: bool,
+    },
     /// Update followed sources
-    #[command(override_usage = "dots pull [<source|item>] [--dry-run] [--to <rev>] [--commit]")]
+    #[command(
+        override_usage = "dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--commit]"
+    )]
     Pull {
         #[arg(value_name = "source|item")]
         target: Option<String>,
@@ -290,6 +296,9 @@ pub enum Cmd {
         dry_run: bool,
         #[arg(long, value_name = "rev")]
         to: Option<String>,
+        /// Accept the code review and the confirmation
+        #[arg(long)]
+        yes: bool,
         #[arg(long)]
         commit: bool,
     },
@@ -447,7 +456,7 @@ impl Cmd {
             Cmd::Migrate { .. } => "migrate",
             Cmd::Add { .. } => "add",
             Cmd::Search { .. } => "search",
-            Cmd::Sources => "sources",
+            Cmd::Sources { .. } => "sources",
             Cmd::Pull { .. } => "pull",
             Cmd::Eject { .. } => "eject",
             Cmd::Uneject { .. } => "uneject",

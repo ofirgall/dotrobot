@@ -400,6 +400,31 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: {item} cannot be copied: {detail}
 - Hint: Follow it instead (`dots add` without `--copy`), or copy it from the repository that owns it.
 
+## `pull-target-unknown`
+
+- Message: `{target}` is neither a source nor a followed or copied item{known}
+- Hint: `dots sources` lists the sources and the copies that can be pulled.
+
+## `pull-stopped`
+
+- Message: pulling `{source}` to {rev} was stopped: {detail}; dots.lock is unchanged
+- Hint: Fix what is named below (or pull a different rev with `--to`), then pull again.
+
+## `pull-gone-upstream`
+
+- Message: {item} no longer exists at `{path}` in the source at {rev}
+- Hint: Your copy is left as it is; delete it, or keep it as a local package.
+
+## `pull-base-missing`
+
+- Message: {item} was copied from revision {rev} of {source}, which that source no longer has
+- Hint: Without the revision there is nothing to merge from. Re-copy the item with `dots add --copy --as <new name>` and move your edits over.
+
+## `pull-merge-conflicts`
+
+- Message: {item} has {count} file(s) with merge conflicts: {files}
+- Hint: Edit them to remove the `<<<<<<<` markers; the item is already recorded at the new revision.
+
 ## `upstream-import-invalid`
 
 - Message: `{import}` in `[[upstream]]` `{alias}` is not `bundle:<name>` or `pkg:<name>`

@@ -113,6 +113,8 @@ pub fn schema_for(command: &str) -> Value {
         "diff" => diff_data_schema(),
         "search" => search_data_schema(),
         "add" => add_data_schema(),
+        "sources" => sources_data_schema(),
+        "pull" => pull_data_schema(),
         _ => json!({ "type": "object" }),
     };
     json!({
@@ -599,6 +601,164 @@ fn add_data_schema() -> Value {
     });
     // A failed add (wrong kind, name collision, unreachable source) reports an empty object.
     json!({ "anyOf": [{ "type": "object", "maxProperties": 0 }, full] })
+}
+
+/// `dots sources` data: every `[[upstream]]` and every copy with an `[origin]`, how far behind
+/// its source is, and what a pull would stop on.
+fn sources_data_schema() -> Value {
+    let nullable_str = json!({ "type": ["string", "null"] });
+    let nullable_count = json!({ "type": ["integer", "null"], "minimum": 0 });
+    let state = json!({ "enum": ["ok", "stale", "not-cached", "unreachable", "error"] });
+    let source = json!({
+        "type": "object",
+        "required": [
+            "name", "alias", "url", "follow", "rev", "head", "behind", "changed", "state",
+            "detail", "checked_at", "imports", "trust", "scripts", "items", "pull_blockers"
+        ],
+        "properties": {
+            "name": { "type": "string" },
+            "alias": { "type": "string" },
+            "url": { "type": "string" },
+            "kind": { "enum": ["github", "ssh", "https", "local"] },
+            "follow": nullable_str,
+            "rev": nullable_str,
+            "head": nullable_str,
+            "behind": nullable_count,
+            "changed": nullable_count,
+            "state": state,
+            "detail": nullable_str,
+            "checked_at": nullable_str,
+            "imports": { "type": "array", "items": { "type": "string" } },
+            "trust": nullable_str,
+            "scripts": nullable_str,
+            "refreshed": { "type": "boolean" },
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["item", "kind", "name", "change"],
+                    "properties": {
+                        "item": { "type": "string" },
+                        "kind": { "enum": ["bundle", "package"] },
+                        "name": { "type": "string" },
+                        "change": { "enum": ["same", "changed", "added", "removed"] }
+                    }
+                }
+            },
+            "pull_blockers": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["code", "message"],
+                    "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                    }
+                }
+            }
+        }
+    });
+    let copy = json!({
+        "type": "object",
+        "required": [
+            "kind", "name", "key", "url", "path", "rev", "head", "behind", "moved",
+            "removed_upstream", "state", "checked_at"
+        ],
+        "properties": {
+            "kind": { "enum": ["bundle", "package"] },
+            "name": { "type": "string" },
+            "key": { "type": "string" },
+            "url": { "type": "string" },
+            "path": { "type": "string" },
+            "rev": { "type": "string" },
+            "head": nullable_str,
+            "behind": nullable_count,
+            "moved": { "type": ["boolean", "null"] },
+            "removed_upstream": { "type": ["boolean", "null"] },
+            "state": state,
+            "checked_at": nullable_str
+        }
+    });
+    json!({
+        "type": "object",
+        "properties": {
+            "refreshed": { "type": "boolean" },
+            "offline": { "type": "boolean" },
+            "sources": { "type": "array", "items": source },
+            "copies": { "type": "array", "items": copy }
+        }
+    })
+}
+
+/// `dots pull` data: per source (a followed upstream, or the copies from one repo) where it
+/// moved from and to, what changed and what was decided; plus what was written.
+fn pull_data_schema() -> Value {
+    let nullable_str = json!({ "type": ["string", "null"] });
+    let files = json!({ "type": "array", "items": { "type": "string" } });
+    let source = json!({
+        "type": "object",
+        "required": [
+            "name", "mode", "url", "from", "to", "behind", "status", "items", "blockers", "review"
+        ],
+        "properties": {
+            "name": { "type": "string" },
+            "mode": { "enum": ["follow", "copy"] },
+            "url": { "type": "string" },
+            "from": nullable_str,
+            "to": nullable_str,
+            "behind": { "type": ["integer", "null"], "minimum": 0 },
+            "status": { "enum": [
+                "up-to-date", "would-pull", "would-conflict", "pulled", "conflicts", "blocked",
+                "unreachable", "not-cached", "error"
+            ] },
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["kind", "name"],
+                    "properties": {
+                        "kind": { "enum": ["bundle", "package"] },
+                        "name": { "type": "string" },
+                        "change": { "enum": ["same", "changed", "added", "removed"] },
+                        "from": { "type": "string" },
+                        "to": { "type": "string" },
+                        "status": { "type": "string" },
+                        "files": {
+                            "type": "object",
+                            "properties": {
+                                "updated": files, "merged": files, "conflicts": files,
+                                "added": files, "removed": files
+                            }
+                        },
+                        "review": review_schema()
+                    }
+                }
+            },
+            "blockers": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["code", "message"],
+                    "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                    }
+                }
+            },
+            "review": { "anyOf": [{ "type": "null" }, review_schema()] }
+        }
+    });
+    json!({
+        "type": "object",
+        "properties": {
+            "dry_run": { "type": "boolean" },
+            "to": nullable_str,
+            "sources": { "type": "array", "items": source },
+            "applied": { "type": "boolean" },
+            "files": files,
+            "commit": nullable_str
+        }
+    })
 }
 
 /// `dots lint` data: what was checked and how many problems were found (the problems

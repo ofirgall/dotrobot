@@ -90,6 +90,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "ui",
     "search",
     "add",
+    "sources",
+    "pull",
 ];
 
 /// Valid invocations of the commands that are still stubs.

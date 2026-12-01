@@ -3,6 +3,266 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "data": {
+      "properties": {
+        "copies": {
+          "items": {
+            "properties": {
+              "behind": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "checked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "head": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "bundle",
+                  "package"
+                ]
+              },
+              "moved": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "removed_upstream": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "rev": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "ok",
+                  "stale",
+                  "not-cached",
+                  "unreachable",
+                  "error"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "key",
+              "url",
+              "path",
+              "rev",
+              "head",
+              "behind",
+              "moved",
+              "removed_upstream",
+              "state",
+              "checked_at"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "refreshed": {
+          "type": "boolean"
+        },
+        "sources": {
+          "items": {
+            "properties": {
+              "alias": {
+                "type": "string"
+              },
+              "behind": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "changed": {
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "checked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "follow": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "head": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "imports": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "items": {
+                "items": {
+                  "properties": {
+                    "change": {
+                      "enum": [
+                        "same",
+                        "changed",
+                        "added",
+                        "removed"
+                      ]
+                    },
+                    "item": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "bundle",
+                        "package"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "kind",
+                    "name",
+                    "change"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "github",
+                  "ssh",
+                  "https",
+                  "local"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "pull_blockers": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "refreshed": {
+                "type": "boolean"
+              },
+              "rev": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scripts": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "ok",
+                  "stale",
+                  "not-cached",
+                  "unreachable",
+                  "error"
+                ]
+              },
+              "trust": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "alias",
+              "url",
+              "follow",
+              "rev",
+              "head",
+              "behind",
+              "changed",
+              "state",
+              "detail",
+              "checked_at",
+              "imports",
+              "trust",
+              "scripts",
+              "items",
+              "pull_blockers"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
       "type": "object"
     },
     "errors": {

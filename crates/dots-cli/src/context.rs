@@ -181,6 +181,17 @@ pub fn load_repo(
     ctx: &Context,
     root_override: Option<&Path>,
 ) -> Result<RepoCtx, (Vec<Diagnostic>, Vec<Diagnostic>)> {
+    load_repo_with(ctx, root_override, None)
+}
+
+/// [`load_repo`] with the followed upstreams pinned by `lock` instead of the repo's own
+/// `dots.lock`: what `dots pull` loads to see how a repo would resolve at the new revs, before
+/// writing anything.
+pub fn load_repo_with(
+    ctx: &Context,
+    root_override: Option<&Path>,
+    lock_override: Option<&dots_lock::Lock>,
+) -> Result<RepoCtx, (Vec<Diagnostic>, Vec<Diagnostic>)> {
     let mut m = load_machine(ctx, root_override).map_err(|e| (e, vec![]))?;
     if !m.root.join("dots.toml").is_file() {
         let root = m.root.display().to_string();
@@ -188,9 +199,12 @@ pub fn load_repo(
         return Err((vec![d], m.warnings));
     }
     // A lock with merge-conflict markers (or no valid TOML) stops everything but `lock --fix`.
-    let lock = match dots_lock::Lock::load(&m.root.join(dots_lock::FILE)) {
-        Ok(l) => l,
-        Err(d) => return Err((vec![d], m.warnings)),
+    let lock = match lock_override {
+        Some(l) => l.clone(),
+        None => match dots_lock::Lock::load(&m.root.join(dots_lock::FILE)) {
+            Ok(l) => l,
+            Err(d) => return Err((vec![d], m.warnings)),
+        },
     };
     match Repo::load(&m.root) {
         Ok(l) => {
