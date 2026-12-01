@@ -281,6 +281,8 @@ pub struct RemovalResult {
     pub version: Option<String>,
     pub removed: bool,
     pub detail: Option<String>,
+    /// Set for a replaced package: `replaced by neovim`.
+    pub reason: Option<String>,
 }
 
 impl ApplyReport {
@@ -677,6 +679,7 @@ impl Run<'_> {
             exit: i32::from(!r.ok),
             dur_ms: r.dur_ms,
             log: r.log.as_ref().map(|p| relative(&self.state_dir, p)),
+            reason: None,
         });
         if r.ok {
             self.state.hooks_failed.remove(&r.step.key());
@@ -917,6 +920,7 @@ impl Run<'_> {
                         exit: 0,
                         dur_ms,
                         log: log.as_ref().map(|p| relative(&self.state_dir, p)),
+                        reason: None,
                     });
                 }
                 StepStatus::Failed => {
@@ -930,6 +934,7 @@ impl Run<'_> {
                         exit: 1,
                         dur_ms,
                         log: log.as_ref().map(|p| relative(&self.state_dir, p)),
+                        reason: None,
                     });
                 }
                 _ => all_ok = false,
@@ -1472,7 +1477,32 @@ fn execute(
         {
             continue;
         }
-        apply_switch(inp, &ctx, cfg, sudo_ok, &mut run, &s.package, sw);
+        apply_switch(inp, &ctx, cfg, sudo_ok, &mut run, &s.package, sw, None);
+    }
+
+    // Replaced packages: the replacement is in (installed by this run, or already there), so
+    // the copy dots installed can go. A replacement whose step failed, was skipped or never
+    // ran leaves the old copy alone: the user is never left without the tool.
+    for r in &plan_v.replaced {
+        let step_in_plan = plan_v.steps.iter().any(|s| s.package == r.by);
+        let ready = match run.results.get(&r.by) {
+            Some(res) => res.status == StepStatus::Ok,
+            None => !step_in_plan,
+        };
+        if !ready {
+            continue;
+        }
+        let reason = r.reason();
+        apply_switch(
+            inp,
+            &ctx,
+            cfg,
+            sudo_ok,
+            &mut run,
+            &r.package,
+            &r.old,
+            Some(&reason),
+        );
     }
 
     // Steps never reached.
@@ -1606,6 +1636,7 @@ fn execute(
                 exit: i32::from(!r.ok),
                 dur_ms: r.dur_ms,
                 log: None,
+                reason: None,
             });
             if !r.ok {
                 run.errors.push(Diagnostic::from_code(
@@ -1740,6 +1771,7 @@ fn execute(
                     exit: i32::from(!r.ok),
                     dur_ms: r.dur_ms,
                     log: None,
+                    reason: None,
                 });
                 if !r.ok {
                     run.errors.push(Diagnostic::from_code(
@@ -2030,6 +2062,7 @@ fn apply_file_steps(
             exit: i32::from(!r.ok),
             dur_ms: r.dur_ms,
             log: None,
+            reason: None,
         });
         if !r.ok {
             run.errors.push(Diagnostic::from_code(
@@ -2055,6 +2088,7 @@ fn apply_file_steps(
 
 /// Remove the old provider's copy after a switch (dots installed it, nothing else needs it) and
 /// queue the old provider's lock rows for deletion. A failed removal leaves a todo.
+#[allow(clippy::too_many_arguments)]
 fn apply_switch(
     inp: &Inputs<'_>,
     ctx: &Ctx,
@@ -2063,6 +2097,10 @@ fn apply_switch(
     run: &mut Run<'_>,
     package: &str,
     sw: &crate::plan::Switch,
+    // Set for a replaced package (`replaced by neovim`): journaled with the removal, and the
+    // package leaves `state.json` once its copy is gone (a switched package's record is
+    // rewritten by the new install instead).
+    replaced_reason: Option<&str>,
 ) {
     for platform in &sw.lock_rows {
         run.lock_drops.push(LockDrop {
@@ -2072,9 +2110,13 @@ fn apply_switch(
         });
     }
     if !sw.has_copy() {
+        if replaced_reason.is_some() && run.state.packages.remove(package).is_some() {
+            run.save();
+        }
         return;
     }
     let mut result = RemovalResult {
+        reason: replaced_reason.map(str::to_string),
         package: package.to_string(),
         provider: sw.provider.clone(),
         native: sw.native.clone(),
@@ -2121,6 +2163,10 @@ fn apply_switch(
             None => {
                 result.removed = true;
                 result.detail = None;
+                if replaced_reason.is_some() {
+                    run.state.packages.remove(package);
+                    run.save();
+                }
                 run.journal(Entry {
                     op: "remove".into(),
                     pkg: package.to_string(),
@@ -2130,6 +2176,7 @@ fn apply_switch(
                     exit: 0,
                     dur_ms: 0,
                     log: None,
+                    reason: replaced_reason.map(str::to_string),
                 });
             }
             Some(why) => {
@@ -2142,6 +2189,7 @@ fn apply_switch(
                     exit: 1,
                     dur_ms: 0,
                     log: None,
+                    reason: replaced_reason.map(str::to_string),
                 });
                 result.detail = Some(why);
             }
@@ -2242,6 +2290,7 @@ fn apply_services(
             exit: i32::from(!r.ok),
             dur_ms: r.dur_ms,
             log: None,
+            reason: None,
         });
         if !r.ok {
             run.errors.push(Diagnostic::from_code(
@@ -2299,5 +2348,6 @@ fn adopt_entry(u: &crate::locks::LockUpdate) -> Entry {
         exit: 0,
         dur_ms: 0,
         log: None,
+        reason: None,
     }
 }

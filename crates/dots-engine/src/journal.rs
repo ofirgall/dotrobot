@@ -28,6 +28,8 @@ pub struct Entry {
     pub exit: i32,
     pub dur_ms: u64,
     pub log: Option<String>,
+    /// Why (`replaced by neovim`); only some operations carry one.
+    pub reason: Option<String>,
 }
 
 static COMMAND: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -63,7 +65,7 @@ impl Journal {
     }
 
     pub fn line(&self, e: &Entry) -> Value {
-        json!({
+        let mut v = json!({
             "ts": rfc3339(SystemTime::now()),
             "run": self.run,
             "host": self.meta.host,
@@ -81,7 +83,11 @@ impl Journal {
             "dur_ms": e.dur_ms,
             "log": e.log,
             "cmd": command(),
-        })
+        });
+        if let Some(r) = &e.reason {
+            v["reason"] = json!(r);
+        }
+        v
     }
 
     /// Append one line with a single `write` on an `O_APPEND` file.

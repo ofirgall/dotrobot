@@ -543,6 +543,7 @@ fn migrate(ctx: &Context, p: &Prepared, a: &MigrateArgs<'_>, run_id: &str) -> Re
             exit,
             dur_ms: 0,
             log: None,
+            reason: None,
         });
     };
     let mut ran = Ran::default();

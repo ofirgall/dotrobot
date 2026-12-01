@@ -113,6 +113,25 @@ pub struct Switch {
     pub lock_rows: Vec<String>,
 }
 
+/// A package that another selected package `replaces`: dots uninstalls the copy it installed
+/// once the replacement is in place (install first, so a failed install never leaves the user
+/// without the tool).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplacedStep {
+    pub package: String,
+    /// The replacing package.
+    pub by: String,
+    /// The copy on this machine: removed after `by` is installed, or kept (`keep` says why).
+    pub old: Switch,
+}
+
+impl ReplacedStep {
+    /// The reason shown with the removal and journaled.
+    pub fn reason(&self) -> String {
+        format!("replaced by {}", self.by)
+    }
+}
+
 impl Switch {
     /// Is there an old copy on this machine (removed or kept)?
     pub fn has_copy(&self) -> bool {
@@ -160,6 +179,9 @@ pub struct Plan {
     pub services: Vec<ServiceStep>,
     /// Provider shims to create, repair or remove (after the installs, before files).
     pub shims: Vec<ShimStep>,
+    /// Packages another selected package `replaces` that are on this machine: removed after the
+    /// replacement is in place (after the installs and provider switches), or kept and reported.
+    pub replaced: Vec<ReplacedStep>,
     /// Package hooks that will run, in the order they fire per package (last in the pipeline,
     /// after services; `pre_*` ones just before the action they precede).
     pub hooks: Vec<HookStep>,
@@ -180,6 +202,7 @@ impl Plan {
             && self.settings.is_empty()
             && self.services.is_empty()
             && self.shims.is_empty()
+            && self.replaced.iter().all(|r| !r.old.has_copy())
             && self.hooks.is_empty()
     }
 
@@ -201,6 +224,10 @@ impl Plan {
                 .iter()
                 .filter_map(|s| s.switch.as_ref())
                 .any(|w| w.remove.iter().any(|a| a.needs_root))
+            || self
+                .replaced
+                .iter()
+                .any(|r| r.old.remove.iter().any(|a| a.needs_root))
             || self.settings.iter().any(|s| s.root)
     }
 
@@ -256,6 +283,8 @@ impl Plan {
         p.files.clear();
         p.services.clear();
         p.shims.clear();
+        p.replaced
+            .retain(|r| r.old.remove.iter().any(|a| a.needs_root));
         p.settings.retain(|s| s.root);
         p.hooks.retain(|h| {
             crate::hooks::is_install_event(&h.event) && sudo_pkgs.contains(h.package.as_str())
@@ -295,6 +324,7 @@ impl Plan {
     /// Does the plan do more than refresh files dots already owns?
     pub fn touches_more_than_owned_files(&self) -> bool {
         !self.steps.is_empty()
+            || self.replaced.iter().any(|r| r.old.has_copy() && r.old.keep.is_none())
             || !self.settings.is_empty()
             || !self.services.is_empty()
             || !self.shims.is_empty()
@@ -401,6 +431,7 @@ pub fn plan(inp: &Inputs<'_>, run_id: &str) -> Result<Plan, Vec<Diagnostic>> {
     if !inp.scope.files_only {
         plan_packages(inp, &selected, &mut plan)?;
         plan.shims = plan_shims(inp, &plan);
+        plan.replaced = plan_replaced(inp, &selected, &plan);
     }
     if !inp.scope.packages_only {
         let req = FilesRequest {
@@ -1036,6 +1067,49 @@ fn plan_packages(
     // Bootstraps lead, otherwise keep resolution order (stable).
     plan.steps.sort_by_key(|s| !s.bootstrap);
     Ok(())
+}
+
+/// The packages a selected package `replaces` that are still on this machine. Resolution drops
+/// them from the set; this plans their removal when dots installed them (per `state.json`, with
+/// the provider dots recorded, which need not be the one the replaced package declares now) and
+/// reports a copy dots did not install. Only when the replacing package is installed or is
+/// getting installed by this plan.
+fn plan_replaced(inp: &Inputs<'_>, selected: &[String], plan: &Plan) -> Vec<ReplacedStep> {
+    let (owned, _) = crate::state::State::load(&inp.dirs.state_json());
+    let mut out = Vec::new();
+    for r in &inp.resolution.replaced {
+        if !selected.contains(&r.by) || plan.unplanned.iter().any(|(n, _)| *n == r.by) {
+            continue;
+        }
+        let old =
+            plan_switch(inp, &owned, &r.package, "").or_else(|| untracked_copy(inp, &r.package));
+        if let Some(old) = old {
+            out.push(ReplacedStep {
+                package: r.package.clone(),
+                by: r.by.clone(),
+                old,
+            });
+        }
+    }
+    out
+}
+
+/// A copy of `name` that neither `state.json` nor the lock knows, found under a provider the
+/// package declares: kept, and reported.
+fn untracked_copy(inp: &Inputs<'_>, name: &str) -> Option<Switch> {
+    let pkg = inp.repo.packages.get(name)?;
+    pkg.providers.iter().find_map(|(id, cfg)| {
+        let native = cfg.common().name.unwrap_or_else(|| name.to_string());
+        let i = inp.installed.get(id)?.get(&native)?;
+        Some(Switch {
+            provider: id.clone(),
+            native,
+            version: Some(i.version.clone()),
+            remove: Vec::new(),
+            keep: Some("it was not installed by dots, so dots leaves it".into()),
+            lock_rows: Vec::new(),
+        })
+    })
 }
 
 /// Is this package's install with `new` a switch away from another provider? The old provider

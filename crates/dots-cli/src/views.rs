@@ -91,7 +91,8 @@ fn version_cell(from: &Option<String>, to: &Option<String>) -> Cell {
 /// The plan body: packages, commands, files, risks, packages nobody can install.
 pub fn plan_blocks(plan: &Plan, backup_dir: &str) -> Vec<Block> {
     let mut out = Vec::new();
-    if !plan.steps.is_empty() {
+    let replaced: Vec<_> = plan.replaced.iter().filter(|r| r.old.has_copy()).collect();
+    if !plan.steps.is_empty() || !replaced.is_empty() {
         let mut t = Table::new()
             .styled_column("provider", 3, dots_core::Style::Muted)
             .column("version", 4)
@@ -131,6 +132,19 @@ pub fn plan_blocks(plan: &Plan, backup_dir: &str) -> Vec<Block> {
                     .cell(Cell::muted(notes.join(", "))),
             );
         }
+        // A package another one `replaces`: removed after the replacement is in, or kept.
+        for r in &replaced {
+            let (marker, note) = match &r.old.keep {
+                None => (Marker::Remove, r.reason()),
+                Some(why) => (Marker::Shadow, format!("{}; kept: {why}", r.reason())),
+            };
+            t.push(
+                Row::new(marker, r.package.clone())
+                    .cell(Cell::muted(r.old.provider.clone()))
+                    .cell(Cell::muted(r.old.version.clone().unwrap_or_default()))
+                    .cell(Cell::muted(note)),
+            );
+        }
         out.push(Block::Section(Section::new("Packages").block(t)));
         let mut lines: Vec<String> = plan
             .batches
@@ -144,6 +158,12 @@ pub fn plan_blocks(plan: &Plan, backup_dir: &str) -> Vec<Block> {
             .collect();
         for w in plan.steps.iter().filter_map(|s| s.switch.as_ref()) {
             for a in &w.remove {
+                let root = if a.needs_root { "sudo " } else { "" };
+                lines.push(format!("[then] {root}{}", a.argv.join(" ")));
+            }
+        }
+        for r in &replaced {
+            for a in &r.old.remove {
                 let root = if a.needs_root { "sudo " } else { "" };
                 lines.push(format!("[then] {root}{}", a.argv.join(" ")));
             }
@@ -621,7 +641,13 @@ pub fn apply_report(
             .styled_column("detail", 2, dots_core::Style::Muted);
         for x in &r.removals {
             let (state, detail) = match (x.removed, &x.detail) {
-                (true, _) => (State::Done, "removed after the switch".to_string()),
+                (true, _) => (
+                    State::Done,
+                    match &x.reason {
+                        Some(why) => format!("removed ({why})"),
+                        None => "removed after the switch".to_string(),
+                    },
+                ),
                 (false, Some(why)) => (State::Skipped, format!("kept: {why}")),
                 (false, None) => (State::Skipped, "kept".to_string()),
             };

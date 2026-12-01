@@ -438,6 +438,7 @@ fn switch(ctx: &Context, sw: &Switch<'_>, target: &Known) -> (Report, Option<Pat
         exit: 0,
         dur_ms: 0,
         log: None,
+        reason: None,
     });
     for o in outcomes.iter().filter(|o| o.choice == Choice::Remove) {
         let _ = journal.append(&JournalEntry {
@@ -449,6 +450,7 @@ fn switch(ctx: &Context, sw: &Switch<'_>, target: &Known) -> (Report, Option<Pat
             exit: i32::from(o.result != "removed"),
             dur_ms: 0,
             log: None,
+            reason: None,
         });
     }
 
