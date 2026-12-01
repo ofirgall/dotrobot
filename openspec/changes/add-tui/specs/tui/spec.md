@@ -141,11 +141,19 @@ The Sources panel SHALL list upstream sources with how far behind each one is, u
 - **THEN** the Sources panel shows that sharing is not available yet, without an error
 
 ### Requirement: Cached data and refresh
-The TUI SHALL draw from cached data immediately and load fresh data in the background without blocking input. Each panel SHALL say how old its data is, and draw data past its TTL as stale. `r` SHALL refresh the focused panel and `Ctrl-r` everything, ignoring TTLs.
+The TUI SHALL draw from cached data immediately and load fresh data in the background without blocking input. Each panel SHALL say how old its data is, and draw data past its TTL as stale. `r` SHALL refresh the focused panel and `Ctrl-r` everything, ignoring TTLs. Startup results SHALL be kept in `<cache>/tui/` and drawn as stale on the next launch.
 
 #### Scenario: Opening with a warm cache
 - **WHEN** `dots ui` starts and cached status data from 10 minutes ago exists
 - **THEN** Home shows that data and "checked 10m ago" before the background refresh finishes
+
+#### Scenario: Opening from the launch snapshot
+- **WHEN** `dots ui` starts and the previous session left a launch snapshot for the same repo, machine and home
+- **THEN** the first frame draws Home from that snapshot, muted with its age, and the fresh results replace it as they arrive
+
+#### Scenario: A snapshot from elsewhere
+- **WHEN** the launch snapshot was taken for another repo, machine, home or dots version, or does not parse
+- **THEN** it is not shown, and the panels load as on a first launch
 
 #### Scenario: Refresh everything
 - **WHEN** the user presses `Ctrl-r`

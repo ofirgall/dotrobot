@@ -691,7 +691,7 @@ When the command is missing or fails, the built-in renderer is used and the stat
 
 ### 11.7 Caches and data age
 
-The view draws from cache at once and fills in from the background without blocking input. A column's `checked 2h ago` label says how old its data is (`checked just now` when fresh), and data past its TTL is drawn muted until the fresh data arrives. Repo files, the todo state and the journal are read live and reloaded when they change. Installed versions are cached for 15 minutes and latest versions for 6 hours, both set in `ui.toml` `[cache]`. Todo self-checks never run on their own: only `c`, or the end of an apply, runs them.
+The view draws from cache at once and fills in from the background without blocking input. A column's `checked 2h ago` label says how old its data is (`checked just now` when fresh), and data past its TTL is drawn muted until the fresh data arrives. Repo files, the todo state and the journal are read live and reloaded when they change. Installed versions are cached for 15 minutes and latest versions for 6 hours, both set in `ui.toml` `[cache]`. Todo self-checks never run on their own: only `c`, or the end of an apply, runs them. The last result of each startup query is kept in `<cache>/tui/` (per repo, machine and home), so the next launch draws real data in its first frame, muted with its age, while the same queries run again.
 
 `r` refreshes the focused panel and `Ctrl-r` refreshes everything, ignoring TTLs. The CLI equivalents are `dots status --refresh` and `dots outdated --refresh`.
 
