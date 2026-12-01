@@ -29,6 +29,8 @@ mod providers;
 mod questions;
 mod reconcile;
 mod restore;
+mod search;
+mod share;
 mod roots;
 mod services_phase;
 mod settings_phase;

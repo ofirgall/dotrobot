@@ -26,6 +26,26 @@
 ### D2. Requirements that live in other capabilities stay there
 - The sharing halves of integrity, file-management, overrides, worktrees, agent-skill-packages, terminal-ui and provider-contract are already in those main specs. This change implements them and verifies their v1.1 scenarios (listed in the v1 scenario audit), rather than moving them.
 
+### D3. Sources live in their own crate, `dots-source` (task 1.1)
+- `dots-source` depends only on `dots-core` and `dots-model`: it parses addresses (`Source`), keeps the mirror cache (`Store`), resolves a ref to a commit (`Resolved`) and reads the repo model at that commit (`Store::read_repo`, `Store::materialize`). `dots-cli` adds only handlers (`share.rs` opens the store and parses arguments; `search.rs`).
+- **Why a crate:** `add`, `pull`, `sources`, the TUI's Sources panel and the engine (an `upstreams/<alias>/<rev>/` checkout) all need it, and none of them should pull in the others. It stays free of rendering.
+
+### D4. Source grammar decisions
+- `owner/repo` is GitHub (https). A string is a local path only when it starts with `/`, `./`, `../`, `~` or a drive letter, so `foo/bar` is never a path. A local path must be a git repository: it is mirrored like a remote and resolves to a commit, so a local source pins and pulls like any other. Uncommitted edits are not seen.
+- `git+ssh://` and `git+https://` accept a trailing `#ref` (the spec grammar had no way to name a ref for them). The `follow` key of `[[upstream]]` is the stored form of a ref. `Source::canonical()` is what `[[upstream]] url` stores (`github:owner/repo`, `git+ssh://…`, an absolute path); the ref is never part of it.
+- `<source>:<name>` splits at the last `:` whose right side is a valid item name, so `git+ssh://host:22/x.git` and `github:o/r` parse as sources with no name.
+- `dots search` also accepts the alias of an `[[upstream]]` in the main repo's `dots.toml`.
+
+### D5. Mirror cache rules
+- One bare mirror per clone URL at `<cache>/remotes/<host>-<owner>-<repo>-<hash>.git`, shared by every ref. It is cloned into a temporary directory and renamed, and every clone and fetch holds `<key>.lock` (waits up to 2 minutes, then `source-busy`). Reads take no lock.
+- The remote's default branch is followed through `refs/dots/remote-head` (fetched with `+HEAD:`), because a bare mirror's own `HEAD` does not move.
+- `--offline` forbids every clone and fetch, local paths included (one rule, easy to test); no mirror means `source-not-cached`. A failed fetch with a mirror present is the warning `source-cache-stale`, not an error. A full commit id that the mirror already has is read with no fetch at all.
+- Every git call runs with hooks disabled, `ext::` transports off, no prompts, and `--end-of-options` or `--` before user text.
+
+### D6. Reading a source without running anything
+- Files are unpacked from the object database (`ls-tree` plus `cat-file --batch`), never checked out, so `.gitattributes` filters, `export-subst`, hooks and submodules cannot run, and the bytes equal the blobs the tree hash covers. Paths with `..`, an absolute path or a `.git` component are skipped, and so are symlinks that point outside the target (`source-entry-skipped`, a warning).
+- `search` unpacks only what loading the model reads (`Filter::Model`: `dots.toml`, `bundles/*.toml`, `packages/*/package.toml`, `packages/*/manual/*.md`) into a temporary directory. A followed upstream's checkout uses `Filter::All`.
+
 ## Risks / Trade-offs
 
 - [Upstream repos change shape under a follower] → Pin to a commit in the lock; stale overrides stop `pull`; `eject` gives the follower a local copy.

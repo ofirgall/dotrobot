@@ -3,7 +3,139 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "data": {
-      "type": "object"
+      "anyOf": [
+        {
+          "maxProperties": 0,
+          "type": "object"
+        },
+        {
+          "properties": {
+            "commit": {
+              "pattern": "^[0-9a-f]{40}$",
+              "type": "string"
+            },
+            "counts": {
+              "properties": {
+                "bundles": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "packages": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bundles",
+                "packages"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "results": {
+              "items": {
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "enum": [
+                      "bundle",
+                      "package"
+                    ]
+                  },
+                  "matched": {
+                    "enum": [
+                      "name",
+                      "description",
+                      null
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name",
+                  "description",
+                  "address",
+                  "matched"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "source": {
+              "properties": {
+                "alias": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "input": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "github",
+                    "ssh",
+                    "https",
+                    "local"
+                  ]
+                },
+                "ref": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "input",
+                "url",
+                "kind",
+                "ref",
+                "alias"
+              ],
+              "type": "object"
+            },
+            "sync": {
+              "enum": [
+                "cloned",
+                "fetched",
+                "offline",
+                "stale",
+                "present"
+              ]
+            }
+          },
+          "required": [
+            "source",
+            "commit",
+            "sync",
+            "query",
+            "results",
+            "counts"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "errors": {
       "items": {

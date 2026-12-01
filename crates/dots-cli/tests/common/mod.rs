@@ -88,6 +88,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "diff",
     "completions",
     "ui",
+    "search",
 ];
 
 /// Valid invocations of the commands that are still stubs.

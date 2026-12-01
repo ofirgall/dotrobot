@@ -70,6 +70,9 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             },
         ),
         Some(Cmd::Restore { run_id }) => crate::restore::run(ctx, run_id),
+        Some(Cmd::Search { source, query }) => {
+            crate::search::run(ctx, source, query.as_deref())
+        }
         Some(Cmd::Log { pkg, since, host }) => {
             crate::history::run(ctx, pkg.as_deref(), since.as_deref(), host.as_deref())
         }
