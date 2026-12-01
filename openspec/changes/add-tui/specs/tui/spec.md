@@ -88,11 +88,18 @@ A package's details SHALL show, in separate sections: why it is here (its inclus
 - **THEN** the configuration section shows its value and says it was set in `machine.toml`
 
 ### Requirement: Todo panel
-The Todo panel SHALL list manual actions grouped by package, pending ones first, then done, skipped and automatically closed ones in a collapsed section. The preview SHALL render the highlighted action's markdown. `Space` SHALL toggle the highlighted action between pending and done, `s` SHALL skip it and `c` SHALL run the self-checks. The list SHALL keep its position after a toggle.
+The Todo panel SHALL list manual actions grouped by package, pending ones first, then done, skipped and automatically closed ones in a collapsed section. The preview SHALL render the highlighted action's markdown. `Space` SHALL toggle the highlighted action between pending and done, `s` SHALL skip it and `c` SHALL run the self-checks.
+
+#### Scenario: Closed actions folded
+- **WHEN** the Todo panel opens with one done action
+- **THEN** the done action is hidden in a collapsed "1 done, skipped or closed automatically" row, and opening that row shows it
+
+### Requirement: Highlight after a tick
+After an action is marked done or skipped, the highlight SHALL move to the next open action (the one before it when it was the last). After an action is reopened, the highlight SHALL stay on it.
 
 #### Scenario: Tick off and on
 - **WHEN** the user presses `Space` on a pending action, then `Space` again
-- **THEN** it is first marked done (`dots todo done <id>`), then pending again (`dots todo reopen <id>`), and stays highlighted both times
+- **THEN** it is first marked done (`dots todo done <id>`), and the highlight moves to the next open action; back on it in the closed section, `Space` marks it pending again (`dots todo reopen <id>`) and it stays highlighted
 
 ### Requirement: Markdown preview command
 Markdown previews SHALL be rendered by the command in `ui.toml` `previewer.markdown`, with the markdown on stdin and `{width}` replaced by the preview width, and its ANSI colors kept. When the setting is absent, the command is missing or it fails, a built-in renderer SHALL be used.

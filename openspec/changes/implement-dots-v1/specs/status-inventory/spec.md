@@ -71,7 +71,7 @@ On a warm cache with 100 packages, `dots status` SHALL complete in under 1.5 sec
 
 #### Scenario: Duplicate install
 - **WHEN** bat exists from both cargo and apt
-- **THEN** the winning copy is marked `▶`, and the other copy's row suggests `dots migrate bat --to cargo`
+- **THEN** the winning copy is marked `▶`, and the other copy's row suggests `dots migrate bat --from apt --to cargo`
 
 ### Requirement: Doctor
 `dots doctor` SHALL report environment problems, each with a fix:

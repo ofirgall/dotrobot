@@ -86,7 +86,7 @@ When a package is already installed by any of its candidate providers, that prov
 
 #### Scenario: Existing apt install
 - **WHEN** `bat` is installed through apt and the priority list prefers cargo
-- **THEN** apt stays selected, and the status hint suggests `dots migrate bat --to cargo`
+- **THEN** apt stays selected, and the status hint suggests `dots migrate bat --from apt --to cargo`
 
 ### Requirement: Binary collisions
 Two resolved packages claiming the same binary name or shim SHALL be an error (`binary-collision`), unless:
