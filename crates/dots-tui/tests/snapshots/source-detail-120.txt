@@ -1,0 +1,24 @@
+ dots  Sources › team                                ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ Sources                           │ team
+                                   │
+ Followed  3 sources               │ team  github:acme/dotfiles
+›team  main @ 1a2b3c4    checked … │ main @ 1a2b3c4d -> 9f8e7d6  ·  checked 1h ago
+ mine  HEAD @ 0011223    never fe… │ 14 behind · 3 changed · pull would stop
+ gone  main @ aaaaaaa    checked … │ dots pull team --dry-run   shows what a pull would change, scripts first
+                                   │
+ Copies  1 copy                    │ A pull would stop
+ ghostty  github:acm…  source mov… │›the override of `pkg:fd/file:~/.config/fd/ignore` no longer applies
+                                   │
+                                   │ Items
+                                   │ cli      bundle   same
+                                   │ fd       package  changed
+                                   │ ripgrep  package  changed
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                                                                                       checked just now
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

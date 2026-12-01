@@ -96,6 +96,15 @@ impl Store {
         self.remotes.join(format!("{}.lock", source.mirror_key()))
     }
 
+    /// When the mirror was last brought up to date (cloned or fetched), if it exists.
+    pub fn checked_at(&self, source: &Source) -> Option<std::time::SystemTime> {
+        let m = self.mirror_path(source);
+        ["FETCH_HEAD", "config"]
+            .iter()
+            .filter_map(|f| fs::metadata(m.join(f)).ok()?.modified().ok())
+            .max()
+    }
+
     /// Does the mirror already hold `commit`? (No network, no lock.)
     pub fn has_commit(&self, source: &Source, commit: &str) -> bool {
         let m = self.mirror_path(source);

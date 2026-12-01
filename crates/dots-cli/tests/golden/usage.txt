@@ -36,9 +36,9 @@ Usage: dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--no-deps] [-
 
 Usage: dots search <source> [<query>]
 
-Usage: dots sources
+Usage: dots sources [--refresh]
 
-Usage: dots pull [<source|item>] [--dry-run] [--to <rev>] [--commit]
+Usage: dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--commit]
 
 Usage: dots eject <address> [--commit]
 

@@ -2001,3 +2001,78 @@ fn details_wait_for_the_cursor_to_rest() {
     settle(&mut app, 160, 45);
     assert_eq!(b.count(&["why", &last]), 1, "{:?}", b.calls());
 }
+
+/// `dots sources --json` as the command writes it (task 2.1 of add-sharing).
+fn sources_data() -> Value {
+    serde_json::json!({
+        "refreshed": false,
+        "offline": false,
+        "sources": [
+            {
+                "name": "team", "alias": "team", "url": "github:acme/dotfiles", "follow": "main",
+                "rev": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d", "head": "9f8e7d6c5b4a39281706f5e4d3c2b1a099887766",
+                "behind": 14, "changed": 3, "state": "ok", "detail": null,
+                "checked_at": "2026-06-01T11:00:00Z", "imports": ["bundle:cli"],
+                "items": [
+                    { "item": "team:bundle:cli", "kind": "bundle", "name": "cli", "change": "same" },
+                    { "item": "team:pkg:fd", "kind": "package", "name": "fd", "change": "changed" },
+                    { "item": "team:pkg:ripgrep", "kind": "package", "name": "ripgrep", "change": "changed" }
+                ],
+                "pull_blockers": [
+                    { "code": "stale-override", "message": "the override of `pkg:fd/file:~/.config/fd/ignore` no longer applies" }
+                ]
+            },
+            {
+                "name": "mine", "alias": "mine", "url": "/home/me/shared", "follow": null,
+                "rev": "0011223344556677889900aabbccddeeff001122", "head": "0011223344556677889900aabbccddeeff001122",
+                "behind": 0, "changed": 0, "state": "ok", "detail": null,
+                "checked_at": null, "imports": ["pkg:zsh"], "items": [], "pull_blockers": []
+            },
+            {
+                "name": "gone", "alias": "gone", "url": "git+ssh://git@example.com/x.git", "follow": "main",
+                "rev": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "head": null,
+                "behind": null, "changed": null, "state": "unreachable", "detail": "no route",
+                "checked_at": "2026-05-30T09:00:00Z", "imports": [], "items": [], "pull_blockers": []
+            }
+        ],
+        "copies": [
+            {
+                "kind": "package", "name": "ghostty", "key": "ghostty", "url": "github:acme/dotfiles",
+                "path": "packages/ghostty", "rev": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+                "head": "9f8e7d6c5b4a39281706f5e4d3c2b1a099887766", "behind": 14, "moved": true,
+                "removed_upstream": false, "state": "ok", "checked_at": "2026-06-01T11:00:00Z"
+            }
+        ]
+    })
+}
+
+#[test]
+fn sources_with_real_data() {
+    let b = backend().with_data(&["sources"], sources_data());
+    let mut app = app_with(Arc::new(b), TuiOptions::default());
+    let home = settle(&mut app, 160, 45);
+    assert!(
+        home.contains("team  14 commits behind · 3 changed · pull would stop"),
+        "{home}"
+    );
+    assert!(!home.contains("mine  "), "{home}");
+    press(&mut app, KeyCode::Char('7'));
+    let screen = settle(&mut app, 160, 45);
+    snapshot("sources-120", &render_to_string(&mut app, 120, 24));
+    assert!(
+        screen.contains("14 behind · 3 changed · pull would stop"),
+        "{screen}"
+    );
+    assert!(screen.contains("main @ 1a2b3c4"), "{screen}");
+    assert!(screen.contains("checked 1h ago"), "{screen}");
+    assert!(screen.contains("unreachable"), "{screen}");
+    assert!(screen.contains("source moved"), "{screen}");
+    // A source opens to its items and what would stop a pull.
+    select(&mut app, "team");
+    press(&mut app, KeyCode::Char('l'));
+    let screen = settle(&mut app, 160, 45);
+    snapshot("source-detail-120", &render_to_string(&mut app, 120, 24));
+    assert!(screen.contains("A pull would stop"), "{screen}");
+    assert!(screen.contains("no longer applies"), "{screen}");
+    assert!(screen.contains("ripgrep"), "{screen}");
+}
