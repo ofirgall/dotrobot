@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.1
+
+- A package named in another package's `replaces` is now uninstalled when dots installed it. The plan installs the replacement first, then removes the old copy with the provider that installed it, and shows the removal with its reason (`replaced by neovim`). `--dry-run` shows it, apply confirms it like any other removal, and the journal records it. A copy dots did not install is left alone and the plan says so. This fixes the v1.0.0 known issue below.
+- `plan --json` has an optional `replaced` list, and `apply --json` removals an optional `reason` (additive).
+
 ## v1.0.0
 
 `dots` describes a machine once (packages, config files, settings) and makes any machine match it. Every change starts with a plan you can read first.
