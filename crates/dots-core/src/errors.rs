@@ -451,6 +451,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "add-exclude-unknown",
+        "`{name}` is not a package that {item} brings in",
+        "`--exclude` takes one of: {candidates}.",
+        []
+    ),
+    def!(
         "add-copy-blocked",
         "{item} cannot be copied: {detail}",
         "Follow it instead (`dots add` without `--copy`), or copy it from the repository that owns it.",

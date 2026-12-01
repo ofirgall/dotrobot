@@ -113,13 +113,23 @@ pub fn run(ctx: &Context, a: &Args<'_>) -> Report {
     };
     let (source_arg, name) = split_source_name(target);
     let Some(name) = name else {
-        // `add bundle <name>`: turning on one of your own bundles (the preview work, 1.4).
-        return Report::not_implemented("add");
+        // `add bundle <name>`: turning on one of your own bundles.
+        if kind == ItemKind::Bundle && is_item_name(source_arg) {
+            return enable_own(ctx, a, source_arg);
+        }
+        if kind == ItemKind::Package && is_item_name(source_arg) {
+            return usage(
+                "`dots add pkg` takes `<source>:<name>`; your own packages come in through a bundle (`dots add bundle <name>`)",
+            );
+        }
+        return usage(&format!(
+            "`{source_arg}` has no item name: write `<source>:<name>`, or a bundle name of your own"
+        ));
     };
-    if !a.exclude.is_empty() {
+    if a.copy && !a.exclude.is_empty() {
         return unavailable(
             "--exclude",
-            "Excluding a package arrives with the real-machine preview.",
+            "A copy takes whole files: delete the package from the copied bundle instead.",
         );
     }
     if a.no_deps && !a.copy {
@@ -230,7 +240,8 @@ fn kind_error(
     )
 }
 
-fn confirm(ctx: &Context, question: &str) -> Result<bool, Diagnostic> {
+/// Ask `question`. With `diffs` (files that would be replaced), `d` shows them all first.
+fn confirm(ctx: &Context, question: &str, diffs: Option<&str>) -> Result<bool, Diagnostic> {
     let interactive = !ctx.opts.no_input
         && !ctx.opts.json
         && std::io::IsTerminal::is_terminal(&std::io::stdin())
@@ -238,10 +249,21 @@ fn confirm(ctx: &Context, question: &str) -> Result<bool, Diagnostic> {
     if !interactive {
         return Err(Diagnostic::from_code("confirmation-required", &[]));
     }
-    eprint!("{question} [y/N] ");
-    let mut line = String::new();
-    Ok(std::io::stdin().read_line(&mut line).is_ok()
-        && matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
+    loop {
+        eprint!(
+            "{question} [y/N{}] ",
+            if diffs.is_some() { "/d" } else { "" }
+        );
+        let mut line = String::new();
+        if std::io::stdin().read_line(&mut line).is_err() {
+            return Ok(false);
+        }
+        match line.trim().to_ascii_lowercase().as_str() {
+            "y" | "yes" => return Ok(true),
+            "d" if diffs.is_some() => eprintln!("{}", diffs.unwrap_or_default()),
+            _ => return Ok(false),
+        }
+    }
 }
 
 fn write_err(path: &str, detail: &str) -> Diagnostic {
@@ -361,12 +383,18 @@ impl Job<'_> {
     }
 
     /// The review decision, then (when it did not already settle things) the plain question.
-    fn authorize(&self, review: &Review, question: &str) -> Result<(), Diagnostic> {
+    fn authorize(
+        &self,
+        review: &Review,
+        question: &str,
+        preview: &crate::preview::Preview,
+    ) -> Result<(), Diagnostic> {
         match crate::review_glue::decide(self.ctx, review, self.a.yes)? {
             Decision::Declined => Err(dots_review::review_declined(review)),
             Decision::Accepted => Ok(()),
             Decision::NotNeeded => {
-                if self.a.yes || confirm(self.ctx, question)? {
+                let diffs = preview.has_replacements().then(|| preview.diff_text());
+                if self.a.yes || confirm(self.ctx, question, diffs.as_deref())? {
                     Ok(())
                 } else {
                     Err(Diagnostic::from_code("declined", &[]))
@@ -516,7 +544,35 @@ impl Job<'_> {
         };
 
         let added = collect_added(&before, &after, &alias, &self.name, kind);
-        let nothing_new = already && a.as_name.is_none();
+        // `--exclude`: package names of the source (or their local names), kept in the entry.
+        let mut exclude_changed = false;
+        let mut entry_after = entry_after;
+        for e in a.exclude {
+            let n = e.strip_prefix("pkg:").unwrap_or(e);
+            let hit = added
+                .iter()
+                .find(|i| i.kind == ItemKind::Package && (i.name == n || i.key == n));
+            let Some(hit) = hit else {
+                let names: Vec<&str> = added
+                    .iter()
+                    .filter(|i| i.kind == ItemKind::Package)
+                    .map(|i| i.key.as_str())
+                    .collect();
+                return fail(vec![Diagnostic::from_code(
+                    "add-exclude-unknown",
+                    &[
+                        ("name", n),
+                        ("item", &self.address()),
+                        ("candidates", &names.join(", ")),
+                    ],
+                )]);
+            };
+            if !entry_after.exclude.contains(&hit.name) {
+                entry_after.exclude.push(hit.name.clone());
+                exclude_changed = true;
+            }
+        }
+        let nothing_new = already && a.as_name.is_none() && !exclude_changed;
 
         let policy = match Policy::from_upstream(&entry_after) {
             Ok(p) => p,
@@ -536,8 +592,44 @@ impl Job<'_> {
             Err(e) => return fail(e),
         };
 
+        // The real-machine preview: the repo as it would be after this add, on this machine.
+        let preview = if nothing_new {
+            crate::preview::Preview::default()
+        } else {
+            let mut cand_entries = entries.clone();
+            match cand_entries
+                .iter()
+                .position(|u| alias_of(u, &base_paths) == alias)
+            {
+                Some(i) => cand_entries[i] = entry_after.clone(),
+                None => cand_entries.push(entry_after.clone()),
+            }
+            let candidate = crate::context::Candidate {
+                upstream: Some(cand_entries),
+                lock: Some(lock.clone()),
+                ..Default::default()
+            };
+            let packages = added
+                .iter()
+                .filter(|i| i.kind == ItemKind::Package)
+                .map(|i| i.key.clone())
+                .collect();
+            match crate::preview::run(
+                ctx,
+                &self.m.root,
+                &candidate,
+                &crate::preview::Targets::Packages(packages),
+            ) {
+                Ok(p) => p,
+                Err(e) => return fail(e),
+            }
+        };
+
         let mut report = Report::ok("add", Value::Null);
         self.preview("follow", &rev, &added, &mut report);
+        for b in preview.blocks() {
+            report.push(b);
+        }
         for b in review.blocks() {
             report.push(b);
         }
@@ -556,9 +648,11 @@ impl Job<'_> {
                 "not_copied": Vec::<String>::new(),
                 "commit": commit,
                 "review": review.to_json(),
+                "preview": preview.to_json(),
             })
         };
         report.warnings = warnings;
+        report.warnings.extend(preview.warnings.iter().cloned());
         report.warnings.extend(review.warnings.iter().cloned());
         if nothing_new {
             report.data = data(false, None, &[]);
@@ -578,7 +672,7 @@ impl Job<'_> {
             );
         }
 
-        if let Err(d) = self.authorize(&review, "Add and follow it?") {
+        if let Err(d) = self.authorize(&review, "Add and follow it?", &preview) {
             return fail(vec![d]);
         }
 
@@ -602,6 +696,7 @@ impl Job<'_> {
             follow: entry_after.follow.as_deref(),
             import: &import,
             rename: a.as_name.map(|n| (rename_key.as_str(), n)),
+            exclude: &entry_after.exclude,
         };
         if let Err(e) = edit_manifest(&manifest_path, &edit) {
             return fail(vec![write_err("dots.toml", &e)]);
@@ -859,8 +954,58 @@ impl Job<'_> {
             Err(e) => return fail(e),
         };
 
+        // The real-machine preview: the copy as if it were already in the repo and selected.
+        let preview = {
+            let mut cand = crate::context::Candidate::default();
+            let mut packages = Vec::new();
+            for it in &added {
+                match it.kind {
+                    ItemKind::Package => {
+                        let mut p = up.packages[&it.name].clone();
+                        p.name = it.key.clone();
+                        cand.packages.insert(it.key.clone(), p);
+                        packages.push(it.key.clone());
+                    }
+                    ItemKind::Bundle => {
+                        let mut b = up.bundles[&it.name].clone();
+                        b.name = it.key.clone();
+                        cand.bundles.insert(it.key.clone(), b);
+                    }
+                }
+            }
+            if let Some(root) = added.iter().find(|i| i.explicit) {
+                if root.kind == ItemKind::Bundle {
+                    cand.select.push(root.key.clone());
+                } else {
+                    let name = "add-preview".to_string();
+                    cand.bundles.insert(
+                        name.clone(),
+                        dots_model::Bundle {
+                            schema: 1,
+                            name: name.clone(),
+                            packages: vec![dots_model::BundleMember::Name(root.key.clone())],
+                            ..Default::default()
+                        },
+                    );
+                    cand.select.push(name);
+                }
+            }
+            match crate::preview::run(
+                ctx,
+                &self.m.root,
+                &cand,
+                &crate::preview::Targets::Packages(packages),
+            ) {
+                Ok(p) => p,
+                Err(e) => return fail(e),
+            }
+        };
+
         let mut report = Report::ok("add", Value::Null);
         self.preview("copy", &rev, &added, &mut report);
+        for b in preview.blocks() {
+            report.push(b);
+        }
         for b in review.blocks() {
             report.push(b);
         }
@@ -886,9 +1031,11 @@ impl Job<'_> {
                 "not_copied": missing,
                 "commit": commit,
                 "review": review.to_json(),
+                "preview": preview.to_json(),
             })
         };
         report.warnings = warnings;
+        report.warnings.extend(preview.warnings.iter().cloned());
         report.warnings.extend(review.warnings.iter().cloned());
         if a.dry_run {
             report.data = data(false, None, &[]);
@@ -901,7 +1048,7 @@ impl Job<'_> {
             );
         }
 
-        if let Err(d) = self.authorize(&review, "Copy it into your repo?") {
+        if let Err(d) = self.authorize(&review, "Copy it into your repo?", &preview) {
             return fail(vec![d]);
         }
 
@@ -1006,6 +1153,201 @@ impl Job<'_> {
         write_origin(&file, &origin, rename).map_err(|e| write_err(&dst_rel, &e))?;
         Ok((dst_rel, to))
     }
+}
+
+/// `dots add bundle <name>`: turn on one of your own bundles on this machine. The preview shows
+/// what applying would do for the packages that become active; the bundle is added to
+/// `bundles` in the machine's `machine.toml` (a per-machine choice, never committed).
+fn enable_own(ctx: &Context, a: &Args<'_>, name: &str) -> Report {
+    if a.copy || a.as_name.is_some() || a.no_deps {
+        return usage(
+            "`--copy`, `--as` and `--no-deps` need a source: `dots add bundle <source>:<name>`",
+        );
+    }
+    if !a.exclude.is_empty() {
+        return unavailable(
+            "--exclude",
+            "To keep a package off this machine, add it to `exclude` in machine.toml.",
+        );
+    }
+    let m = match crate::context::load_machine(ctx, None) {
+        Ok(m) => m,
+        Err(errors) => return fail(errors),
+    };
+    if !m.root.join("dots.toml").is_file() {
+        let root = m.root.display().to_string();
+        return fail(vec![Diagnostic::from_code(
+            "not-initialized",
+            &[("root", &root)],
+        )]);
+    }
+    let base = match Repo::load(&m.root) {
+        Ok(l) => l.value,
+        Err(e) => return fail(e.errors),
+    };
+    let Some(bundle) = base.bundles.get(name) else {
+        return fail(vec![kind_error(
+            "your repo",
+            ItemKind::Bundle,
+            name,
+            name,
+            base.packages.contains_key(name),
+            base.bundles.keys().map(String::as_str).collect(),
+        )]);
+    };
+    let description = bundle.description.clone();
+    let machine_path = ctx.dirs.machine_toml(ctx.opts.machine_config.as_deref());
+    let already = m.machine.bundles.iter().any(|b| b == name);
+    let candidate = crate::context::Candidate {
+        select: vec![name.to_string()],
+        ..Default::default()
+    };
+    let preview = if already {
+        crate::preview::Preview::default()
+    } else {
+        match crate::preview::run(
+            ctx,
+            &m.root,
+            &candidate,
+            &crate::preview::Targets::NewlyActive,
+        ) {
+            Ok(p) => p,
+            Err(e) => return fail(e),
+        }
+    };
+    let added = [Added {
+        kind: ItemKind::Bundle,
+        name: name.to_string(),
+        key: name.to_string(),
+        description,
+        explicit: true,
+        scripts: false,
+        hooks: false,
+    }];
+    let data = |applied: bool, files: &[String]| {
+        json!({
+            "mode": "enable",
+            "kind": "bundle",
+            "name": name,
+            "as": Value::Null,
+            "source": Value::Null,
+            "items": added.iter().map(Added::to_json).collect::<Vec<_>>(),
+            "counts": counts(&added),
+            "dry_run": a.dry_run,
+            "applied": applied,
+            "files": files,
+            "not_copied": Vec::<String>::new(),
+            "commit": Value::Null,
+            "review": Value::Null,
+            "preview": preview.to_json(),
+        })
+    };
+    let mut report = Report::ok("add", Value::Null);
+    report.warnings = m.warnings.clone();
+    report.warnings.extend(preview.warnings.iter().cloned());
+    if already {
+        report.data = data(false, &[]);
+        return report.with_headline(
+            Tone::Muted,
+            format!("Bundle {name} is already enabled on this machine"),
+        );
+    }
+    report.push(Block::Context {
+        title: format!("dots add bundle {name}"),
+        parts: vec!["enable".to_string(), "your own bundle".to_string()],
+    });
+    for b in preview.blocks() {
+        report.push(b);
+    }
+    if a.dry_run {
+        report.data = data(false, &[]);
+        report.push(Block::Hint(
+            "Dry run: nothing was changed. Run without --dry-run to enable it.".to_string(),
+        ));
+        return report.with_headline(Tone::Info, format!("Would enable bundle {name}"));
+    }
+    let diffs = preview.has_replacements().then(|| preview.diff_text());
+    if !a.yes {
+        match confirm(ctx, "Enable it on this machine?", diffs.as_deref()) {
+            Ok(true) => {}
+            Ok(false) => return fail(vec![Diagnostic::from_code("declined", &[])]),
+            Err(d) => return fail(vec![d]),
+        }
+    }
+    let _ = ctx.dirs.ensure_all();
+    let _run_lock = match RunLock::acquire(&ctx.dirs.run_lock()) {
+        Ok(l) => l,
+        Err(d) => {
+            let exit = if d.code == "lock-busy" {
+                ExitCode::LockBusy
+            } else {
+                ExitCode::Error
+            };
+            return Report::failure("add", exit, vec![d]);
+        }
+    };
+    if let Err(e) = enable_in_machine_toml(&machine_path, name) {
+        return fail(vec![write_err("machine.toml", &e)]);
+    }
+    let meta = dots_engine::JournalMeta {
+        host: m.facts.hostname.clone(),
+        root: m.ident.name.clone(),
+        repo_rev: crate::lock_cmd::repo_rev(&m.root),
+        repo_dirty: true,
+        upstream_rev: None,
+        dots_version: env!("CARGO_PKG_VERSION").into(),
+    };
+    let _ = Journal::new(&ctx.dirs.journal(), &new_run_id(), meta).append(&JournalEntry {
+        op: "add".into(),
+        pkg: name.to_string(),
+        provider: None,
+        from: None,
+        to: Some("enable".into()),
+        exit: 0,
+        dur_ms: 0,
+        log: None,
+        reason: None,
+    });
+    let shown = machine_path.display().to_string();
+    report.data = data(true, std::slice::from_ref(&shown));
+    report.push(Block::Hint(
+        "dots plan   shows what applying it would do".to_string(),
+    ));
+    report.with_headline(Tone::Ok, format!("Enabled bundle {name} on this machine"))
+}
+
+/// Add `name` to `bundles` in the machine's `machine.toml` (creating the file when it is not
+/// there). A `bundles = { add, remove }` table is edited through its `add` list.
+fn enable_in_machine_toml(path: &Path, name: &str) -> Result<(), String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "schema = 1\n".to_string(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|x: toml_edit::TomlError| x.to_string())?;
+    if doc.get("bundles").is_none() {
+        doc.insert("bundles", value(Array::new()));
+    }
+    let item = doc.get_mut("bundles").expect("just inserted");
+    let list = if item.is_array() {
+        item.as_array_mut()
+    } else {
+        // `{ add = [...], remove = [...] }`
+        if item.get("add").is_none() {
+            item["add"] = value(Array::new());
+        }
+        item.get_mut("add").and_then(Item::as_array_mut)
+    }
+    .ok_or("`bundles` in machine.toml is not a list")?;
+    if !list.iter().any(|v| v.as_str() == Some(name)) {
+        list.push(name);
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    dots_config::write_atomic(path, &doc.to_string(), false).map_err(|e| e.to_string())
 }
 
 fn counts(added: &[Added]) -> Value {
@@ -1143,6 +1485,7 @@ struct ManifestEdit<'a> {
     follow: Option<&'a str>,
     import: &'a str,
     rename: Option<(&'a str, &'a str)>,
+    exclude: &'a [String],
 }
 
 /// Add or extend the `[[upstream]]` entry in `dots.toml`, keeping the rest of the file as is.
@@ -1184,6 +1527,20 @@ fn edit_manifest(path: &Path, e: &ManifestEdit<'_>) -> Result<(), String> {
         .ok_or("`import` in the `[[upstream]]` entry is not a list")?;
     if !list.iter().any(|v| v.as_str() == Some(e.import)) {
         list.push(e.import);
+    }
+    if !e.exclude.is_empty() {
+        if table.get("exclude").is_none() {
+            table.insert("exclude", value(Array::new()));
+        }
+        let list = table
+            .get_mut("exclude")
+            .and_then(Item::as_array_mut)
+            .ok_or("`exclude` in the `[[upstream]]` entry is not a list")?;
+        for n in e.exclude {
+            if !list.iter().any(|v| v.as_str() == Some(n)) {
+                list.push(n.as_str());
+            }
+        }
     }
     if let Some((k, v)) = e.rename {
         if table.get("rename").is_none() {

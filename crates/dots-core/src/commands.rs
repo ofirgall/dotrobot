@@ -540,21 +540,123 @@ fn search_data_schema() -> Value {
     json!({ "anyOf": [{ "type": "object", "maxProperties": 0 }, full] })
 }
 
+/// The real-machine preview of `dots add` (`data.preview`): a verdict per package and per
+/// file, the headline counts, and the packages that do not come to this machine. Read-only.
+fn preview_schema() -> Value {
+    let pkg = ["new", "adopt", "upgrade", "shadow", "conflict"];
+    let file = ["new", "same", "replace", "edit", "blocked"];
+    let counts = |words: &[&str]| {
+        let props: serde_json::Map<String, Value> = words
+            .iter()
+            .map(|w| ((*w).to_string(), json!({ "type": "integer", "minimum": 0 })))
+            .collect();
+        json!({ "type": "object", "required": words, "properties": props })
+    };
+    json!({
+        "type": "object",
+        "description": "what adding would do on this machine; read-only, no code from the source runs",
+        "required": ["packages", "files", "counts", "skipped", "read_only"],
+        "properties": {
+            "packages": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": [
+                        "name", "provider", "native", "verdict", "have", "want", "managed",
+                        "unchecked", "note", "shadow"
+                    ],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "provider": { "type": ["string", "null"] },
+                        "native": { "type": ["string", "null"] },
+                        "verdict": { "enum": pkg },
+                        "have": { "type": ["string", "null"] },
+                        "want": { "type": ["string", "null"] },
+                        "managed": { "type": "boolean", "description": "dots installed it earlier" },
+                        "unchecked": { "type": "boolean", "description": "its state depends on code from the source, which a preview does not run" },
+                        "note": { "type": "string" },
+                        "shadow": {
+                            "type": ["object", "null"],
+                            "required": ["bin", "path", "owner", "wins"],
+                            "properties": {
+                                "bin": { "type": "string" },
+                                "path": { "type": "string" },
+                                "owner": { "type": ["string", "null"] },
+                                "wins": { "enum": ["existing", "new", "unknown"] }
+                            }
+                        }
+                    }
+                }
+            },
+            "files": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["package", "dst", "mode", "verdict", "note", "backup", "diff"],
+                    "properties": {
+                        "package": { "type": "string" },
+                        "dst": { "type": "string" },
+                        "mode": { "type": "string" },
+                        "verdict": { "enum": file },
+                        "note": { "type": "string" },
+                        "backup": { "type": ["string", "null"] },
+                        "diff": {
+                            "type": ["object", "null"],
+                            "required": ["kind", "lines"],
+                            "properties": {
+                                "kind": { "enum": ["structural", "text"] },
+                                "lines": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "required": ["tag", "text"],
+                                        "properties": {
+                                            "tag": { "enum": ["+", "-", " ", "~"] },
+                                            "text": { "type": "string" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "counts": {
+                "type": "object",
+                "required": ["packages", "files"],
+                "properties": { "packages": counts(&pkg), "files": counts(&file) }
+            },
+            "skipped": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["name", "reason"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "reason": { "type": "string" }
+                    }
+                }
+            },
+            "read_only": { "const": true }
+        }
+    })
+}
+
 /// `dots add` data: what was (or, with `--dry-run`, would be) added, and from where.
 fn add_data_schema() -> Value {
     let full = json!({
         "type": "object",
         "required": [
             "mode", "kind", "name", "as", "source", "items", "counts", "dry_run", "applied",
-            "files", "not_copied", "commit", "review"
+            "files", "not_copied", "commit", "review", "preview"
         ],
         "properties": {
-            "mode": { "enum": ["follow", "copy"] },
+            "mode": { "enum": ["follow", "copy", "enable"] },
             "kind": { "enum": ["bundle", "package"] },
             "name": { "type": "string" },
             "as": { "type": ["string", "null"] },
             "source": {
-                "type": "object",
+                "type": ["object", "null"],
                 "required": ["input", "url", "kind", "ref", "alias", "rev"],
                 "properties": {
                     "input": { "type": "string" },
@@ -594,7 +696,8 @@ fn add_data_schema() -> Value {
             "files": { "type": "array", "items": { "type": "string" } },
             "not_copied": { "type": "array", "items": { "type": "string" } },
             "commit": { "type": ["string", "null"] },
-            "review": review_schema()
+            "review": { "anyOf": [{ "type": "null" }, review_schema()] },
+            "preview": preview_schema()
         }
     });
     // A failed add (wrong kind, name collision, unreachable source) reports an empty object.
