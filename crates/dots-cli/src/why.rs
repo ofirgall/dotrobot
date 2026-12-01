@@ -18,7 +18,14 @@ pub fn run(ctx: &Context, pkg: &str) -> Report {
     match load_repo(ctx, None) {
         Err((errors, warnings)) => failure(errors, warnings),
         Ok(rc) => {
-            let pctx = providers::exec_ctx(&ctx.dirs, ctx.opts.offline, false, "why");
+            // The same installed-version cache as `status` (a TUI asks `why` per package).
+            let policy = crate::inspect::InstalledCachePolicy::new(ctx, false);
+            let pctx = policy.wrap(providers::exec_ctx(
+                &ctx.dirs,
+                ctx.opts.offline,
+                false,
+                "why",
+            ));
             let settings = crate::config_cmd::settings_for(&rc);
             let registry = providers::registry(
                 &ctx.dirs,
@@ -31,8 +38,6 @@ pub fn run(ctx: &Context, pkg: &str) -> Report {
                     settings: &settings,
                 },
             );
-            // The same installed-version cache as `status` (a TUI asks `why` per package).
-            let policy = crate::inspect::InstalledCachePolicy::new(ctx, false);
             let (installed, _, _) =
                 crate::inspect::installed_cached(&registry, &pctx, Some(&policy), None);
             explain(&rc, &registry, &installed, pkg)

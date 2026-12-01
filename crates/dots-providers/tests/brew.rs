@@ -675,3 +675,24 @@ fn roots_are_what_the_user_asked_for_not_what_brew_pulled_in() {
     // Casks are always on request.
     assert!(roots.contains("1password-cli"));
 }
+
+/// The listing of everything installed is a read-only question a report may answer from its
+/// cache (`roots` asks it again after `installed`); a `latest` lookup never is.
+#[test]
+fn the_installed_listing_is_cacheable_and_a_latest_lookup_is_not() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (p, rec, ctx, b) = scripted(tmp.path());
+    rec.on(
+        &[&b, "info", "--json=v2", "--installed"],
+        Output::ok(INSTALLED),
+    );
+    p.installed(&ctx).unwrap();
+    p.roots(&ctx).unwrap();
+    let cmds = rec.commands();
+    assert_eq!(cmds.len(), 2);
+    assert!(cmds.iter().all(|c| c.cacheable), "{:?}", rec.lines());
+    rec.on(&[&b, "info", "--json=v2"], Output::ok(LATEST_FORMULAE));
+    let _ = p.latest(&ctx, &[Spec::new("bat")]);
+    let last = rec.commands().pop().unwrap();
+    assert!(!last.cacheable, "{}", last.line());
+}

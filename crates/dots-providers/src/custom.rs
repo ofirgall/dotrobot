@@ -932,7 +932,7 @@ impl Provider for CustomProvider {
                 bin_path: self.sh_path(),
             };
         };
-        match ctx.runner.run(&self.sh(ctx, cmd)) {
+        match ctx.runner.run(&self.sh(ctx, cmd).cacheable()) {
             Ok(o) if o.success() => {
                 let bin = o.stdout.lines().next().map(str::trim).unwrap_or("");
                 let bin_path = if Path::new(bin).is_absolute() {

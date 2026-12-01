@@ -15,7 +15,7 @@ use serde_json::json;
 
 use crate::app::Context;
 use crate::bins::{Class, inventory};
-use crate::inspect::{Loaded, load, tilde};
+use crate::inspect::{Loaded, load_cached, tilde};
 use crate::status::{Area, file_items};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,8 +435,8 @@ fn platform_keys(l: &Loaded) -> Vec<Finding> {
         .collect()
 }
 
-pub fn run(ctx: &Context) -> Report {
-    match load(ctx, "doctor") {
+pub fn run(ctx: &Context, refresh: bool) -> Report {
+    match load_cached(ctx, "doctor", refresh) {
         Ok(l) => report(&l, &ctx.dirs),
         Err(r) => *r,
     }

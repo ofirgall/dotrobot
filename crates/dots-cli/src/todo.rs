@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use crate::app::Context;
 use crate::cli::TodoAction;
 use crate::context::{RepoCtx, load_repo};
-use crate::inspect::{Loaded, git_info, load};
+use crate::inspect::{Loaded, git_info, load, load_cached};
 
 /// How long one `check` may run before it counts as "not yet".
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -449,9 +449,9 @@ fn plural_actions(n: usize) -> String {
 
 // ------------------------------------------------------------------- the command
 
-pub fn run(ctx: &Context, action: Option<&TodoAction>) -> Report {
+pub fn run(ctx: &Context, action: Option<&TodoAction>, refresh: bool) -> Report {
     match action {
-        None => list(ctx),
+        None => list(ctx, refresh),
         Some(TodoAction::Show { id }) => show(ctx, id),
         Some(TodoAction::Done { id, note }) => close(ctx, id, ManualStatus::Done, note.clone()),
         Some(TodoAction::Skip { id }) => close(ctx, id, ManualStatus::Skipped, None),
@@ -532,8 +532,8 @@ fn action_json(a: &ManualAction, status: ManualStatus, state: &State) -> Value {
     })
 }
 
-fn list(ctx: &Context) -> Report {
-    let l = match load(ctx, "todo") {
+fn list(ctx: &Context, refresh: bool) -> Report {
+    let l = match load_cached(ctx, "todo", refresh) {
         Ok(l) => l,
         Err(r) => return *r,
     };

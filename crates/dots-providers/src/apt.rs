@@ -309,7 +309,9 @@ impl Provider for AptProvider {
     }
 
     fn roots(&self, ctx: &Ctx) -> Result<Option<std::collections::BTreeSet<String>>> {
-        let cmd = Self::base_cmd("apt-mark", ctx).args(["showmanual"]);
+        let cmd = Self::base_cmd("apt-mark", ctx)
+            .args(["showmanual"])
+            .cacheable();
         let out = Self::query(ctx, cmd)?;
         Ok(Some(
             out.stdout

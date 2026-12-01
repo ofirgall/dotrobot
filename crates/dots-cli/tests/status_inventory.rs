@@ -1095,6 +1095,10 @@ fn warm_installed_cache_asks_no_provider() {
         &["status", "--all"],
         &["status", "kv"],
         &["why", "kv"],
+        &["doctor"],
+        &["todo"],
+        &["bins"],
+        &["which", "kv"],
     ] {
         run(&b, args);
         assert_eq!(asks(&b), n, "{args:?} asked a provider");
@@ -1105,6 +1109,20 @@ fn warm_installed_cache_asks_no_provider() {
         "checked_at is the fetch time"
     );
 
+    // `--refresh` asks again, on every report that takes it
+    for (i, args) in [
+        &["doctor", "--refresh"][..],
+        &["todo", "--refresh"],
+        &["bins", "--refresh"],
+        &["which", "kv", "--refresh"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        run(&b, args);
+        assert!(asks(&b) > n + i, "{args:?} did not ask");
+    }
+    let n = asks(&b);
     // past the 15 minute TTL the provider is asked again
     age_installed_cache(&b, 16 * 60);
     run(&b, &["status"]);
@@ -1314,4 +1332,142 @@ fn a_long_text_diff_is_capped() {
         last.starts_with('\u{2026}') && last.ends_with("more lines"),
         "{last}"
     );
+}
+
+// ------------------------------------------------------------------ probe cache
+
+/// A package-scoped provider whose availability probe appends a line to `$HOME/probes.log`
+/// each time it runs, and a package that uses it.
+fn probing_sandbox() -> Sb {
+    let toolbox = "[providers.tb-plugin]\navailable = \"echo p >> HOMEDIR/probes.log; true\"\ninstalled = \"true\"\ninstall = \"echo {name} >> HOMEDIR/tb.log\"\nbatch = false\n";
+    let dep = "requires = [\"toolbox\"]\n[providers.tb-plugin]\nname = \"p1\"\n";
+    let b = sandbox(
+        &[
+            ("toolbox".to_string(), toolbox.to_string()),
+            ("dep".to_string(), dep.to_string()),
+        ],
+        "",
+    );
+    // The provider's commands do not see the sandbox's `$HOME`: bake its path in.
+    let p = b.root.join("packages/toolbox/package.toml");
+    let text = std::fs::read_to_string(&p).unwrap();
+    write(&p, &text.replace("HOMEDIR", &b.home.display().to_string()));
+    b
+}
+
+/// [`run`] with the user-defined provider enabled too.
+fn runp(b: &Sb, args: &[&str]) -> Out {
+    let o = cmd(b, &dots_testkit::system_path(), args)
+        .env("DOTS_PROVIDERS", "script,tb-plugin")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    Out {
+        stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+        code: o.status.code().unwrap_or(-1),
+    }
+}
+
+fn probes(b: &Sb) -> usize {
+    std::fs::read_to_string(b.home.join("probes.log")).map_or(0, |t| t.lines().count())
+}
+
+fn probe_files(b: &Sb) -> usize {
+    std::fs::read_dir(b.home.join(".cache/dots/probes")).map_or(0, |d| d.count())
+}
+
+#[test]
+fn warm_probe_cache_asks_nothing_in_every_read_only_report() {
+    let b = probing_sandbox();
+    runp(&b, &["status", "--json"]);
+    let n = probes(&b);
+    assert!(n > 0, "the first status runs the probe");
+    assert!(probe_files(&b) > 0, "and stores its answer");
+    for args in [
+        &["status"][..],
+        &["status", "--all"],
+        &["status", "dep"],
+        &["doctor"],
+        &["todo"],
+        &["bins"],
+        &["which", "nothing"],
+        &["why", "dep"],
+        &["outdated"],
+    ] {
+        runp(&b, args);
+        assert_eq!(probes(&b), n, "{args:?} ran a probe");
+    }
+}
+
+#[test]
+fn an_expired_probe_answer_is_asked_again() {
+    let b = probing_sandbox();
+    ui_toml(&b, "[cache]\ninstalled = \"1s\"\n");
+    runp(&b, &["status"]);
+    let n = probes(&b);
+    std::thread::sleep(Duration::from_millis(2100));
+    runp(&b, &["status"]);
+    assert!(probes(&b) > n, "past the TTL the probe runs again");
+}
+
+#[test]
+fn refresh_asks_the_probes_again() {
+    let b = probing_sandbox();
+    runp(&b, &["status"]);
+    let n = probes(&b);
+    for (i, args) in [
+        &["status", "--refresh"][..],
+        &["doctor", "--refresh"],
+        &["todo", "--refresh"],
+        &["bins", "--refresh"],
+        &["which", "x", "--refresh"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        runp(&b, args);
+        assert!(probes(&b) > n + i, "{args:?} did not ask");
+    }
+}
+
+#[test]
+fn apply_invalidates_the_probe_cache() {
+    let b = probing_sandbox();
+    runp(&b, &["status"]);
+    assert!(probe_files(&b) > 0);
+    let o = runp(&b, &["apply", "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    assert_eq!(
+        probe_files(&b),
+        0,
+        "nothing answered before apply survives it"
+    );
+    let n = probes(&b);
+    runp(&b, &["status"]);
+    assert!(probes(&b) > n, "the next report asks again");
+    assert!(probe_files(&b) > 0);
+}
+
+#[test]
+fn restore_and_adopt_invalidate_the_probe_cache() {
+    let b = probing_sandbox();
+    runp(&b, &["status"]);
+    assert!(probe_files(&b) > 0);
+    // Both fail here (no such run, nothing to adopt): they still forget what they may change.
+    runp(&b, &["restore", "no-such-run"]);
+    assert_eq!(probe_files(&b), 0);
+    runp(&b, &["status"]);
+    assert!(probe_files(&b) > 0);
+    runp(&b, &["adopt", "/nonexistent"]);
+    assert_eq!(probe_files(&b), 0);
+}
+
+#[test]
+fn a_dry_run_apply_keeps_the_probe_cache() {
+    let b = probing_sandbox();
+    runp(&b, &["status"]);
+    let files = probe_files(&b);
+    runp(&b, &["apply", "--dry-run"]);
+    assert_eq!(probe_files(&b), files);
 }

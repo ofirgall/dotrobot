@@ -637,6 +637,8 @@ pub(crate) fn apply_inner_with(
     drop(progress);
     // What the run installed or moved must show in the next `status`, whatever the cache TTL.
     if !a.dry_run {
+        // Service states and availability probes may have changed too.
+        crate::inspect::invalidate_probe_cache(&ctx.dirs);
         let ran: BTreeSet<String> = report
             .steps
             .iter()

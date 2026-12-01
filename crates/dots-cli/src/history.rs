@@ -246,9 +246,9 @@ pub fn commit_entries(root: &Path, pkg: Option<&str>) -> Vec<Entry> {
     out
 }
 
-/// `https://host/owner/repo/commit/<sha>` from the `origin` remote, for GitHub and GitLab style
-/// remotes.
-fn commit_url(root: &Path, sha: &str) -> Option<String> {
+/// `https://host/owner/repo/commit/` (a sha follows) from the `origin` remote, for GitHub and
+/// GitLab style remotes.
+fn commit_base(root: &Path) -> Option<String> {
     let url = git(root, &["remote", "get-url", "origin"])?;
     let url = url.trim().trim_end_matches(".git");
     let (host, path) = match url.strip_prefix("git@") {
@@ -258,7 +258,7 @@ fn commit_url(root: &Path, sha: &str) -> Option<String> {
             .or_else(|| url.strip_prefix("ssh://git@"))?
             .split_once('/')?,
     };
-    Some(format!("https://{host}/{path}/commit/{sha}"))
+    Some(format!("https://{host}/{path}/commit/"))
 }
 
 /// The merged timeline, newest first.
@@ -365,6 +365,11 @@ pub fn run(ctx: &Context, pkg: Option<&str>, since: Option<&str>, host: Option<&
         .styled_column("provider", 3, Style::Muted)
         .styled_column("root", 4, Style::Muted)
         .styled_column("machine", 2, Style::Muted);
+    // One lookup for the whole table, not one per commit row.
+    let base = root
+        .as_deref()
+        .filter(|_| entries.iter().any(|e| e.commit.is_some()))
+        .and_then(commit_base);
     for e in &entries {
         let when = rfc3339(UNIX_EPOCH + Duration::from_secs(e.epoch.max(0) as u64))
             .replace('T', " ")
@@ -393,10 +398,8 @@ pub fn run(ctx: &Context, pkg: Option<&str>, since: Option<&str>, host: Option<&
                 .map_or(sha.clone(), |a| format!("{sha} {a}"))
         };
         let mut at_cell = Cell::muted(at);
-        if let (Some(sha), Some(r)) = (&e.commit, root.as_deref())
-            && let Some(url) = commit_url(r, sha)
-        {
-            at_cell = at_cell.link(url);
+        if let (Some(sha), Some(base)) = (&e.commit, &base) {
+            at_cell = at_cell.link(format!("{base}{sha}"));
         }
         let machine = if !e.journal {
             "repo".to_string()

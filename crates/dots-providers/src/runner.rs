@@ -103,6 +103,9 @@ pub struct Cmd {
     pub cwd: Option<PathBuf>,
     pub stdin: Stdin,
     pub timeout: Option<Duration>,
+    /// A read-only question whose answer a read-only report may reuse for a while (see
+    /// [`CachingRunner`]). Never set on a command that changes anything.
+    pub cacheable: bool,
 }
 
 impl Cmd {
@@ -115,7 +118,14 @@ impl Cmd {
             cwd: None,
             stdin: Stdin::Null,
             timeout: Some(DEFAULT_TIMEOUT),
+            cacheable: false,
         }
+    }
+
+    /// Mark this a read-only question a [`CachingRunner`] may answer from its cache.
+    pub fn cacheable(mut self) -> Self {
+        self.cacheable = true;
+        self
     }
 
     /// Build from an `Action.argv`: first element is the program.
@@ -689,5 +699,111 @@ mod tests {
             let o = RealRunner.run(&ps).unwrap();
             assert!(o.success() && o.stdout.trim() == "0", "{o:?}");
         }
+    }
+}
+
+/// Answers [`Cmd::cacheable`] commands from `<dir>/<key>.json` while the answer is younger
+/// than `ttl`, and asks `inner` (storing the answer) otherwise. Used by the read-only reports
+/// only, so what they show is as old as the installed-version cache; `apply` and `upgrade`
+/// run on the plain runner and call [`CachingRunner::invalidate`] when they are done.
+/// `force` (`--refresh`) skips the read but still stores the fresh answer. A command that did
+/// not start or timed out is never stored.
+#[derive(Debug)]
+pub struct CachingRunner {
+    inner: Arc<dyn Runner>,
+    dir: PathBuf,
+    ttl: Duration,
+    force: bool,
+}
+
+impl CachingRunner {
+    pub fn new(inner: Arc<dyn Runner>, dir: PathBuf, ttl: Duration, force: bool) -> Self {
+        CachingRunner {
+            inner,
+            dir,
+            ttl,
+            force,
+        }
+    }
+
+    /// Forget every stored answer (what a run that may have changed anything calls).
+    pub fn invalidate(dir: &std::path::Path) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn key(cmd: &Cmd) -> String {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(cmd.line().as_bytes());
+        for (k, v) in &cmd.env {
+            h.update(format!("\0{k}={v}"));
+        }
+        h.update(format!("\0{:?}\0{}", cmd.cwd, cmd.clear_env));
+        h.finalize()
+            .iter()
+            .take(12)
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    fn now() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    }
+
+    fn load(&self, path: &std::path::Path, cmd: &Cmd) -> Option<Output> {
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        if v.get("cmd")?.as_str()? != cmd.line() {
+            return None;
+        }
+        let fetched = v.get("fetched")?.as_u64()?;
+        if Self::now().saturating_sub(fetched) >= self.ttl.as_secs() {
+            return None;
+        }
+        Some(Output {
+            status: i32::try_from(v.get("status")?.as_i64()?).ok()?,
+            stdout: v.get("stdout")?.as_str()?.to_string(),
+            stderr: v.get("stderr")?.as_str()?.to_string(),
+            timed_out: false,
+        })
+    }
+
+    fn store(&self, path: &std::path::Path, cmd: &Cmd, out: &Output) {
+        let v = serde_json::json!({
+            "schema": 1, "fetched": Self::now(), "cmd": cmd.line(),
+            "status": out.status, "stdout": out.stdout, "stderr": out.stderr,
+        });
+        if std::fs::create_dir_all(&self.dir).is_err() {
+            return;
+        }
+        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+        if std::fs::write(&tmp, v.to_string()).is_ok() && std::fs::rename(&tmp, path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+}
+
+impl Runner for CachingRunner {
+    fn run(&self, cmd: &Cmd) -> Result<Output> {
+        if !cmd.cacheable {
+            return self.inner.run(cmd);
+        }
+        let path = self.dir.join(format!("{}.json", Self::key(cmd)));
+        if !self.force
+            && let Some(out) = self.load(&path, cmd)
+        {
+            return Ok(out);
+        }
+        let out = self.inner.run(cmd)?;
+        if !out.timed_out {
+            self.store(&path, cmd, &out);
+        }
+        Ok(out)
+    }
+
+    fn is_real(&self) -> bool {
+        self.inner.is_real()
     }
 }

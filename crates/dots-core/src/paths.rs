@@ -119,6 +119,11 @@ impl Dirs {
     pub fn installed_cache(&self) -> PathBuf {
         self.cache.join("installed")
     }
+    /// Answers of the read-only questions a report asks besides `installed()`
+    /// (`<cache>/probes/<key>.json`): availability probes, service managers.
+    pub fn probe_cache(&self) -> PathBuf {
+        self.cache.join("probes")
+    }
 }
 
 /// `p` as text with `/` separators on every OS, for anything shown to the user or written
