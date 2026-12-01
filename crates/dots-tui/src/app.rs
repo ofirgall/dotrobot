@@ -1312,12 +1312,47 @@ impl App {
         }
     }
 
+    /// Moves the highlight of the focused column to the nearest other row that can still be
+    /// ticked done (below first, then above). Leaves it alone when there is none.
+    fn highlight_next_open_todo(&mut self) {
+        let col = self.focused_column();
+        let cur = self.cursor_of(&col.key, &col.pane);
+        let open = |r: &Row| {
+            r.actions
+                .iter()
+                .any(|x| x.argv.get(1).is_some_and(|w| w == "done"))
+        };
+        let rows: Vec<&Row> = col.pane.rows().map(|(_, r)| r).collect();
+        let next = rows
+            .iter()
+            .enumerate()
+            .skip(cur + 1)
+            .chain(rows.iter().enumerate().take(cur).rev())
+            .find(|(_, r)| open(r))
+            .map(|(i, r)| (i, r.key.clone()));
+        if let Some((i, k)) = next {
+            let st = self.states.entry(col.key).or_default();
+            st.cursor = i;
+            st.key = Some(k);
+            st.chosen = true;
+            self.dirty = true;
+        }
+    }
+
     fn execute(&mut self, a: RowAction) {
         // Keep the acted-on row highlighted when the action moves it.
         let key = self.focused_node().key();
         self.states.entry(key).or_default().chosen = true;
         if let Some(k) = self.selected_key() {
             self.touched.insert(k);
+        }
+        // Closing a todo (done or skip) moves it out of the open list: go on to the next open
+        // one (or the one before it, when it was the last) instead of following it.
+        if matches!(
+            a.argv.iter().map(String::as_str).collect::<Vec<_>>()[..],
+            ["todo", "done" | "skip", _]
+        ) {
+            self.highlight_next_open_todo();
         }
         match (a.program, a.terminal) {
             (true, true) => {

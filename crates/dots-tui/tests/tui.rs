@@ -423,7 +423,7 @@ fn apply_hands_the_terminal_over() {
 }
 
 #[test]
-fn ticking_off_and_back_on_keeps_the_row_highlighted() {
+fn ticking_off_goes_on_to_the_next_open_todo_and_reopening_keeps_the_row() {
     let (mut app, b) = app();
     settle(&mut app, 160, 45);
     press(&mut app, KeyCode::Char('5'));
@@ -440,13 +440,36 @@ fn ticking_off_and_back_on_keeps_the_row_highlighted() {
         screen.contains("ran: dots todo done karabiner/permissions"),
         "{screen}"
     );
-    assert_eq!(app.selected_key().as_deref(), Some("karabiner/permissions"));
+    // The highlight goes on to the next open todo rather than following the closed one.
+    assert_eq!(app.selected_key().as_deref(), Some("git/signing"));
+    // Back on the closed one (the done section is unfolded on demand), Space reopens it.
+    select(&mut app, "todo:closed");
+    press(&mut app, KeyCode::Enter);
+    settle(&mut app, 160, 45);
+    select(&mut app, "karabiner/permissions");
     todo["actions"][0]["status"] = "pending".into();
     todo["pending"] = 2.into();
     b.set(&["todo"], Report::ok("todo", todo));
     press(&mut app, KeyCode::Char(' '));
     settle(&mut app, 160, 45);
     assert_eq!(b.count(&["todo", "reopen", "karabiner/permissions"]), 1);
+    assert_eq!(app.selected_key().as_deref(), Some("karabiner/permissions"));
+}
+
+#[test]
+fn closing_the_last_open_todo_goes_back_to_the_one_before() {
+    let (mut app, b) = app();
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('5'));
+    settle(&mut app, 160, 45);
+    select(&mut app, "git/signing");
+    let mut todo = fixture()["todo"].clone();
+    todo["actions"][1]["status"] = "skipped".into();
+    todo["pending"] = 1.into();
+    b.set(&["todo"], Report::ok("todo", todo));
+    press(&mut app, KeyCode::Char('s'));
+    settle(&mut app, 160, 45);
+    assert_eq!(b.count(&["todo", "skip", "git/signing"]), 1);
     assert_eq!(app.selected_key().as_deref(), Some("karabiner/permissions"));
 }
 
