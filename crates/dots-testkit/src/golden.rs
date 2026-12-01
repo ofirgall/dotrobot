@@ -48,8 +48,12 @@ impl Golden {
         }
         let out = cmd.output().expect("run dots");
         let norm = |b: &[u8]| {
-            String::from_utf8_lossy(b)
-                .replace(sandbox.path().to_string_lossy().as_ref(), "<SANDBOX>")
+            let root = sandbox.path().to_string_lossy().into_owned();
+            // JSON output escapes the backslashes of a Windows path; replace that form first.
+            let text = String::from_utf8_lossy(b)
+                .replace(&root.replace('\\', "\\\\"), "<SANDBOX>")
+                .replace(&root, "<SANDBOX>");
+            windows_neutral(&text)
         };
         RunOutput {
             stdout: norm(&out.stdout),
@@ -82,6 +86,7 @@ impl Golden {
             return;
         }
         let expected = std::fs::read_to_string(path).unwrap_or_default();
+        let actual = windows_neutral(actual);
         assert_eq!(
             expected,
             actual,
@@ -89,4 +94,27 @@ impl Golden {
             path.display()
         );
     }
+}
+
+/// On Windows, make output comparable with the (LF, forward-slash) golden files: CRLF becomes LF
+/// and the path that follows `<SANDBOX>` uses `/`. A no-op elsewhere.
+fn windows_neutral(text: &str) -> String {
+    if !cfg!(windows) {
+        return text.to_string();
+    }
+    let text = text.replace("\r\n", "\n");
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(i) = rest.find("<SANDBOX>") {
+        let (head, tail) = rest.split_at(i + "<SANDBOX>".len());
+        out.push_str(head);
+        let end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ':' | ','))
+            .unwrap_or(tail.len());
+        // A JSON-escaped separator (`\\`) becomes one `/`.
+        out.push_str(&tail[..end].replace("\\\\", "/").replace('\\', "/"));
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
 }
