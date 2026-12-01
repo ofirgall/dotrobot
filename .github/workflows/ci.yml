@@ -13,14 +13,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      # Windows: the runner account is elevated with Developer Mode on. Tests that need a normal
+      # account or Developer Mode off are #[ignore]d; run them by hand (docs/windows-testing.md).
       # The completion tests drive real zsh and fish; they skip when a shell is absent, so
       # install both to keep them running.
       - name: Install zsh and fish (linux)
