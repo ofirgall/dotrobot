@@ -21,6 +21,7 @@ Always prefer a **real provider** over a script. Providers give you `plan`, `sta
 | A file that several tools contribute to (`~/.gitconfig` with `[delta]` from the delta package) | `mode = "fragment"` entries with a `priority`; one package owns the base | Only for multi-package composition. For one owner, use link or render. |
 | An app that refuses symlinks or replaces them atomically | `mode = "copy"` | dots tracks the hash. |
 | `mkdir -p ~/workspace/personal`, dotbot `create:` | `mode = "dir"`, `dst = "~/workspace/personal"` | |
+| `ln -s ~/.config/app/file <repo>/file` (a link in the repo to a file the app writes) | `mode = "reverse"`, `src` = the path in the package, `dst` = the app's file | dots owns the link in the repo, never the app's file. |
 | `tic -x file.terminfo` | `mode = "terminfo"` (`dst` defaults to `~/.terminfo`) | `ok` when `infocmp -x <name>` matches. |
 | Machine-local untracked file the old repo expects (`~/secrets.zsh`, `~/.git_work`) | **Nothing.** Do not declare it. Guard the `source` line (`[[ -f ... ]] && source ...`) | Never read it, never commit it. See `pitfalls.md`. |
 | Git submodule inside the repo | Keep it a submodule, moved inside the package directory that links it | `[[files]] mode = "git"` is in the file-modes list of the spec but this build rejects it as not implemented; the `git` provider clones into dots' own data dir, not to a destination you choose. Check `dots lint` before trusting either. |

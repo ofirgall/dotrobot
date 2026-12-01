@@ -184,6 +184,7 @@ fn mode_word(m: dots_files::Mode) -> &'static str {
         dots_files::Mode::Inject => "inject",
         dots_files::Mode::Dir => "dir",
         dots_files::Mode::Terminfo => "terminfo",
+        dots_files::Mode::Reverse => "reverse",
     }
 }
 

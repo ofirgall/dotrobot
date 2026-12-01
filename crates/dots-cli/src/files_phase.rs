@@ -56,6 +56,7 @@ fn mode_word(m: Mode) -> &'static str {
         Mode::Inject => "inject",
         Mode::Dir => "dir",
         Mode::Terminfo => "terminfo",
+        Mode::Reverse => "reverse",
     }
 }
 
@@ -378,6 +379,7 @@ fn unresolved_step(
             Some("inject") => Mode::Inject,
             Some("dir") => Mode::Dir,
             Some("terminfo") => Mode::Terminfo,
+            Some("reverse") => Mode::Reverse,
             _ => Mode::Link,
         },
         action: Action::Failed,
@@ -410,6 +412,7 @@ fn detail(s: &dots_files::FileStep, root: &Path) -> String {
             Mode::Render => format!("{} layer(s): {}", s.layers.len(), s.layers.join(" + ")),
             Mode::Inject => format!("block `{}`", s.marker.as_deref().unwrap_or("")),
             Mode::Dir => "directory".to_string(),
+            Mode::Reverse => format!("-> {}", s.src.as_deref().map(rel).unwrap_or_default()),
             Mode::Terminfo => format!(
                 "tic -x -o {}",
                 s.dst

@@ -198,6 +198,7 @@ pub fn resolve_entry(
         "inject" => Mode::Inject,
         "dir" => Mode::Dir,
         "terminfo" => Mode::Terminfo,
+        "reverse" => Mode::Reverse,
         other => {
             return Err(Diagnostic::from_code(
                 "not-implemented",
@@ -282,6 +283,13 @@ pub fn resolve_entry(
             }
         }
         layers.extend(extra_layers.iter().cloned());
+    } else if mode == Mode::Reverse {
+        // The link lives in the repo at `src` and points at `dst`; neither has to exist yet.
+        let s = entry
+            .src
+            .as_deref()
+            .ok_or_else(|| bad("src", "mode `reverse` needs `src`".into()))?;
+        src = Some(std::mem::replace(&mut dst, src_path(pkg_dir, s, ctx)));
     } else if mode != Mode::Dir {
         let s = entry.src.as_deref().ok_or_else(|| {
             bad(
@@ -426,7 +434,7 @@ fn has_sibling(pkg_dir: &Path, root: &Path, s: &str) -> bool {
 
 /// Lint one entry: every plain `src` and `layers` path must exist (a `render` entry with a
 /// plain `src` may live in its `<src>.<platform>` siblings alone). `dir` entries and `auto`
-/// layers have no listed source.
+/// layers have no listed source, and a `reverse` entry's `src` is the link it creates.
 pub fn lint_sources(
     package: &str,
     pkg_dir: &Path,
@@ -445,7 +453,8 @@ pub fn lint_sources(
         }
         Some(Layers::Auto { .. }) => {}
         None => {
-            if entry.mode.as_deref() != Some("dir")
+            // `reverse` creates its `src`, so it need not exist.
+            if !matches!(entry.mode.as_deref(), Some("dir" | "reverse"))
                 && let Some(s) = &entry.src
             {
                 let render = matches!(entry.mode.as_deref(), Some("render" | "fragment"));

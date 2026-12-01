@@ -140,7 +140,7 @@ pub fn file_diff(file: &ResolvedFile, ctx: &FilesCtx) -> Option<FileDiff> {
     let want: String = match file.mode {
         Mode::Render | Mode::Copy | Mode::Inject => String::from_utf8(step.content?).ok()?,
         Mode::Link => fs::read_to_string(file.src.as_deref()?).ok()?,
-        Mode::Dir | Mode::Terminfo => return None,
+        Mode::Dir | Mode::Terminfo | Mode::Reverse => return None,
     };
     let on_disk = fs::read_to_string(&file.dst).ok()?;
     let disk = match file.mode {

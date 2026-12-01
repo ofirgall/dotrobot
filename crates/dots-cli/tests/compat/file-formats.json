@@ -344,7 +344,7 @@
       "files[].layers.alt1.dir": {"types":"path"},
       "files[].merge": {"types":"table"},
       "files[].merge.*": {"types":"any"},
-      "files[].mode": {"types":"enum","values":["copy","dir","fragment","git","inject","link","render","terminfo"]},
+      "files[].mode": {"types":"enum","values":["copy","dir","fragment","git","inject","link","render","reverse","terminfo"]},
       "files[].priority": {"types":"integer"},
       "files[].rev": {"types":"string"},
       "files[].set": {"types":"list"},

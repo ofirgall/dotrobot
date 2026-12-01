@@ -7,7 +7,7 @@ const STR_OR_PLATFORM_MAP: Ty = Ty::Alt(&[Ty::Str, Ty::Map(&Ty::Str)]);
 const SETTING_VALUES: Ty = Ty::Map(&Ty::Map(&Ty::Any));
 
 const FILE_MODES: &[&str] = &[
-    "link", "copy", "render", "inject", "fragment", "git", "dir", "terminfo",
+    "link", "copy", "render", "inject", "fragment", "git", "dir", "terminfo", "reverse",
 ];
 const FORMATS: &[&str] = &[
     "toml",

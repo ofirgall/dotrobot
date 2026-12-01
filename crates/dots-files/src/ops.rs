@@ -70,6 +70,10 @@ fn plan_in(files: &[ResolvedFile], ctx: &FilesCtx, ledger: &Ledger) -> Vec<FileS
                     (Action::Update, BackupKind::Copy)
                 }
                 FileState::Modified | FileState::Tampered => (Action::Update, BackupKind::Move),
+                // A reverse link waiting for the application to create its file is in place.
+                FileState::Dangling if s.mode == Mode::Reverse && rec.is_some() => {
+                    (Action::Unchanged, BackupKind::None)
+                }
                 FileState::Stale | FileState::Dangling => (Action::Update, BackupKind::None),
             };
             s
@@ -218,7 +222,7 @@ fn write(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
             created |= !step.dst.is_dir();
             fs::create_dir_all(&step.dst)
         }
-        Mode::Link => link(step, ctx).map(|k| link_kind = k),
+        Mode::Link | Mode::Reverse => link(step, ctx).map(|k| link_kind = k),
         Mode::Copy => atomic_write(&step.dst, step.content.as_deref().unwrap_or_default()),
         Mode::Render => {
             let g = step.gen_path.as_deref().unwrap_or(&step.dst);
@@ -392,7 +396,7 @@ fn remove(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
             }
             Ok(true)
         }
-        Mode::Link | Mode::Render => {
+        Mode::Link | Mode::Render | Mode::Reverse => {
             if fs::symlink_metadata(dst).is_ok_and(|m| m.file_type().is_symlink()) {
                 crate::fsops::remove_link(dst)?;
             } else if rec.link_kind == LinkKind::Hardlink

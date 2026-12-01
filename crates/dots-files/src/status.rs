@@ -101,6 +101,8 @@ pub fn build_step(file: &ResolvedFile, ctx: &FilesCtx) -> FileStep {
                 Err(_) => src,
             });
         }
+        // Points at the application's file itself, not through the active root.
+        Mode::Reverse => step.link_target = file.src.clone(),
         Mode::Copy => match read(file.src.as_deref().unwrap_or(Path::new(""))) {
             Ok(b) => {
                 step.sha256 = Some(sha256_hex(&b));
@@ -258,6 +260,23 @@ fn observe_raw(step: &FileStep, rec: Option<&Record>, ctx: &FilesCtx) -> FileSta
                 FileState::Modified
             }
         }
+        Mode::Reverse => {
+            let Ok(meta) = fs::symlink_metadata(dst) else {
+                return FileState::Missing;
+            };
+            if !meta.file_type().is_symlink() {
+                // A file or directory in the repo where the link goes: dots backs it up first.
+                return FileState::Conflict;
+            }
+            if fs::read_link(dst).ok() != step.link_target {
+                return FileState::Conflict;
+            }
+            if dst.exists() {
+                FileState::Ok
+            } else {
+                FileState::Dangling
+            }
+        }
         Mode::Link | Mode::Render => {
             let Ok(meta) = fs::symlink_metadata(dst) else {
                 return FileState::Missing;
@@ -378,6 +397,13 @@ fn resolutions(step: &FileStep, state: FileState) -> (Option<String>, Vec<Resolu
             )],
         ),
         FileState::Stale => (Some("a source changed; run `dots apply`".into()), vec![]),
+        FileState::Dangling if step.mode == Mode::Reverse => (
+            Some(format!(
+                "{} does not exist yet; the link works once the application writes it",
+                step.src.as_deref().unwrap_or(Path::new("")).display()
+            )),
+            vec![],
+        ),
         FileState::Dangling => (
             Some("the link target is gone; run `dots roots` or `dots use`".into()),
             vec![],

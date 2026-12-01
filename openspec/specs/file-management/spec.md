@@ -15,6 +15,7 @@ A `[[files]]` entry SHALL set `mode` to one of:
 - `git`
 - `dir`
 - `terminfo`
+- `reverse`
 
 `dst` SHALL accept a per-platform table. Path variables from `[paths]` SHALL expand.
 
@@ -36,6 +37,17 @@ A `terminfo` entry SHALL compile its source with `tic -x -o ~/.terminfo`. The en
 #### Scenario: Source changed
 - **WHEN** the source file changes
 - **THEN** the entry shows as changed and apply recompiles it
+
+### Requirement: Reverse mode
+A `reverse` entry SHALL make its `src`, a path inside the package, a symlink to its `dst`, a file the application owns. dots SHALL own the link in the repo and SHALL never write `dst`. Neither path has to exist before apply. The link SHALL point at `dst` itself, not through the active root. A link whose `dst` does not exist yet SHALL be `dangling`, with a hint that it works once the application writes the file, and a later plan SHALL leave it unchanged. A file or directory already at `src` is a `conflict` and SHALL be backed up before the link replaces it. Removing the entry SHALL remove the link and leave `dst` alone.
+
+#### Scenario: Link an application's generated file into the repo
+- **WHEN** the `herdr-app` package declares `src = "AGENTS.md"`, `dst = "~/.config/herdr-app/AGENTS.md"`, `mode = "reverse"`
+- **THEN** apply makes `packages/herdr-app/AGENTS.md` a symlink to `~/.config/herdr-app/AGENTS.md`, and the app rewriting its file causes no drift
+
+#### Scenario: The application has not written the file yet
+- **WHEN** `~/.config/herdr-app/AGENTS.md` does not exist
+- **THEN** apply still makes the link, status reports it `dangling` with the hint, and the next plan shows nothing to do
 
 ### Requirement: Links go through the active root
 A link SHALL point at `<state>/active/...`, never directly into a checkout. Rendered files SHALL live under `<state>/gen/<root-id>/`.

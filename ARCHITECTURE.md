@@ -748,6 +748,7 @@ Every file entry has a `mode`:
 | `git` | clone a repo to dst (git provider) | a directory | shaders, plugin managers (tpm), KoalaConfig |
 | `dir` | `mkdir -p` | a directory | `~/workspace/personal` (replaces dotbot `create`) |
 | `terminfo` | compile the source with `tic -x -o ~/.terminfo`; `ok` when `infocmp -x <name>` matches the compiled entry | a compiled terminfo entry | `herdr-256color` (undercurl), `tmux-256color` on macOS |
+| `reverse` | the other way round: symlink `src` in the package → `dst` on the machine; dots never writes `dst` | a symlink in the repo | a file the app writes, kept in view beside its config (herdr-app's `AGENTS.md`) |
 
 Per-platform destinations: `dst = { default = "~/.config/ez/config.toml", macos = "{app_support}/ez/config.toml" }`.
 
@@ -1548,7 +1549,7 @@ The skill makes the agent:
 
    | Today | Becomes |
    |-------|---------|
-   | dotbot `link`, stow trees, `ln -s` | `[[files]]` (`link`, `render`, `inject`, `fragment`, `copy`, `dir`, `terminfo`) |
+   | dotbot `link`, stow trees, `ln -s` | `[[files]]` (`link`, `render`, `inject`, `fragment`, `copy`, `dir`, `terminfo`, `reverse`) |
    | `brew`, `apt`, `winget`, `scoop`, `cargo`, `uv`/`pip`, `npm`, `mas` lines, Brewfiles | one package per tool with the matching provider (§5.2) |
    | `add-apt-repository`, keyring + `sources.list.d` | `[providers.apt] repo = ...` |
    | `cargo install --path`/`--git`, `git+ssh` pip installs | `cargo` `path`/`git`, `uv` `git`/`path` |

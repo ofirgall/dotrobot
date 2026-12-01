@@ -991,3 +991,82 @@ fn a_missing_source_is_an_error_and_a_missing_submodule_says_so() {
     let dir: FileEntry = serde_json::from_value(json!({ "dst": "~/.d", "mode": "dir" })).unwrap();
     assert!(lint_sources("pkg", &pkg, &e.root, &dir).is_empty());
 }
+
+fn reverse_entry(e: &Env, ctx: &FilesCtx) -> ResolvedFile {
+    let entry: FileEntry = serde_json::from_value(json!({
+        "src": "AGENTS.md", "dst": "~/.config/app/AGENTS.md", "mode": "reverse"
+    }))
+    .unwrap();
+    resolve_entry("app", &e.root.join("app"), &entry, ctx, &|_| Ok(true), &[])
+        .unwrap()
+        .unwrap()
+}
+
+#[test]
+fn reverse_links_the_repo_to_the_application_file() {
+    let e = env();
+    let ctx = e.ctx("r1");
+    let app_file = e.home.join(".config/app/AGENTS.md");
+    let f = reverse_entry(&e, &ctx);
+    // The path dots writes is the link in the repo; it points at the application's file.
+    assert_eq!(f.mode, Mode::Reverse);
+    assert_eq!(f.dst, e.root.join("app/AGENTS.md"));
+    assert_eq!(f.src.as_deref(), Some(app_file.as_path()));
+
+    fs::create_dir_all(app_file.parent().unwrap()).unwrap();
+    fs::write(&app_file, "v1").unwrap();
+    let out = apply_all(&[f.clone()], &ctx);
+    assert_eq!(out[0].status, OutcomeStatus::Applied);
+    assert_eq!(fs::read_link(&f.dst).unwrap(), app_file);
+    assert_eq!(status(&[f.clone()], &ctx)[0].state, FileState::Ok);
+    // The application rewrites its file: the link follows, nothing drifts.
+    fs::write(&app_file, "v2").unwrap();
+    assert_eq!(fs::read_to_string(&f.dst).unwrap(), "v2");
+    assert_eq!(plan(&[f.clone()], &ctx)[0].action, Action::Unchanged);
+
+    // Dropping the entry removes the link and leaves the application's file.
+    let rm = plan_removals(&[], &ctx, None);
+    assert_eq!(apply(&rm[0], &ctx).status, OutcomeStatus::Applied);
+    assert!(!f.dst.symlink_metadata().is_ok());
+    assert_eq!(fs::read_to_string(&app_file).unwrap(), "v2");
+}
+
+#[test]
+fn reverse_waits_for_the_application_file() {
+    let e = env();
+    let ctx = e.ctx("r1");
+    let f = reverse_entry(&e, &ctx);
+    // Not written yet: the link is made anyway, reported dangling with a hint, and later
+    // plans leave it alone.
+    apply_all(&[f.clone()], &ctx);
+    let st = &status(&[f.clone()], &ctx)[0];
+    assert_eq!(st.state, FileState::Dangling);
+    assert!(st.hint.as_deref().unwrap().contains("does not exist yet"));
+    assert_eq!(plan(&[f.clone()], &ctx)[0].action, Action::Unchanged);
+    fs::create_dir_all(e.home.join(".config/app")).unwrap();
+    fs::write(e.home.join(".config/app/AGENTS.md"), "hi").unwrap();
+    assert_eq!(status(&[f], &ctx)[0].state, FileState::Ok);
+}
+
+#[test]
+fn reverse_backs_up_a_file_in_the_repo() {
+    let e = env();
+    let ctx = e.ctx("r1");
+    let f = reverse_entry(&e, &ctx);
+    e.write("app/AGENTS.md", "an old copy");
+    assert_eq!(status(&[f.clone()], &ctx)[0].state, FileState::Conflict);
+    let out = apply_all(&[f.clone()], &ctx);
+    let backup = out[0].backup.clone().expect("backed up");
+    assert_eq!(fs::read_to_string(backup).unwrap(), "an old copy");
+    assert!(f.dst.symlink_metadata().unwrap().file_type().is_symlink());
+}
+
+#[test]
+fn reverse_src_need_not_exist() {
+    let e = env();
+    let entry: FileEntry = serde_json::from_value(json!({
+        "src": "AGENTS.md", "dst": "~/.config/app/AGENTS.md", "mode": "reverse"
+    }))
+    .unwrap();
+    assert!(lint_sources("app", &e.root.join("app"), &e.root, &entry).is_empty());
+}

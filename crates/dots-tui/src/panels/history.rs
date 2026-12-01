@@ -177,6 +177,7 @@ fn is_apply_op(op: &str) -> bool {
             | "env"
             | "inject"
             | "terminfo"
+            | "reverse"
             | "setting-set"
             | "setting_set"
     ) || op.starts_with("hook")

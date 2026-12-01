@@ -18,6 +18,11 @@ pub enum Mode {
     Dir,
     /// Compile a terminfo source with `tic -x -o <dir>`.
     Terminfo,
+    /// A link in the repo pointing at a file the application owns: the entry's `src` (inside the
+    /// package) becomes a symlink to its `dst`. In a [`ResolvedFile`] and [`FileStep`] of this
+    /// mode, `dst` is the link in the repo (the path dots writes) and `src` the application's
+    /// path; dots never writes the application's file.
+    Reverse,
 }
 
 /// One source layer of a render.
@@ -36,7 +41,8 @@ pub struct ResolvedFile {
     pub mode: Mode,
     /// Absolute destination.
     pub dst: PathBuf,
-    /// Source for `link`, `copy` and `inject` (absolute, inside the root).
+    /// Source for `link`, `copy` and `inject` (absolute, inside the root). For `reverse`, the
+    /// application's file the link in the repo points at.
     pub src: Option<PathBuf>,
     /// Layers for `render`, in merge order.
     pub layers: Vec<LayerSrc>,
@@ -114,7 +120,10 @@ impl ResolvedFile {
     /// Does this file run, or instruct an agent? An executable source, a shebang, a shell
     /// extension, or a place that holds code (`bin/`, `hooks/`, `scripts/`, `skills/`).
     fn is_code(&self) -> bool {
-        if matches!(self.mode, Mode::Dir | Mode::Terminfo | Mode::Inject) {
+        if matches!(
+            self.mode,
+            Mode::Dir | Mode::Terminfo | Mode::Inject | Mode::Reverse
+        ) {
             return false;
         }
         let src = self

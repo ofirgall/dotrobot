@@ -106,7 +106,7 @@ pub fn batch_done(b: &Batch, packages: &[String]) -> String {
 /// The running and finished verbs for a file step kind.
 fn file_verb(kind: &str) -> Verb {
     match kind {
-        "link" => Verb::new("Linking", "Linked"),
+        "link" | "reverse" => Verb::new("Linking", "Linked"),
         "unlink" => Verb::new("Unlinking", "Unlinked"),
         "copy" => Verb::new("Copying", "Copied"),
         "render" => Verb::new("Rendering", "Rendered"),
