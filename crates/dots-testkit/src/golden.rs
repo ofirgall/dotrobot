@@ -86,7 +86,7 @@ impl Golden {
             return;
         }
         let expected = std::fs::read_to_string(path).unwrap_or_default();
-        let actual = &windows_neutral(actual);
+        let actual = windows_neutral(actual);
         assert_eq!(
             expected,
             actual,

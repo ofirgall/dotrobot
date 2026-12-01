@@ -21,7 +21,7 @@
 
 ### D1. A CI job first, the PC second
 - The Windows job is added before the PC run, so fixes made on the PC are protected from regressions.
-- GitHub's `windows-latest` runner is elevated, with Developer Mode on. Tests about a normal account or the elevated-session refusal are therefore gated in CI (`#[ignore = "needs a non-elevated account"]`) and run by hand on the PC (`cargo test -- --ignored`).
+- GitHub's `windows-latest` runner is elevated, with Developer Mode on. Tests about a normal account or the elevated-session refusal are therefore gated in CI (`#[ignore = "needs a non-elevated account"]`) and run by hand on the PC (`cargo test -- --ignored`; see `docs/windows-testing.md`).
 
 ### D2. Release wording
 - `v1.0.0` publishes the Windows binary and installer, and the README calls Windows a preview. Archiving this change removes "preview".
