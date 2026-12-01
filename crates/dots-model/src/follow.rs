@@ -73,6 +73,8 @@ pub struct FollowedUpstream {
     pub alias: String,
     pub url: String,
     pub rev: String,
+    /// The package keys here that the entry's `exclude` names.
+    pub exclude: Vec<String>,
     pub trust: Option<String>,
     pub scripts: Option<String>,
     pub integrity: Option<String>,
@@ -363,10 +365,18 @@ impl Repo {
                 slot.insert(k.clone(), v.clone());
             }
         }
+        // `exclude` names packages of the upstream; here they are keys (after `rename`).
+        let exclude: Vec<String> = entry
+            .exclude
+            .iter()
+            .map(|e| e.strip_prefix("pkg:").unwrap_or(e))
+            .filter_map(|n| pkg_map.get(n).cloned())
+            .collect();
         self.follows.upstreams.push(FollowedUpstream {
             alias,
             url,
             rev,
+            exclude,
             trust: entry.trust,
             scripts: entry.scripts,
             integrity: entry.integrity,

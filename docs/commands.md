@@ -417,13 +417,14 @@ in `errors[]` (`source-invalid`, `source-unreachable`, `source-not-cached`, `ref
 ## `dots add`: follow or copy
 
 ```
-dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--dry-run] [--yes] [--commit]
+dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--exclude <pkg>]... [--dry-run] [--yes] [--commit]
+dots add bundle <name>                       # turn on one of your own bundles on this machine
 ```
 
 `<source>` is an address (above) or the alias of an `[[upstream]]` you already follow. The kind is
 spelled out, so `dots add pkg` looks only at packages: a name that is a bundle there fails with
-`add-wrong-kind` and the command to run instead. `add bundle <name>` with no source (turning on one
-of your own bundles) and `--exclude` arrive with the real-machine preview; `--no-deps` is only
+`add-wrong-kind` and the command to run instead. `add bundle <name>` with no source adds one of
+your own bundles to this machine's `machine.toml` (after the same preview). `--no-deps` is only
 available with `--copy`.
 
 **Follow** (the default) writes an `[[upstream]]` entry to `dots.toml` and pins the rev in
@@ -491,6 +492,45 @@ A package that uses `//` paths cannot be copied (`add-copy-blocked`). With `--as
 is renamed (`name` is rewritten, `origin.path` keeps the source path). A name that already exists
 locally is `name-collision`.
 
+**Preview on this machine.** Before asking, `add` compares what it would bring with what is on
+this machine and prints the result under "On this machine". It is read-only: it writes nothing,
+installs nothing and runs no code from the source (a script package's `check`, a declarative
+provider's commands and the like are not started, so such a package shows `new` with the note
+"not checked"). Provider `installed()` reads are made, as in `status`. It is also shown with
+`--dry-run`, which stops there.
+
+| package verdict | meaning |
+|---|---|
+| `+ new` | not on this machine |
+| `= adopt` | already installed outside dots (say, by brew); dots takes it over and reinstalls nothing |
+| `↑ upgrade` | installed, but older than what the package asks for |
+| `⚠ shadow` | another copy of its binary, owned by nobody, is already on `PATH`; the line says which copy wins and offers `--exclude <pkg>` |
+| `✗ conflict` | cannot be added here (for example it replaces a package you already have) |
+
+| file verdict | meaning |
+|---|---|
+| `+ new` | the destination does not exist |
+| `= same` | already as the package wants it |
+| `⚡ replace` | exists, is not owned by dots and differs: shown as a diff, and backed up first |
+| `~ edit` | a file dots owns that the package changes |
+| `✗ blocked` | cannot be written (for example a parent is a file) |
+
+```
+ On this machine
+
+   Packages: 3 new - 1 shadow. Files: 1 new.
+
+   +  fd       brew fd, not installed
+   !  fzf      brew fzf, not installed; fzf already exists at ~/.local/bin/fzf
+      -> dots add ... --exclude fzf
+      -> fzf at ~/.local/bin/fzf: no owner; it comes first on PATH, so it keeps winning
+```
+
+`--exclude <pkg>` (repeatable; follow mode and `add bundle <name>`) keeps a package of the source
+off this repo: it is saved as `exclude = ["fzf"]` on the `[[upstream]]` entry, so it survives
+`dots pull`. A name the source does not bring in is `add-exclude-unknown`. `--copy` has no
+`--exclude` (delete the package from the copy).
+
 **Code and confirmation.** Both modes show the items to be added and the code review (see below);
 `--dry-run` stops there, `--yes` accepts it. Without `--yes`, an add whose review has code to read
 asks, or fails with `review-required` when there is no terminal; an add with no code asks a plain
@@ -500,7 +540,12 @@ question, or fails with `confirmation-required`. `--commit` commits `dots.toml` 
 `--json` (`dots/add@1`, see `schemas/dots-add.schema.json`): `mode` (`follow`|`copy`), `kind`,
 `name`, `as`, `source` (`input`, `url`, `kind`, `ref`, `alias`, `rev`), `items` (each with `kind`,
 `name`, `as`, `description`, `explicit`, `scripts`, `hooks`), `counts`, `dry_run`, `applied`,
-`files`, `not_copied`, `commit` and the `review` object. A failed add has `data: {}`; its errors
+`files`, `not_copied`, `commit`, the `review` object and the `preview` object. `preview` has
+`packages[]` (`name`, `provider`, `native`, `verdict`, `have`, `want`, `managed`, `unchecked`,
+`note`, `shadow` with `bin`, `path`, `owner`, `wins`), `files[]` (`package`, `dst`, `mode`,
+`verdict`, `note`, `backup`, `diff` with `kind` and `lines[]`), `counts.packages` and
+`counts.files` (one integer per verdict), `skipped[]` and `read_only: true`. With `mode: "enable"`
+(`add bundle <name>`), `source` and `review` are empty placeholders (all-zero `rev`). A failed add has `data: {}`; its errors
 include `add-wrong-kind`, `add-item-not-found`, `name-collision`, `add-copy-blocked`,
 `add-option-unavailable`, `upstream-cycle`, `review-required`, `review-declined`.
 

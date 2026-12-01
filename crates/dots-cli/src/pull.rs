@@ -48,7 +48,14 @@ pub struct Args<'a> {
 /// `pull` compare the answer for the current lock with the one for a candidate lock, so a repo
 /// that was already broken does not block every pull.
 pub fn problems(ctx: &Context, root: &Path, lock: &Lock) -> (Option<RepoCtx>, Vec<Diagnostic>) {
-    match crate::context::load_repo_with(ctx, Some(root), Some(lock)) {
+    match crate::context::load_repo_with(
+        ctx,
+        Some(root),
+        &crate::context::Candidate {
+            lock: Some(lock.clone()),
+            ..Default::default()
+        },
+    ) {
         Err((errors, _)) => (None, errors),
         Ok(rc) => {
             let mut stale = rc

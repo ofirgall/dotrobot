@@ -395,6 +395,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: `{option}` is not available for `dots add` yet
 - Hint: {detail}
 
+## `add-exclude-unknown`
+
+- Message: `{name}` is not a package that {item} brings in
+- Hint: `--exclude` takes one of: {candidates}.
+
 ## `add-copy-blocked`
 
 - Message: {item} cannot be copied: {detail}

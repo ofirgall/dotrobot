@@ -181,16 +181,29 @@ pub fn load_repo(
     ctx: &Context,
     root_override: Option<&Path>,
 ) -> Result<RepoCtx, (Vec<Diagnostic>, Vec<Diagnostic>)> {
-    load_repo_with(ctx, root_override, None)
+    load_repo_with(ctx, root_override, &Candidate::default())
 }
 
-/// [`load_repo`] with the followed upstreams pinned by `lock` instead of the repo's own
-/// `dots.lock`: what `dots pull` loads to see how a repo would resolve at the new revs, before
-/// writing anything.
+/// What `dots add` would change, loaded without writing it: the repo as it would be after the
+/// add, for the real-machine preview.
+#[derive(Default)]
+pub struct Candidate {
+    /// The `[[upstream]]` entries after the add.
+    pub upstream: Option<Vec<dots_model::Upstream>>,
+    /// The lock after the add.
+    pub lock: Option<dots_lock::Lock>,
+    /// Items a copy would add, as if they were already local.
+    pub packages: BTreeMap<String, dots_model::Package>,
+    pub bundles: BTreeMap<String, dots_model::Bundle>,
+    /// Bundles this machine would select (an own bundle being enabled, or a copied one).
+    pub select: Vec<String>,
+}
+
+/// [`load_repo`] for the repo as `candidate` would leave it.
 pub fn load_repo_with(
     ctx: &Context,
     root_override: Option<&Path>,
-    lock_override: Option<&dots_lock::Lock>,
+    candidate: &Candidate,
 ) -> Result<RepoCtx, (Vec<Diagnostic>, Vec<Diagnostic>)> {
     let mut m = load_machine(ctx, root_override).map_err(|e| (e, vec![]))?;
     if !m.root.join("dots.toml").is_file() {
@@ -199,7 +212,7 @@ pub fn load_repo_with(
         return Err((vec![d], m.warnings));
     }
     // A lock with merge-conflict markers (or no valid TOML) stops everything but `lock --fix`.
-    let lock = match lock_override {
+    let lock = match &candidate.lock {
         Some(l) => l.clone(),
         None => match dots_lock::Lock::load(&m.root.join(dots_lock::FILE)) {
             Ok(l) => l,
@@ -207,7 +220,17 @@ pub fn load_repo_with(
         },
     };
     match Repo::load(&m.root) {
-        Ok(l) => {
+        Ok(mut l) => {
+            if let Some(u) = &candidate.upstream {
+                l.value.manifest.upstream = u.clone();
+            }
+            l.value.packages.extend(candidate.packages.clone());
+            l.value.bundles.extend(candidate.bundles.clone());
+            for name in &candidate.select {
+                if !m.machine.bundles.contains(name) {
+                    m.machine.bundles.push(name.clone());
+                }
+            }
             m.warnings.extend(l.warnings);
             // `requires_dots`: a repo for a newer dots stops every command but `doctor`, which
             // reports it as a warning.
@@ -246,6 +269,14 @@ pub fn load_repo_with(
                 for name in &composed.follows.selected {
                     if !m.machine.bundles.contains(name) {
                         m.machine.bundles.push(name.clone());
+                    }
+                }
+                // `exclude` of an `[[upstream]]`: packages kept off like the machine's `exclude`.
+                for up in &composed.follows.upstreams {
+                    for key in &up.exclude {
+                        if !m.machine.exclude.contains(key) {
+                            m.machine.exclude.push(key.clone());
+                        }
                     }
                 }
                 composed

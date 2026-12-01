@@ -104,7 +104,8 @@
             "mode": {
               "enum": [
                 "follow",
-                "copy"
+                "copy",
+                "enable"
               ]
             },
             "name": {
@@ -115,6 +116,298 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "preview": {
+              "description": "what adding would do on this machine; read-only, no code from the source runs",
+              "properties": {
+                "counts": {
+                  "properties": {
+                    "files": {
+                      "properties": {
+                        "blocked": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "edit": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "new": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "replace": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "same": {
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "new",
+                        "same",
+                        "replace",
+                        "edit",
+                        "blocked"
+                      ],
+                      "type": "object"
+                    },
+                    "packages": {
+                      "properties": {
+                        "adopt": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "conflict": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "new": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "shadow": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "upgrade": {
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "new",
+                        "adopt",
+                        "upgrade",
+                        "shadow",
+                        "conflict"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "packages",
+                    "files"
+                  ],
+                  "type": "object"
+                },
+                "files": {
+                  "items": {
+                    "properties": {
+                      "backup": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "diff": {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "structural",
+                              "text"
+                            ]
+                          },
+                          "lines": {
+                            "items": {
+                              "properties": {
+                                "tag": {
+                                  "enum": [
+                                    "+",
+                                    "-",
+                                    " ",
+                                    "~"
+                                  ]
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "tag",
+                                "text"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "lines"
+                        ],
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      },
+                      "dst": {
+                        "type": "string"
+                      },
+                      "mode": {
+                        "type": "string"
+                      },
+                      "note": {
+                        "type": "string"
+                      },
+                      "package": {
+                        "type": "string"
+                      },
+                      "verdict": {
+                        "enum": [
+                          "new",
+                          "same",
+                          "replace",
+                          "edit",
+                          "blocked"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "package",
+                      "dst",
+                      "mode",
+                      "verdict",
+                      "note",
+                      "backup",
+                      "diff"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "packages": {
+                  "items": {
+                    "properties": {
+                      "have": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "managed": {
+                        "description": "dots installed it earlier",
+                        "type": "boolean"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "native": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "note": {
+                        "type": "string"
+                      },
+                      "provider": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "shadow": {
+                        "properties": {
+                          "bin": {
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "wins": {
+                            "enum": [
+                              "existing",
+                              "new",
+                              "unknown"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "bin",
+                          "path",
+                          "owner",
+                          "wins"
+                        ],
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      },
+                      "unchecked": {
+                        "description": "its state depends on code from the source, which a preview does not run",
+                        "type": "boolean"
+                      },
+                      "verdict": {
+                        "enum": [
+                          "new",
+                          "adopt",
+                          "upgrade",
+                          "shadow",
+                          "conflict"
+                        ]
+                      },
+                      "want": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "provider",
+                      "native",
+                      "verdict",
+                      "have",
+                      "want",
+                      "managed",
+                      "unchecked",
+                      "note",
+                      "shadow"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "read_only": {
+                  "const": true
+                },
+                "skipped": {
+                  "items": {
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "reason"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "packages",
+                "files",
+                "counts",
+                "skipped",
+                "read_only"
+              ],
+              "type": "object"
             },
             "review": {
               "properties": {
@@ -491,7 +784,8 @@
             "files",
             "not_copied",
             "commit",
-            "review"
+            "review",
+            "preview"
           ],
           "type": "object"
         }

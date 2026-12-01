@@ -26,6 +26,7 @@ mod migrate;
 mod outdated;
 mod override_cmd;
 mod pin;
+mod preview;
 mod providers;
 mod pull;
 mod questions;
