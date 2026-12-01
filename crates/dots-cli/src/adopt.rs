@@ -75,6 +75,7 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 pub fn run(ctx: &Context, a: &Args) -> Report {
+    crate::inspect::invalidate_probe_cache(&ctx.dirs);
     if a.as_patch {
         let d = Diagnostic::from_code(
             "not-implemented",

@@ -165,7 +165,9 @@ fn a_manual_file_is_discovered_once_its_package_is_installed() {
     // `after: install` (the default): nothing to do while k is not installed.
     assert!(statuses(&todo(&b)).is_empty());
     install_k(&b);
-    let doc = todo(&b);
+    // The list reads the installed-version cache like `status`: installed behind dots' back,
+    // k shows once the cache is asked again.
+    let doc = json(&run(&b, &["todo", "--refresh", "--json"]));
     assert_eq!(
         statuses(&doc),
         [("k/perm".to_string(), "pending".to_string())]

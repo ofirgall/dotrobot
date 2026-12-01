@@ -742,7 +742,13 @@ fn hook_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
 
 /// Declared executables of installed packages: cheap, static checks against PATH.
 fn bin_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
-    let path = l.path_dirs(dirs);
+    // One look at each directory (a PATH entry on a slow or absent mount costs its timeout
+    // for every name looked up in it).
+    let path: Vec<PathBuf> = l
+        .path_dirs(dirs)
+        .into_iter()
+        .filter(|d| d.is_dir())
+        .collect();
     let mut items = Vec::new();
     for a in l.active() {
         if a.installed.is_none() {

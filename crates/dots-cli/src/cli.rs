@@ -149,11 +149,16 @@ pub enum Cmd {
     #[command(override_usage = "dots why <pkg>")]
     Why { pkg: String },
     /// Say which package provides an executable
-    #[command(override_usage = "dots which <bin>")]
-    Which { bin: String },
+    #[command(override_usage = "dots which <bin> [--refresh]")]
+    Which {
+        bin: String,
+        /// Ask providers again, ignoring the cache TTLs
+        #[arg(long)]
+        refresh: bool,
+    },
     /// List executables and who owns them
     #[command(
-        override_usage = "dots bins [<pkg|provider>] [--managed|--unmanaged|--unknown|--shadowed]"
+        override_usage = "dots bins [<pkg|provider>] [--managed|--unmanaged|--unknown|--shadowed] [--refresh]"
     )]
     Bins {
         #[arg(value_name = "pkg|provider")]
@@ -166,10 +171,17 @@ pub enum Cmd {
         unknown: bool,
         #[arg(long, group = "bins_filter")]
         shadowed: bool,
+        /// Ask providers again, ignoring the cache TTLs
+        #[arg(long)]
+        refresh: bool,
     },
     /// Check the dots setup itself
-    #[command(override_usage = "dots doctor")]
-    Doctor,
+    #[command(override_usage = "dots doctor [--refresh]")]
+    Doctor {
+        /// Ask providers again, ignoring the cache TTLs
+        #[arg(long)]
+        refresh: bool,
+    },
     /// Show what dots detected about this machine
     #[command(override_usage = "dots facts")]
     Facts,
@@ -296,8 +308,13 @@ pub enum Cmd {
         commit: bool,
     },
     /// List and complete manual actions
-    #[command(override_usage = "dots todo [show <id>|done <id> [--note <text>]|skip <id>|check]")]
+    #[command(
+        override_usage = "dots todo [--refresh] [show <id>|done <id> [--note <text>]|skip <id>|check]"
+    )]
     Todo {
+        /// Ask providers again, ignoring the cache TTLs (the list only)
+        #[arg(long)]
+        refresh: bool,
         #[command(subcommand)]
         action: Option<TodoAction>,
     },
@@ -420,7 +437,7 @@ impl Cmd {
             Cmd::Why { .. } => "why",
             Cmd::Which { .. } => "which",
             Cmd::Bins { .. } => "bins",
-            Cmd::Doctor => "doctor",
+            Cmd::Doctor { .. } => "doctor",
             Cmd::Facts => "facts",
             Cmd::Ui { .. } => "ui",
             Cmd::Upgrade { .. } => "upgrade",

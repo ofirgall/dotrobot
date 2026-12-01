@@ -17,7 +17,7 @@ use dots_facts::suggest;
 use serde_json::{Value, json};
 
 use crate::app::Context;
-use crate::inspect::{Loaded, load, par_map, tilde};
+use crate::inspect::{Loaded, load_cached, par_map, tilde};
 
 pub use dots_core::exe::is_executable;
 
@@ -479,10 +479,11 @@ pub struct BinsArgs<'a> {
     pub unmanaged: bool,
     pub unknown: bool,
     pub shadowed: bool,
+    pub refresh: bool,
 }
 
 pub fn bins_cmd(ctx: &Context, a: &BinsArgs) -> Report {
-    match load(ctx, "bins") {
+    match load_cached(ctx, "bins", a.refresh) {
         Ok(l) => bins_report(&l, &ctx.dirs, a),
         Err(r) => *r,
     }
@@ -586,8 +587,8 @@ fn report_row(t: &mut Table, c: &BinCopy, home: &Path) {
 
 // ---------------------------------------------------------------- which
 
-pub fn which_cmd(ctx: &Context, bin: &str) -> Report {
-    match load(ctx, "which") {
+pub fn which_cmd(ctx: &Context, bin: &str, refresh: bool) -> Report {
+    match load_cached(ctx, "which", refresh) {
         Ok(l) => which_report(&l, &ctx.dirs, bin),
         Err(r) => *r,
     }
@@ -660,6 +661,7 @@ mod tests {
             unmanaged: false,
             unknown: false,
             shadowed: false,
+            refresh: false,
         }
     }
 

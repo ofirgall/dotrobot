@@ -113,6 +113,9 @@ pub struct InstalledCachePolicy {
     pub ttl_secs: u64,
     /// Ignore the TTL and ask every provider again.
     pub force: bool,
+    /// Where the answers of the other read-only questions live (see
+    /// [`dots_providers::CachingRunner`]); same TTL and `force`.
+    pub probes: PathBuf,
 }
 
 impl InstalledCachePolicy {
@@ -122,7 +125,20 @@ impl InstalledCachePolicy {
             cache: InstalledCache::new(&ctx.dirs),
             ttl_secs: cache_ttls(&ctx.dirs).installed.as_secs(),
             force,
+            probes: ctx.dirs.probe_cache(),
         }
+    }
+
+    /// `pctx` with its runner answering the cacheable read-only commands (availability
+    /// probes, `brew services list`, ...) from the probe cache.
+    pub fn wrap(&self, mut pctx: Ctx) -> Ctx {
+        pctx.runner = std::sync::Arc::new(dots_providers::CachingRunner::new(
+            pctx.runner.clone(),
+            self.probes.clone(),
+            std::time::Duration::from_secs(self.ttl_secs),
+            self.force,
+        ));
+        pctx
     }
 }
 
@@ -210,8 +226,15 @@ pub fn refresh_installed_cache(
         cache: InstalledCache::new(dirs),
         ttl_secs: 0,
         force: true,
+        probes: dirs.probe_cache(),
     };
     installed_cached(registry, ctx, Some(&policy), Some(providers));
+}
+
+/// Forget the cached answers of the other read-only questions: what a run that may have
+/// installed, removed or started anything calls once it is done.
+pub fn invalidate_probe_cache(dirs: &Dirs) {
+    dots_providers::CachingRunner::invalidate(&dirs.probe_cache());
 }
 
 /// Resolution diagnostics split like `plan` does: a package nothing can install is a warning
@@ -245,6 +268,13 @@ pub fn load(ctx: &Context, cmd: &str) -> Result<Loaded, Box<Report>> {
     load_with(ctx, cmd, None)
 }
 
+/// [`load`] for the read-only reports: the installed-version cache and the probe cache answer
+/// while fresh; `refresh` asks again.
+pub fn load_cached(ctx: &Context, cmd: &str, refresh: bool) -> Result<Loaded, Box<Report>> {
+    let policy = InstalledCachePolicy::new(ctx, refresh);
+    load_with(ctx, cmd, Some(&policy))
+}
+
 /// As [`load`], answering `installed()` from the cache where it is fresh. Only read-only
 /// reports use this: `plan` and `apply` always read the live state.
 pub fn load_with(
@@ -259,6 +289,10 @@ pub fn load_with(
         &rc,
         &ctx.dirs,
     );
+    let pctx = match policy {
+        Some(p) => p.wrap(pctx),
+        None => pctx,
+    };
     let settings = crate::config_cmd::settings_for(&rc);
     let registry = providers::registry(
         &ctx.dirs,

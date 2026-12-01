@@ -10,11 +10,11 @@ Usage: dots outdated [<pkg>...] [--refresh]
 
 Usage: dots why <pkg>
 
-Usage: dots which <bin>
+Usage: dots which <bin> [--refresh]
 
-Usage: dots bins [<pkg|provider>] [--managed|--unmanaged|--unknown|--shadowed]
+Usage: dots bins [<pkg|provider>] [--managed|--unmanaged|--unknown|--shadowed] [--refresh]
 
-Usage: dots doctor
+Usage: dots doctor [--refresh]
 
 Usage: dots facts
 
@@ -44,7 +44,7 @@ Usage: dots eject <address> [--commit]
 
 Usage: dots uneject <address> [--commit]
 
-Usage: dots todo [show <id>|done <id> [--note <text>]|skip <id>|check]
+Usage: dots todo [--refresh] [show <id>|done <id> [--note <text>]|skip <id>|check]
 
 Usage: dots adopt <dst> [--layer <layer>] [--as-patch] [--machine]
 

@@ -204,6 +204,13 @@ impl BrewProvider {
             .args(["info", "--json=v2"])
             .args(args.iter().copied())
             .envs(&self.brew_env(ctx, bin));
+        // The listing of everything installed is read-only and takes seconds: `roots` asks it
+        // too, so a report may reuse its answer.
+        let cmd = if args.contains(&"--installed") {
+            cmd.cacheable()
+        } else {
+            cmd
+        };
         let out = ctx.runner.run(&cmd)?;
         if !out.success() {
             let msg = out.stderr.lines().find(|l| !l.trim().is_empty());

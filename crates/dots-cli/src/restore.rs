@@ -41,6 +41,8 @@ fn restore_settings(
 }
 
 pub fn run(ctx: &Context, run_id: &str) -> Report {
+    // A restore may undo what a run did: no cached answer outlives it.
+    crate::inspect::invalidate_probe_cache(&ctx.dirs);
     let files = dots_files::restore(&ctx.dirs.state, run_id, false);
     let settings = restore_settings(ctx, run_id);
     let (restored, skipped, files_found) = match files {

@@ -271,6 +271,13 @@ fn run(sys: &Sys, argv: &[String]) -> Result<Output, String> {
     sys.runner.run(&cmd).map_err(|e| e.to_string())
 }
 
+/// [`run`] for the read-only questions about what is running: a report may answer them from
+/// its cache (`brew services list` alone takes most of a second).
+fn read(sys: &Sys, argv: &[String]) -> Result<Output, String> {
+    let cmd = Cmd::from_argv(argv).ok_or("empty command")?.cacheable();
+    sys.runner.run(&cmd).map_err(|e| e.to_string())
+}
+
 /// The state of every service, with one call per manager in use.
 pub fn observe(sys: &Sys, services: &[Service]) -> Result<BTreeMap<String, State>, String> {
     let mut out = BTreeMap::new();
@@ -297,7 +304,7 @@ pub fn observe(sys: &Sys, services: &[Service]) -> Result<BTreeMap<String, State
 }
 
 fn read_brew(sys: &Sys, svcs: &[&Service]) -> Result<Vec<(String, State)>, String> {
-    let o = run(
+    let o = read(
         sys,
         &[
             sys.tools.path("brew"),
@@ -344,7 +351,7 @@ fn read_brew(sys: &Sys, svcs: &[&Service]) -> Result<Vec<(String, State)>, Strin
 
 fn read_launchd(sys: &Sys, svcs: &[&Service]) -> Result<Vec<(String, State)>, String> {
     let domain = format!("gui/{}", sys.uid);
-    let o = run(sys, &[sys.tools.path("launchctl"), "print".into(), domain])?;
+    let o = read(sys, &[sys.tools.path("launchctl"), "print".into(), domain])?;
     if !o.success() {
         return Err(format!("`launchctl print` failed: {}", o.stderr.trim()));
     }
@@ -426,7 +433,7 @@ fn read_systemd(sys: &Sys, svcs: &[&Service]) -> Result<Vec<(String, State)>, St
         "--".into(),
     ];
     a.extend(svcs.iter().map(|s| s.handle()));
-    let o = run(sys, &a)?;
+    let o = read(sys, &a)?;
     if !o.success() {
         return Err(format!(
             "`systemctl --user show` failed: {}",
@@ -480,12 +487,12 @@ fn read_systemd(sys: &Sys, svcs: &[&Service]) -> Result<Vec<(String, State)>, St
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
 fn read_windows(sys: &Sys, svcs: &[&Service]) -> Result<Vec<(String, State)>, String> {
-    let o = run(
+    let o = read(
         sys,
         &[sys.tools.path("reg"), "query".into(), RUN_KEY.into()],
     )?;
     let entries = if o.success() { o.stdout } else { String::new() };
-    let t = run(
+    let t = read(
         sys,
         &[
             sys.tools.path("tasklist"),

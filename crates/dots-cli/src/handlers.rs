@@ -35,13 +35,14 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             refresh,
         }) => crate::status::run(ctx, pkg.as_deref(), *all, *strict, *refresh),
         Some(Cmd::Outdated { pkgs, refresh }) => crate::outdated::run(ctx, pkgs, *refresh),
-        Some(Cmd::Which { bin }) => crate::bins::which_cmd(ctx, bin),
+        Some(Cmd::Which { bin, refresh }) => crate::bins::which_cmd(ctx, bin, *refresh),
         Some(Cmd::Bins {
             target,
             managed,
             unmanaged,
             unknown,
             shadowed,
+            refresh,
         }) => crate::bins::bins_cmd(
             ctx,
             &crate::bins::BinsArgs {
@@ -50,9 +51,10 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
                 unmanaged: *unmanaged,
                 unknown: *unknown,
                 shadowed: *shadowed,
+                refresh: *refresh,
             },
         ),
-        Some(Cmd::Doctor) => crate::doctor::run(ctx),
+        Some(Cmd::Doctor { refresh }) => crate::doctor::run(ctx, *refresh),
         Some(Cmd::Adopt {
             dst,
             layer,
@@ -165,7 +167,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
         ),
         Some(Cmd::Config { action }) => crate::config_cmd::run(ctx, action),
         Some(Cmd::Questions) => crate::questions::run(ctx),
-        Some(Cmd::Todo { action }) => crate::todo::run(ctx, action.as_ref()),
+        Some(Cmd::Todo { refresh, action }) => crate::todo::run(ctx, action.as_ref(), *refresh),
         Some(Cmd::Migrate { pkg, to, from, yes }) => crate::migrate::run(
             ctx,
             &crate::migrate::MigrateArgs {
