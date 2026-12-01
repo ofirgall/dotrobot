@@ -576,6 +576,65 @@ fn upgrade_never_commits_unless_asked() {
     assert!(git(&["status", "--porcelain"]).trim().is_empty());
 }
 
+/// history "Upgrade commit": `dots upgrade --all --commit` over two packages makes exactly one
+/// commit, `dots: upgrade …` with `Dots-Op: upgrade` trailers.
+#[test]
+fn upgrade_all_commit_makes_one_commit_with_trailers() {
+    let b = sandbox(&[script("fd", ""), script("rg", "")]);
+    let env = [
+        ("GIT_AUTHOR_NAME", "t"),
+        ("GIT_AUTHOR_EMAIL", "t@example.com"),
+        ("GIT_COMMITTER_NAME", "t"),
+        ("GIT_COMMITTER_EMAIL", "t@example.com"),
+        ("GIT_CONFIG_GLOBAL", "/dev/null"),
+        ("GIT_CONFIG_NOSYSTEM", "1"),
+    ];
+    let git = |args: &[&str]| {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(&b.root)
+            .args(args)
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    git(&["init", "-q"]);
+    set(&b, "fd", None, "1.0.0");
+    set(&b, "rg", None, "14.0.0");
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "init"]);
+    let before: usize = git(&["rev-list", "--count", "HEAD"])
+        .trim()
+        .parse()
+        .unwrap();
+
+    set(&b, "fd", Some("1.0.0"), "1.1.0");
+    set(&b, "rg", Some("14.0.0"), "14.1.0");
+    let o = run_env(&b, &env, &["upgrade", "--all", "--commit"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    assert_eq!(
+        (ver(&b, "fd"), ver(&b, "rg")),
+        ("1.1.0".into(), "14.1.0".into())
+    );
+    let after: usize = git(&["rev-list", "--count", "HEAD"])
+        .trim()
+        .parse()
+        .unwrap();
+    assert_eq!(after, before + 1, "one commit for the whole upgrade");
+    let msg = git(&["log", "-1", "--format=%B"]);
+    assert!(msg.starts_with("dots: upgrade "), "{msg}");
+    assert!(msg.contains("fd") && msg.contains("rg"), "{msg}");
+    assert!(msg.contains("Dots-Op: upgrade"), "{msg}");
+    assert!(git(&["status", "--porcelain"]).trim().is_empty());
+}
+
 // ------------------------------------------------------------------ pin and unpin
 
 #[test]
@@ -963,27 +1022,31 @@ fn a_version_conflict_names_both_sides_with_their_files() {
         &b.root.join("overrides/packages/rust/override.toml"),
         "schema = 1\nversion = \"1.75\"\n",
     );
-    let o = run(&b, &["plan", "--json"]);
-    assert_eq!(o.code, 1, "{}{}", o.stdout, o.stderr);
-    let d = json(&o);
-    assert_eq!(error_codes(&d), ["version-conflict"]);
-    let files: Vec<&str> = d["errors"][0]["provenance"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|p| p["file"].as_str())
-        .collect();
-    assert!(files.contains(&"packages/kv/package.toml"), "{files:?}");
-    assert!(
-        files.contains(&"overrides/packages/rust/override.toml"),
-        "{files:?}"
-    );
-    let msg = d["errors"][0]["message"].as_str().unwrap();
-    assert!(
-        msg.contains("machine → all → kv → requires rust >=1.80"),
-        "{msg}"
-    );
-    assert!(msg.contains("repo override"), "{msg}");
+    // cli-surface "Errors in JSON mode" names `apply --json --yes`; plan fails the same way.
+    for args in [&["plan", "--json"][..], &["apply", "--json", "--yes"]] {
+        let o = run(&b, args);
+        assert_eq!(o.code, 1, "{args:?}: {}{}", o.stdout, o.stderr);
+        let d = json(&o);
+        assert_eq!(d["ok"], false, "{d}");
+        assert_eq!(error_codes(&d), ["version-conflict"], "{args:?}");
+        let files: Vec<&str> = d["errors"][0]["provenance"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["file"].as_str())
+            .collect();
+        assert!(files.contains(&"packages/kv/package.toml"), "{files:?}");
+        assert!(
+            files.contains(&"overrides/packages/rust/override.toml"),
+            "{files:?}"
+        );
+        let msg = d["errors"][0]["message"].as_str().unwrap();
+        assert!(
+            msg.contains("machine → all → kv → requires rust >=1.80"),
+            "{msg}"
+        );
+        assert!(msg.contains("repo override"), "{msg}");
+    }
 }
 
 #[test]

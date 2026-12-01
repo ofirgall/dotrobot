@@ -274,3 +274,115 @@ fn the_migration_skill_keeps_its_promises() {
         assert!(root.join(format!("references/{rel}.md")).is_file(), "{rel}");
     }
 }
+
+/// The `migration-skill` scenarios describe what the agent does, so the only thing a test can
+/// hold is that the shipped skill tells it to: one rule per scenario, pinned in the file the
+/// agent reads for it.
+#[test]
+fn every_migration_skill_scenario_is_a_rule_in_the_skill() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skill/dots-migrate");
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    let (skill, mapping, pitfalls, mig) = (
+        read("SKILL.md"),
+        read("references/mapping.md"),
+        read("references/pitfalls.md"),
+        read("references/migration-md.md"),
+    );
+    let cases: [(&str, &str, &[&str]); 9] = [
+        // First step: the worktree `<old>-dots` on branch `migrate-to-dots`.
+        (
+            "First step",
+            &skill,
+            &["worktree add \"$OLD-dots\" -b migrate-to-dots"],
+        ),
+        // Verification is read-only: lint, plan and status; never apply.
+        (
+            "Verification is read-only",
+            &skill,
+            &[
+                "`dots lint`",
+                "`dots plan`",
+                "`dots status`",
+                "Never run `dots apply`",
+            ],
+        ),
+        // Plain file to be taken over: backed up, and MIGRATION.md says how to restore.
+        (
+            "Plain file to be taken over",
+            &mig,
+            &[
+                "## 5. Backups and restore",
+                "How to restore",
+                "dots restore <run-id>",
+            ],
+        ),
+        // `cargo install x` is a cargo (and brew) package, never a script.
+        (
+            "Cargo install line",
+            &mapping,
+            &[
+                "| `cargo install x`",
+                "`[providers.cargo]`",
+                "`[providers.brew]`",
+            ],
+        ),
+        // `curl | sh` is a script with `fetch` and a real `check`.
+        (
+            "Curl pipe sh",
+            &mapping,
+            &[
+                "`curl -fsSL https://x/install.sh | sh`",
+                "fetch = { url",
+                "plus a `check`",
+            ],
+        ),
+        // A whole linked directory an app writes runtime files into is split.
+        (
+            "Directory link split",
+            &pitfalls,
+            &["sockets", "~/.config/herdr"],
+        ),
+        // A sourced secrets file stays local and its `source` line is guarded.
+        (
+            "Secrets file sourced by the shell config",
+            &pitfalls,
+            &[
+                "[[ -f ~/secrets.zsh ]] && source ~/secrets.zsh",
+                "stays local and untracked",
+            ],
+        ),
+        // A link only one platform's config has: a matching `when`, or an open question.
+        (
+            "Linux-only link",
+            &mapping,
+            &[
+                "with `when` if it only applies on some platforms",
+                "was the platform-only link intended?",
+            ],
+        ),
+        // The hand-over checklist: per machine, back up to roll back, with real commands.
+        (
+            "Checklist content",
+            &mig,
+            &[
+                "## 7. Cutover checklist (per machine",
+                "**1. Back up.**",
+                "**2. List, record and remove old links**",
+                "**4. Point at the new repo.**",
+                "**5. `dots plan`.**",
+                "**6. `dots apply`**",
+                "**7. Verify.**",
+                "**8. Roll back, if needed.**",
+            ],
+        ),
+    ];
+    for (scenario, text, needles) in cases {
+        for n in needles {
+            assert!(text.contains(n), "{scenario}: the skill lacks {n:?}");
+        }
+    }
+    // Directory link split, the other half: the conversion links config files one by one.
+    assert!(skill.contains("link the config files individually"));
+    // Secrets: MIGRATION.md lists the path and the referencing line.
+    assert!(mig.contains("| `~/secrets.zsh` | `zsh/env.zsh:95` |"));
+}

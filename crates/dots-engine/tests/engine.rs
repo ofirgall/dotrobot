@@ -3164,6 +3164,35 @@ fn a_failed_new_install_leaves_the_old_copy_alone() {
     assert!(r.removals.is_empty() && r.lock_drops.is_empty());
 }
 
+/// package-resolution "Replaces": `neovim` replaces `vim`, which dots installed; the plan
+/// uninstalls vim. Resolution drops vim (`replaces_drops_the_other_package_and_its_dependencies`),
+/// but the engine plans no removal for a package that left the set: see
+/// `openspec/changes/implement-dots-v1/scenario-audit.md`.
+#[test]
+#[ignore = "replaces does not uninstall the replaced package yet (scenario-audit.md, gap G1)"]
+fn a_replaced_package_dots_installed_is_uninstalled() {
+    let sb = sandbox(
+        &[
+            ("vim", "[providers.brew]"),
+            ("neovim", "replaces = [\"vim\"]\n[providers.brew]"),
+        ],
+        &[],
+    );
+    own(&sb, "vim", "brew", "9.1");
+    let brew = FakeProvider::new("brew")
+        .with_installed("vim", "9.1")
+        .with_latest("neovim", "0.10.0");
+    let reg = registry(&[&brew]);
+    let case = Case::new(&sb, &reg, &NoFiles);
+    let r = case.apply(true);
+    assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+    assert!(brew.snapshot_installed().contains_key("neovim"));
+    assert!(
+        !brew.snapshot_installed().contains_key("vim"),
+        "vim is uninstalled"
+    );
+}
+
 #[test]
 fn a_switch_keeps_an_old_copy_dots_did_not_install() {
     // Only the lock knows the apt copy (adopted): no state.json record.

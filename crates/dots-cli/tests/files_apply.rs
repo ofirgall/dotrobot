@@ -461,3 +461,58 @@ fn commands_without_a_repo_report_not_initialized() {
         o.stderr
     );
 }
+
+/// cli-surface "State dir relocation": without `--home`, `DOTS_STATE_DIR` moves `state.json`,
+/// `journal.jsonl`, `logs/`, `backup/` and `gen/` there, and nothing of dots' state lands under
+/// `~/.local/state`. (`HOME` is the sandbox's home, so nothing leaves the temp dir.)
+#[test]
+fn dots_state_dir_relocates_every_state_file() {
+    let body = format!(
+        "{FILES_PKG}\n[providers.script]\ncheck = \"test -f $HOME/tool.installed\"\nversion = \"echo 1.0.0\"\ninstall = \"touch $HOME/tool.installed\"\n"
+    );
+    let b = sandbox(&[("shellcfg", &body)]);
+    let p = b.root.join("packages/shellcfg");
+    write(&p.join("files/aliases"), "alias ll='ls -l'\n");
+    write(&p.join("layers/common.toml"), "a = 1\n");
+    write(&p.join("layers/extra.toml"), "b = 2\n");
+    // An existing user file, so the run has something to back up.
+    write(&b.home.join(".aliases"), "mine\n");
+    let state = b.tmp.path().join("s");
+    let o = Command::new(env!("CARGO_BIN_EXE_dots"))
+        .env_clear()
+        .envs(dots_testkit::system_env())
+        .env("PATH", dots_testkit::system_path())
+        .env("SHELL", "/bin/zsh")
+        .env("DOTS_PROVIDERS", "script")
+        .env("HOME", &b.home)
+        .env("DOTS_STATE_DIR", &state)
+        .current_dir(b.tmp.path())
+        .arg("--machine-config")
+        .arg(&b.machine)
+        .args(["apply", "--yes"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(b.home.join("tool.installed").exists());
+    for f in ["state.json", "journal.jsonl"] {
+        assert!(state.join(f).is_file(), "{f} is not under DOTS_STATE_DIR");
+    }
+    for d in ["logs", "backup", "gen"] {
+        let dir = state.join(d);
+        assert!(
+            dir.is_dir() && std::fs::read_dir(&dir).unwrap().next().is_some(),
+            "{d}/ is not under DOTS_STATE_DIR (or is empty)"
+        );
+    }
+    assert!(
+        !b.home.join(".local/state/dots").exists(),
+        "state was also written to the default location"
+    );
+}

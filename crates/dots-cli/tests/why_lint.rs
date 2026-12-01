@@ -305,6 +305,25 @@ fn facts_use_machine_overrides_tags_and_platform_extra() {
     assert_eq!(chain.last(), Some(&"steamdeck"));
 }
 
+/// status-inventory "Overridden fact": the human `dots facts` says where an overridden value
+/// came from: `sudo false (machine.toml)`.
+#[test]
+fn facts_human_output_names_machine_toml_for_an_overridden_fact() {
+    let o = run(
+        "good",
+        "[facts]\nsudo = false\n",
+        &["facts", "--color", "never"],
+    );
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let line = o
+        .stdout
+        .lines()
+        .find(|l| l.trim_start().starts_with("sudo"))
+        .unwrap_or_else(|| panic!("no sudo line: {}", o.stdout));
+    let words: Vec<&str> = line.split_whitespace().collect();
+    assert_eq!(words, ["sudo", "false", "(machine.toml)"], "{line}");
+}
+
 #[test]
 fn resolution_errors_point_at_file_line_and_column() {
     // `packages = ["ripgrep", "ripgerp"]`: the second string starts at column 24.

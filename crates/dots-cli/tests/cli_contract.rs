@@ -62,6 +62,39 @@ fn typo_exits_64_with_suggestion() {
     assert!(out.stderr.contains("status"), "{}", out.stderr);
 }
 
+/// migration-skill and onboarding "No import command": `dots import` is not a command (the
+/// `dots-migrate` skill replaced it).
+#[test]
+fn import_is_an_unknown_command() {
+    let out = golden().run(&["import", "dotbot", "install.conf.yaml"], &[]);
+    assert_eq!(out.code, 64, "{}", out.stderr);
+    assert!(
+        out.stderr.contains("unrecognized subcommand") && out.stderr.contains("import"),
+        "{}",
+        out.stderr
+    );
+    let help = golden().run(&["--help"], &[]);
+    assert!(!help.stdout.contains("import"), "{}", help.stdout);
+    // The documented way in is the skill.
+    let readme = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md"),
+    )
+    .unwrap();
+    assert!(readme.contains("dots skill install dots-migrate"));
+}
+
+/// cli-surface "Reopen usage": `dots todo reopen` needs an id.
+#[test]
+fn todo_reopen_without_an_id_exits_64() {
+    let out = golden().run(&["todo", "reopen"], &[]);
+    assert_eq!(out.code, 64, "{}{}", out.stdout, out.stderr);
+    assert!(
+        out.stderr.to_lowercase().contains("todo reopen <id>"),
+        "{}",
+        out.stderr
+    );
+}
+
 #[test]
 fn mutually_exclusive_flags_exit_64_naming_both() {
     let out = golden().run(&["apply", "--files-only", "--packages-only"], &[]);
