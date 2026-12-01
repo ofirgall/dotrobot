@@ -1,0 +1,24 @@
+ dots  Sources                                       ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ Views            │ Sources                                                   │ team
+                  │                                                           │
+ 1  Home       6  │ Followed  3 sources                                       │ team  github:acme/dotfiles
+ 2  Bundles       │›team  main @ 1a2b3c4  14 behind      checked 1h ago       │ main @ 1a2b3c4d -> 9f8e7d6  ·  checked
+ 3  Packages   3  │ mine  HEAD @ 0011223  up to date     never fetched        │ 1h ago
+ 4  Files      1  │ gone  main @ aaaaaaa  unreachable    checked 2d ago       │ 14 behind · 3 changed · pull would stop
+ 5  Todo       2  │                                                           │ dots pull team --dry-run   shows what a
+ 6  History    1  │ Copies  1 copy                                            │ pull would change, scripts first
+›7  Sources    2  │ ghostty  github:acme/dotfiles @ 1a2b3c4  source moved     │
+ 8  Machine       │                                                           │ A pull would stop
+ 9  Overrides     │                                                           │›the override of
+                  │                                                           │ `pkg:fd/file:~/.config/fd/ignore` no
+                  │                                                           │ longer applies
+                  │                                                           │
+                  │                                                           │ Items
+                  │                                                           │ cli      bundle   same
+                  │                                                           │ fd       package  changed
+                  │                                                           │ ripgrep  package  changed
+                  │                                                           │
+                  │                                                           │
+                  │                                                           │
+                                                                                                       checked just now
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

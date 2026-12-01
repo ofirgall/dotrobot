@@ -303,10 +303,7 @@ fn home(cx: &Ctx) -> Pane {
                     vec![
                         cx.state(dots_core::State::Outdated),
                         Span::accent(name),
-                        Span::muted(format!(
-                            "{} behind",
-                            plural(num(x, "behind") as usize, "commit", "commits")
-                        )),
+                        Span::muted(behind_text(x)),
                     ],
                 )
                 .target(Node::Source(name.to_string()))
@@ -329,6 +326,22 @@ fn home(cx: &Ctx) -> Pane {
         }
     }
     pane
+}
+
+/// `3 commits behind · 2 changed · pull would stop`.
+fn behind_text(x: &Value) -> String {
+    let mut t = format!(
+        "{} behind",
+        plural(num(x, "behind") as usize, "commit", "commits")
+    );
+    let changed = num(x, "changed");
+    if changed > 0 {
+        t.push_str(&format!(" · {changed} changed"));
+    }
+    if !arr(x, "pull_blockers").is_empty() {
+        t.push_str(" · pull would stop");
+    }
+    t
 }
 
 /// `✓ 12 packages · 30 files ok`, or `None` when nothing is ok yet.
