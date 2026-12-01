@@ -82,7 +82,10 @@ pub fn confirm(review: &Review, io: &mut dyn ReviewIo, yes: bool) -> Result<Deci
         } else {
             rest.parse::<usize>().ok()
         };
-        match pick.and_then(|n| n.checked_sub(1)).and_then(|n| viewable.get(n)) {
+        match pick
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|n| viewable.get(n))
+        {
             Some(item) => io.page(&review.view_text(item)),
             None => io.page("no such item\n"),
         }

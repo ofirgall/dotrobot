@@ -45,7 +45,10 @@ impl ReviewRecord {
         if v["schema"].as_u64() != Some(RECORD_SCHEMA) {
             return Err(bad("unknown schema"));
         }
-        let source = v["source"].as_str().ok_or_else(|| bad("no source"))?.to_string();
+        let source = v["source"]
+            .as_str()
+            .ok_or_else(|| bad("no source"))?
+            .to_string();
         let rev = v["rev"].as_str().ok_or_else(|| bad("no rev"))?.to_string();
         let mut items = BTreeMap::new();
         for (key, it) in v["items"].as_object().ok_or_else(|| bad("no items"))? {
@@ -56,7 +59,10 @@ impl ReviewRecord {
                     kind: it["kind"].as_str().unwrap_or("").to_string(),
                     path: it["path"].as_str().unwrap_or("").to_string(),
                     lines: it["lines"].as_u64().unwrap_or(0) as usize,
-                    sha256: it["sha256"].as_str().ok_or_else(|| bad("an item has no sha256"))?.to_string(),
+                    sha256: it["sha256"]
+                        .as_str()
+                        .ok_or_else(|| bad("an item has no sha256"))?
+                        .to_string(),
                 },
             );
         }
@@ -146,7 +152,10 @@ mod tests {
         let r = ReviewRecord {
             source: "github:o/r".into(),
             rev: "a".repeat(40),
-            items: BTreeMap::from([("pkg:fd/hooks.post_install".to_string(), item("fd", "sha256:1"))]),
+            items: BTreeMap::from([(
+                "pkg:fd/hooks.post_install".to_string(),
+                item("fd", "sha256:1"),
+            )]),
         };
         r.save(&p).unwrap();
         assert_eq!(ReviewRecord::load(&p).unwrap(), Some(r));
@@ -157,7 +166,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("r.json");
         std::fs::write(&p, "{\"schema\": 9}").unwrap();
-        assert!(ReviewRecord::load(&p).unwrap_err().contains("not a review record"));
+        assert!(
+            ReviewRecord::load(&p)
+                .unwrap_err()
+                .contains("not a review record")
+        );
         std::fs::write(&p, "nonsense").unwrap();
         assert!(ReviewRecord::load(&p).is_err());
     }
@@ -180,6 +193,9 @@ mod tests {
             BTreeMap::from([("pkg:a/y".to_string(), item("a", "sha256:a2"))]),
         );
         assert_eq!(now.rev, "new");
-        assert_eq!(now.items.keys().cloned().collect::<Vec<_>>(), ["pkg:a/y", "pkg:b/x"]);
+        assert_eq!(
+            now.items.keys().cloned().collect::<Vec<_>>(),
+            ["pkg:a/y", "pkg:b/x"]
+        );
     }
 }

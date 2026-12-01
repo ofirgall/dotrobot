@@ -170,7 +170,11 @@ pub fn run(ctx: &Context, source: &str, query: Option<&str>) -> Report {
     let first = &hits[0];
     report.push(Block::Hint(format!(
         "dots add {} {prefix}:{}",
-        if first.kind == "bundle" { "bundle" } else { "pkg" },
+        if first.kind == "bundle" {
+            "bundle"
+        } else {
+            "pkg"
+        },
         first.name
     )));
     report

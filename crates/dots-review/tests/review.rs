@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use dots_core::Block;
 use dots_model::Package;
 use dots_review::{
-    Change, CodeKind, Decision, Input, Policy, PluginManifests, Review, ReviewIo, ReviewRecord,
+    Change, CodeKind, Decision, Input, PluginManifests, Policy, Review, ReviewIo, ReviewRecord,
     Scripts, Selection, Trust, confirm, review,
 };
 use dots_source::{Base, Git, Resolved, Source, Store};
@@ -114,7 +114,10 @@ impl Env {
         .unwrap()
     }
     fn assert_nothing_ran(&self) {
-        assert!(!self.marker.exists(), "code from the source ran during the review");
+        assert!(
+            !self.marker.exists(),
+            "code from the source ran during the review"
+        );
     }
 }
 
@@ -122,7 +125,12 @@ fn item<'a>(r: &'a Review, key: &str) -> &'a dots_review::ReviewItem {
     r.items
         .iter()
         .find(|i| i.item.key == key)
-        .unwrap_or_else(|| panic!("no {key} in {:?}", r.items.iter().map(|i| &i.item.key).collect::<Vec<_>>()))
+        .unwrap_or_else(|| {
+            panic!(
+                "no {key} in {:?}",
+                r.items.iter().map(|i| &i.item.key).collect::<Vec<_>>()
+            )
+        })
 }
 
 #[test]
@@ -131,7 +139,10 @@ fn add_lists_every_piece_of_code_with_lines_and_hashes() {
     let r = e.review(Policy::default(), None);
     e.assert_nothing_ran();
 
-    assert_eq!(r.packages.iter().cloned().collect::<Vec<_>>(), ["fd", "plugins", "skilled"]);
+    assert_eq!(
+        r.packages.iter().cloned().collect::<Vec<_>>(),
+        ["fd", "plugins", "skilled"]
+    );
     let hook = item(&r, "pkg:fd/hooks.post_install");
     assert_eq!(hook.item.kind, CodeKind::Hook);
     assert_eq!(hook.item.path, "packages/fd/package.toml");
@@ -145,7 +156,10 @@ fn add_lists_every_piece_of_code_with_lines_and_hashes() {
     assert_eq!(install.item.lines, 3);
     assert!(install.item.sha256.starts_with("sha256:") && install.item.sha256.len() == 71);
     // Inline commands are listed with the toml that holds them.
-    assert_eq!(item(&r, "pkg:plugins/providers.script.check").item.path, "packages/plugins/package.toml");
+    assert_eq!(
+        item(&r, "pkg:plugins/providers.script.check").item.path,
+        "packages/plugins/package.toml"
+    );
 
     let check = item(&r, "pkg:plugins/manual/login.check");
     assert_eq!(check.item.kind, CodeKind::Check);
@@ -155,7 +169,11 @@ fn add_lists_every_piece_of_code_with_lines_and_hashes() {
     assert_eq!(skill.item.kind, CodeKind::Skill);
     assert_eq!(item(&r, "pkg:skilled/skill/scripts/run.sh").item.lines, 2);
 
-    assert!(r.items.iter().all(|i| i.change == Change::New && !i.blocked));
+    assert!(
+        r.items
+            .iter()
+            .all(|i| i.change == Change::New && !i.blocked)
+    );
     assert!(r.needs_confirmation() && r.is_complete());
     assert!(r.blocked_packages.is_empty());
 }
@@ -183,7 +201,11 @@ fn a_package_not_in_the_selection_is_not_reviewed() {
     )
     .unwrap();
     assert_eq!(r.packages.iter().cloned().collect::<Vec<_>>(), ["skilled"]);
-    assert!(r.items.iter().all(|i| i.item.package.as_deref() == Some("skilled")));
+    assert!(
+        r.items
+            .iter()
+            .all(|i| i.item.package.as_deref() == Some("skilled"))
+    );
     assert_eq!(r.missing, ["pkg:nope"]);
 }
 
@@ -223,15 +245,24 @@ fn pull_with_a_changed_script_shows_the_diff_first_and_only_that() {
     // Only the changed script is to be read, and it is listed first.
     let to_read: Vec<&str> = pulled.to_confirm().map(|i| i.item.key.as_str()).collect();
     assert_eq!(to_read, ["pkg:plugins/providers.script.install"]);
-    assert_eq!(pulled.items[0].item.key, "pkg:plugins/providers.script.install");
+    assert_eq!(
+        pulled.items[0].item.key,
+        "pkg:plugins/providers.script.install"
+    );
     let changed = &pulled.items[0];
     assert_eq!(changed.change, Change::Changed);
     assert_eq!(changed.previous.as_ref().unwrap().lines, 3);
     assert_eq!(changed.item.lines, 4);
-    let diff = changed.diff.as_ref().expect("the reviewed version is in the mirror");
+    let diff = changed
+        .diff
+        .as_ref()
+        .expect("the reviewed version is in the mirror");
     assert!(diff.iter().any(|l| l.tag == '-' && l.text == "echo one"));
     assert!(diff.iter().any(|l| l.tag == '+' && l.text == "echo two"));
-    assert!(diff.iter().any(|l| l.tag == '+' && l.text.starts_with("curl")));
+    assert!(
+        diff.iter()
+            .any(|l| l.tag == '+' && l.text.starts_with("curl"))
+    );
     // What `v` shows is the diff, not the whole file.
     let text = pulled.view_text(changed);
     assert!(text.contains("-echo one") && text.contains("+echo two"));
@@ -287,7 +318,10 @@ fn scripts_deny_blocks_script_packages_and_hooks_but_not_declarative_ones() {
     e.assert_nothing_ran();
 
     // The script package is not installed; the hook and the check are dropped.
-    assert_eq!(r.blocked_package_names().into_iter().collect::<Vec<_>>(), ["plugins"]);
+    assert_eq!(
+        r.blocked_package_names().into_iter().collect::<Vec<_>>(),
+        ["plugins"]
+    );
     assert!(item(&r, "pkg:plugins/providers.script.install").blocked);
     assert!(item(&r, "pkg:fd/hooks.post_install").blocked);
     assert!(item(&r, "pkg:plugins/manual/login.check").blocked);
@@ -297,11 +331,21 @@ fn scripts_deny_blocks_script_packages_and_hooks_but_not_declarative_ones() {
 
     // Only the skill still needs reading; the blocked items need no confirmation.
     let to_read: Vec<&str> = r.to_confirm().map(|i| i.item.key.as_str()).collect();
-    assert_eq!(to_read, ["pkg:skilled/skill/SKILL.md", "pkg:skilled/skill/scripts/run.sh"]);
+    assert_eq!(
+        to_read,
+        [
+            "pkg:skilled/skill/SKILL.md",
+            "pkg:skilled/skill/scripts/run.sh"
+        ]
+    );
 
     // A blocked item is not recorded as reviewed.
     let rec = r.accepted_record(None);
-    assert!(rec.items.keys().all(|k| !k.contains("plugins") && !k.starts_with("pkg:fd")));
+    assert!(
+        rec.items
+            .keys()
+            .all(|k| !k.contains("plugins") && !k.starts_with("pkg:fd"))
+    );
 }
 
 #[test]
@@ -325,7 +369,10 @@ fn a_declarative_only_source_with_deny_needs_no_confirmation_at_all() {
         None,
     );
     assert!(r.items.is_empty() && !r.needs_confirmation() && r.blocked_packages.is_empty());
-    assert_eq!(confirm(&r, &mut Scripted::default(), false).unwrap(), Decision::NotNeeded);
+    assert_eq!(
+        confirm(&r, &mut Scripted::default(), false).unwrap(),
+        Decision::NotNeeded
+    );
 }
 
 #[test]
@@ -340,13 +387,17 @@ fn trusted_sources_list_their_code_without_asking() {
     );
     assert!(!r.items.is_empty());
     assert!(!r.needs_confirmation());
-    assert_eq!(confirm(&r, &mut Scripted::default(), false).unwrap(), Decision::NotNeeded);
+    assert_eq!(
+        confirm(&r, &mut Scripted::default(), false).unwrap(),
+        Decision::NotNeeded
+    );
 }
 
 #[test]
 fn deployed_scripts_render_executables_env_sources_and_platform_tables_are_found() {
     let e = env();
-    e.remote.write("bundles/cli.toml", "schema = 1\npackages = [\"misc\"]\n");
+    e.remote
+        .write("bundles/cli.toml", "schema = 1\npackages = [\"misc\"]\n");
     e.remote.write(
         "packages/misc/package.toml",
         "schema = 1\nname = \"misc\"\n\
@@ -359,25 +410,40 @@ fn deployed_scripts_render_executables_env_sources_and_platform_tables_are_found
          [platform.macos.providers.script]\ninstall = \"echo mac-install\"\n",
     );
     e.remote.write("packages/misc/env/init.sh", "export A=1\n");
-    e.remote.write("packages/misc/d.service", "[Service]\nExecStart=/bin/true\n");
-    e.remote.write("packages/misc/bin/tool", "#!/bin/sh\necho tool\n");
-    e.remote.write("packages/misc/gen.sh", "#!/bin/sh\necho generated\n");
+    e.remote.write(
+        "packages/misc/d.service",
+        "[Service]\nExecStart=/bin/true\n",
+    );
+    e.remote
+        .write("packages/misc/bin/tool", "#!/bin/sh\necho tool\n");
+    e.remote
+        .write("packages/misc/gen.sh", "#!/bin/sh\necho generated\n");
     e.remote.write("packages/misc/plain.conf", "a = 1\n");
     e.remote.commit("misc");
     // `gen.sh` runs when rendered: it needs the executable bit in the tree.
-    e.remote.git(&["update-index", "--chmod=+x", "packages/misc/gen.sh"]);
+    e.remote
+        .git(&["update-index", "--chmod=+x", "packages/misc/gen.sh"]);
     e.remote.git(&["commit", "--quiet", "-m", "exec"]);
 
     let r = e.review(Policy::default(), None);
     let kind = |k: &str| item(&r, k).item.kind.word();
     assert_eq!(kind("pkg:misc/env.source[0]"), "env-source");
-    assert_eq!(item(&r, "pkg:misc/env.source[0]").item.path, "packages/misc/env/init.sh");
+    assert_eq!(
+        item(&r, "pkg:misc/env.source[0]").item.path,
+        "packages/misc/env/init.sh"
+    );
     assert_eq!(kind("pkg:misc/service/d.service"), "service");
     assert_eq!(kind("pkg:misc/files/bin/tool"), "bin");
     assert_eq!(kind("pkg:misc/files/gen.sh"), "render");
     assert_eq!(kind("pkg:misc/platform.macos.hooks.post_files"), "hook");
-    assert_eq!(kind("pkg:misc/platform.macos.providers.script.install"), "script");
-    assert!(r.items.iter().all(|i| !i.item.key.contains("plain.conf")), "plain config is not code");
+    assert_eq!(
+        kind("pkg:misc/platform.macos.providers.script.install"),
+        "script"
+    );
+    assert!(
+        r.items.iter().all(|i| !i.item.key.contains("plain.conf")),
+        "plain config is not code"
+    );
 
     // Deny: the render executable, the env source and the macos script are blocked; the bin
     // is not.
@@ -392,7 +458,10 @@ fn deployed_scripts_render_executables_env_sources_and_platform_tables_are_found
     assert!(item(&d, "pkg:misc/env.source[0]").blocked);
     assert!(item(&d, "pkg:misc/platform.macos.providers.script.install").blocked);
     assert!(!item(&d, "pkg:misc/files/bin/tool").blocked);
-    assert_eq!(d.blocked_package_names().into_iter().collect::<Vec<_>>(), ["misc"]);
+    assert_eq!(
+        d.blocked_package_names().into_iter().collect::<Vec<_>>(),
+        ["misc"]
+    );
 }
 
 // ------------------------------------------------------------------- declarative providers
@@ -400,7 +469,13 @@ fn deployed_scripts_render_executables_env_sources_and_platform_tables_are_found
 struct FakeManifests(Result<Vec<String>, String>);
 
 impl PluginManifests for FakeManifests {
-    fn commands(&self, provider: &str, package: &Package, manifest: &str, paths: &[String]) -> Result<Vec<String>, String> {
+    fn commands(
+        &self,
+        provider: &str,
+        package: &Package,
+        manifest: &str,
+        paths: &[String],
+    ) -> Result<Vec<String>, String> {
         assert_eq!(provider, "herdr");
         assert_eq!(package.name, "reviewr");
         assert_eq!(manifest, "herdr-plugin.toml");
@@ -414,10 +489,8 @@ fn plugin_remote(e: &Env) {
         "dots.toml",
         "schema = 1\nname = \"fixture\"\n[providers.herdr]\ninstalled = { cmd = \"herdr plugin list\", parse = \"lines\" }\ninstall = \"herdr plugin install {source}\"\nreview = { manifest = \"herdr-plugin.toml\", commands = [\"build[].command\"] }\n",
     );
-    e.remote.write(
-        "bundles/cli.toml",
-        "schema = 1\npackages = [\"reviewr\"]\n",
-    );
+    e.remote
+        .write("bundles/cli.toml", "schema = 1\npackages = [\"reviewr\"]\n");
     e.remote.write(
         "packages/reviewr/package.toml",
         "schema = 1\nname = \"reviewr\"\n[providers.herdr]\nsource = \"github:persiyanov/reviewr\"\n",
@@ -449,7 +522,13 @@ fn plugin_build_commands_are_listed_and_the_provider_definition_too() {
         None,
         Some(&reader),
     );
-    assert_eq!(denied.blocked_package_names().into_iter().collect::<Vec<_>>(), ["reviewr"]);
+    assert_eq!(
+        denied
+            .blocked_package_names()
+            .into_iter()
+            .collect::<Vec<_>>(),
+        ["reviewr"]
+    );
 }
 
 #[test]
@@ -516,7 +595,11 @@ fn v_opens_the_script_in_the_pager_and_the_prompt_returns() {
     let second = r.viewable()[1];
     assert!(io.paged[0].contains(&second.item.path), "{}", io.paged[0]);
     assert!(io.paged[0].contains(&second.item.text));
-    assert_eq!(io.asked.len(), 2, "the confirmation prompt returned after the pager");
+    assert_eq!(
+        io.asked.len(),
+        2,
+        "the confirmation prompt returned after the pager"
+    );
 
     // A bare `v` asks which one.
     let mut io = Scripted::answering(&["v", "1", "n"]);
@@ -529,8 +612,14 @@ fn v_opens_the_script_in_the_pager_and_the_prompt_returns() {
 fn the_default_answer_is_no_and_yes_skips_the_prompt() {
     let e = env();
     let r = e.review(Policy::default(), None);
-    assert_eq!(confirm(&r, &mut Scripted::answering(&[""]), false).unwrap(), Decision::Declined);
-    assert_eq!(confirm(&r, &mut Scripted::answering(&[]), false).unwrap(), Decision::Declined);
+    assert_eq!(
+        confirm(&r, &mut Scripted::answering(&[""]), false).unwrap(),
+        Decision::Declined
+    );
+    assert_eq!(
+        confirm(&r, &mut Scripted::answering(&[]), false).unwrap(),
+        Decision::Declined
+    );
     let mut io = Scripted::answering(&[]);
     assert_eq!(confirm(&r, &mut io, true).unwrap(), Decision::Accepted);
     assert!(io.asked.is_empty() && io.shown == 0);
@@ -552,7 +641,10 @@ fn json_matches_the_schema_and_carries_the_text_of_what_to_read() {
     let e = env();
     let first = e.review(Policy::default(), None);
     let record = first.accepted_record(None);
-    e.remote.write("packages/plugins/install-plugins.sh", "#!/bin/sh\necho changed\n");
+    e.remote.write(
+        "packages/plugins/install-plugins.sh",
+        "#!/bin/sh\necho changed\n",
+    );
     e.remote.commit("change");
     let r = e.review(Policy::default(), Some(&record));
 
@@ -560,7 +652,10 @@ fn json_matches_the_schema_and_carries_the_text_of_what_to_read() {
     let validator = jsonschema::validator_for(&schema).unwrap();
     for review in [&first, &r] {
         let json = review.to_json();
-        let errors: Vec<String> = validator.iter_errors(&json).map(|e| e.to_string()).collect();
+        let errors: Vec<String> = validator
+            .iter_errors(&json)
+            .map(|e| e.to_string())
+            .collect();
         assert!(errors.is_empty(), "{errors:?}\n{json:#}");
     }
 
@@ -571,7 +666,13 @@ fn json_matches_the_schema_and_carries_the_text_of_what_to_read() {
     let changed = &json["items"][0];
     assert_eq!(changed["change"], "changed");
     assert_eq!(changed["text"], "#!/bin/sh\necho changed\n");
-    assert!(changed["diff"].as_array().unwrap().iter().any(|l| l["tag"] == "+" && l["text"] == "echo changed"));
+    assert!(
+        changed["diff"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["tag"] == "+" && l["text"] == "echo changed")
+    );
     // Unchanged code carries no text.
     assert!(json["items"][1]["text"].is_null());
 }
@@ -590,5 +691,9 @@ fn the_blocks_number_every_viewable_row() {
     };
     assert_eq!(t.rows.len(), r.viewable().len());
     assert!(t.rows[0].name.text.starts_with("[1] "));
-    assert!(blocks.iter().any(|b| matches!(b, dots_core::Block::Callout(c) if c.contains("not sandboxed"))));
+    assert!(
+        blocks
+            .iter()
+            .any(|b| matches!(b, dots_core::Block::Callout(c) if c.contains("not sandboxed")))
+    );
 }

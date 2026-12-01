@@ -100,9 +100,10 @@ impl Store {
     pub fn has_commit(&self, source: &Source, commit: &str) -> bool {
         let m = self.mirror_path(source);
         m.is_dir()
-            && self
-                .git
-                .succeeds(Some(&m), &["cat-file", "-e", &format!("{commit}^{{commit}}")])
+            && self.git.succeeds(
+                Some(&m),
+                &["cat-file", "-e", &format!("{commit}^{{commit}}")],
+            )
     }
 
     /// Bring the mirror up to date (unless the ref is a commit it already has, or `--offline`)
@@ -125,19 +126,21 @@ impl Store {
             self.sync(source, &mirror, &mut warnings)?
         };
 
-        let commit = self
-            .rev_of(&mirror, requested.as_deref())
-            .ok_or_else(|| match &requested {
-                Some(r) => Diagnostic::from_code("ref-not-found", &[("source", &name), ("ref", r)]),
-                None => Diagnostic::from_code(
-                    "source-git-failed",
-                    &[
-                        ("source", &name),
-                        ("detail", "the repository has no commits"),
-                        ("mirror", &mirror.to_string_lossy()),
-                    ],
-                ),
-            })?;
+        let commit =
+            self.rev_of(&mirror, requested.as_deref())
+                .ok_or_else(|| match &requested {
+                    Some(r) => {
+                        Diagnostic::from_code("ref-not-found", &[("source", &name), ("ref", r)])
+                    }
+                    None => Diagnostic::from_code(
+                        "source-git-failed",
+                        &[
+                            ("source", &name),
+                            ("detail", "the repository has no commits"),
+                            ("mirror", &mirror.to_string_lossy()),
+                        ],
+                    ),
+                })?;
         Ok(Resolved {
             source: source.clone(),
             requested,
@@ -152,7 +155,10 @@ impl Store {
     /// branches of the same name, like git does.
     fn rev_of(&self, mirror: &Path, git_ref: Option<&str>) -> Option<String> {
         let candidates: Vec<String> = match git_ref {
-            None => vec!["refs/dots/remote-head^{commit}".into(), "HEAD^{commit}".into()],
+            None => vec![
+                "refs/dots/remote-head^{commit}".into(),
+                "HEAD^{commit}".into(),
+            ],
             Some(r) if r.starts_with('-') => return None,
             Some(r) => vec![
                 format!("refs/tags/{r}^{{commit}}"),
@@ -182,7 +188,10 @@ impl Store {
             return if mirror.is_dir() {
                 Ok(SyncState::Offline)
             } else {
-                Err(Diagnostic::from_code("source-not-cached", &[("source", &name)]))
+                Err(Diagnostic::from_code(
+                    "source-not-cached",
+                    &[("source", &name)],
+                ))
             };
         }
         let io = |e: std::io::Error| {
@@ -309,7 +318,10 @@ impl Store {
             format!("{commit}:{}", path.trim_end_matches('/'))
         };
         self.git
-            .run(Some(&r.mirror), &["rev-parse", "--verify", "--quiet", &spec])
+            .run(
+                Some(&r.mirror),
+                &["rev-parse", "--verify", "--quiet", &spec],
+            )
             .ok()
             .filter(|s| !s.is_empty())
     }
@@ -317,7 +329,10 @@ impl Store {
     /// One file's bytes at `commit` (`None` when absent): for diffs of a changed script.
     pub fn read_file(&self, r: &Resolved, commit: &str, path: &str) -> Option<Vec<u8>> {
         self.git
-            .run_bytes(Some(&r.mirror), &["cat-file", "blob", &format!("{commit}:{path}")])
+            .run_bytes(
+                Some(&r.mirror),
+                &["cat-file", "blob", &format!("{commit}:{path}")],
+            )
             .ok()
     }
 }

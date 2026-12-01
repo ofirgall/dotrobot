@@ -1,5 +1,6 @@
 //! The `dots` binary: argument parsing, dispatch and exit codes.
 
+mod add;
 mod adopt;
 mod agent_skill;
 mod app;
@@ -29,11 +30,12 @@ mod providers;
 mod questions;
 mod reconcile;
 mod restore;
-mod search;
-mod share;
+mod review_glue;
 mod roots;
+mod search;
 mod services_phase;
 mod settings_phase;
+mod share;
 mod show;
 mod skill_cmd;
 mod status;
@@ -42,6 +44,7 @@ mod sudo_guard;
 mod todo;
 mod tui;
 mod upgrade;
+mod upstream;
 mod verify;
 mod views;
 mod why;

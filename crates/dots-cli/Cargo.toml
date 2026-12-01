@@ -28,10 +28,12 @@ dots-settings.workspace = true
 dots-services.workspace = true
 dots-config.workspace = true
 dots-source.workspace = true
+dots-review.workspace = true
 clap.workspace = true
 ctrlc.workspace = true
 serde_json.workspace = true
 toml_edit = "0.25"
+tempfile.workspace = true
 
 [dev-dependencies]
 dots-testkit.workspace = true

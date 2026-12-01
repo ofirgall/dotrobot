@@ -38,8 +38,7 @@ mod review;
 
 pub use diff::{DiffLine, render as render_diff, unified as unified_diff};
 pub use items::{
-    CodeItem, CodeKind, DenyScope, Files, Origin, PluginManifests, UnreadPlugin, count_lines,
-    hash,
+    CodeItem, CodeKind, DenyScope, Files, Origin, PluginManifests, UnreadPlugin, count_lines, hash,
 };
 pub use policy::{Policy, Scripts, Trust};
 pub use prompt::{Decision, ReviewIo, TtyIo, confirm};

@@ -142,8 +142,13 @@ pub trait Files {
 pub trait PluginManifests {
     /// The commands listed in the manifest of `package`'s plugin under provider `provider`,
     /// or why it could not be read.
-    fn commands(&self, provider: &str, package: &Package, manifest: &str, paths: &[String])
-    -> Result<Vec<String>, String>;
+    fn commands(
+        &self,
+        provider: &str,
+        package: &Package,
+        manifest: &str,
+        paths: &[String],
+    ) -> Result<Vec<String>, String>;
 }
 
 /// A plugin whose manifest was not read: the review is not complete without it.
@@ -160,7 +165,14 @@ pub struct Collected {
     pub unread: Vec<UnreadPlugin>,
 }
 
-const SCRIPT_FIELDS: [&str; 6] = ["check", "version", "latest", "install", "upgrade", "uninstall"];
+const SCRIPT_FIELDS: [&str; 6] = [
+    "check",
+    "version",
+    "latest",
+    "install",
+    "upgrade",
+    "uninstall",
+];
 const HOOK_EVENTS: [&str; 4] = ["pre_install", "post_install", "pre_files", "post_files"];
 const PROVIDER_FIELDS: [&str; 7] = [
     "available",
@@ -217,7 +229,15 @@ struct Site<'a> {
 }
 
 impl Collector<'_> {
-    fn push(&mut self, site: &Site, kind: CodeKind, label: &str, path: &str, origin: Origin, text: String) {
+    fn push(
+        &mut self,
+        site: &Site,
+        kind: CodeKind,
+        label: &str,
+        path: &str,
+        origin: Origin,
+        text: String,
+    ) {
         let key = match site.package {
             Some(p) => format!("pkg:{p}/{label}"),
             None => format!("provider:{label}"),
@@ -262,7 +282,14 @@ impl Collector<'_> {
                 return;
             }
         }
-        self.push(site, kind, label, site.toml, Origin::Inline, value.to_string());
+        self.push(
+            site,
+            kind,
+            label,
+            site.toml,
+            Origin::Inline,
+            value.to_string(),
+        );
     }
 
     /// A whole file of the package as one item.
@@ -299,7 +326,12 @@ impl Collector<'_> {
             }
         }
         if let Some(Value::Object(fetch)) = obj.get("fetch") {
-            self.fetch(site, &format!("{prefix}.fetch"), fetch.get("url").and_then(Value::as_str), fetch.get("sha256").and_then(Value::as_str));
+            self.fetch(
+                site,
+                &format!("{prefix}.fetch"),
+                fetch.get("url").and_then(Value::as_str),
+                fetch.get("sha256").and_then(Value::as_str),
+            );
         }
         if let Some(Value::Object(plat)) = obj.get("platform") {
             for (k, v) in plat {
@@ -313,7 +345,14 @@ impl Collector<'_> {
     fn fetch(&mut self, site: &Site, label: &str, url: Option<&str>, sha: Option<&str>) {
         let Some(url) = url else { return };
         let text = format!("download {url}\nsha256 {}", sha.unwrap_or("(not pinned)"));
-        self.push(site, CodeKind::Fetch, label, site.toml, Origin::Inline, text);
+        self.push(
+            site,
+            CodeKind::Fetch,
+            label,
+            site.toml,
+            Origin::Inline,
+            text,
+        );
     }
 
     /// The parts of a package-shaped JSON value (a `[platform."<key>"]` table) that run code.
@@ -354,7 +393,14 @@ impl Collector<'_> {
             return;
         }
         // A file on the machine (`~/.cargo/env`): the path is what the source asks to source.
-        self.push(site, CodeKind::EnvSource, label, site.toml, Origin::Inline, format!("source {entry}"));
+        self.push(
+            site,
+            CodeKind::EnvSource,
+            label,
+            site.toml,
+            Origin::Inline,
+            format!("source {entry}"),
+        );
     }
 
     /// Every command string in a declarative provider's table.
@@ -362,7 +408,12 @@ impl Collector<'_> {
         let Value::Object(o) = table else { return };
         for f in PROVIDER_FIELDS {
             if let Some(v) = o.get(f) {
-                self.commands(site, &format!("providers.{id}.{f}"), v, &["parse", "review"]);
+                self.commands(
+                    site,
+                    &format!("providers.{id}.{f}"),
+                    v,
+                    &["parse", "review"],
+                );
             }
         }
         if let Some(v) = o.get("vars") {
@@ -373,12 +424,26 @@ impl Collector<'_> {
     fn commands(&mut self, site: &Site, label: &str, v: &Value, skip: &[&str]) {
         match v {
             Value::String(s) => {
-                self.push(site, CodeKind::Provider, label, site.toml, Origin::Inline, s.clone());
+                self.push(
+                    site,
+                    CodeKind::Provider,
+                    label,
+                    site.toml,
+                    Origin::Inline,
+                    s.clone(),
+                );
             }
             Value::Array(a) => {
                 let parts: Vec<&str> = a.iter().filter_map(Value::as_str).collect();
                 if !parts.is_empty() {
-                    self.push(site, CodeKind::Provider, label, site.toml, Origin::Inline, parts.join(" "));
+                    self.push(
+                        site,
+                        CodeKind::Provider,
+                        label,
+                        site.toml,
+                        Origin::Inline,
+                        parts.join(" "),
+                    );
                 }
             }
             Value::Object(o) => {
@@ -459,11 +524,21 @@ pub fn collect(
                     ];
                     for (f, v) in fields {
                         if let Some(t) = v {
-                            c.shell_text(&site, CodeKind::Script, &format!("providers.script.{f}"), t);
+                            c.shell_text(
+                                &site,
+                                CodeKind::Script,
+                                &format!("providers.script.{f}"),
+                                t,
+                            );
                         }
                     }
                     if let Some(fetch) = &s.fetch {
-                        c.fetch(&site, "providers.script.fetch", fetch.url.as_deref(), fetch.sha256.as_deref());
+                        c.fetch(
+                            &site,
+                            "providers.script.fetch",
+                            fetch.url.as_deref(),
+                            fetch.sha256.as_deref(),
+                        );
                     }
                     for (k, v) in &s.platform {
                         if let Value::Object(o) = v {
@@ -476,7 +551,10 @@ pub fn collect(
                     if safe_rel(src.trim_start_matches("./")) {
                         let root = join(&dir, src.trim_end_matches('/'));
                         for path in files.under(&root) {
-                            let rel = path.strip_prefix(&root).unwrap_or(&path).trim_start_matches('/');
+                            let rel = path
+                                .strip_prefix(&root)
+                                .unwrap_or(&path)
+                                .trim_start_matches('/');
                             c.file(&site, CodeKind::Skill, &format!("skill/{rel}"), &path);
                         }
                     }
@@ -521,7 +599,12 @@ pub fn collect(
                     dir: Some(&dir),
                     toml: &md,
                 };
-                c.shell_text(&site, CodeKind::Check, &format!("manual/{}.check", m.id), check);
+                c.shell_text(
+                    &site,
+                    CodeKind::Check,
+                    &format!("manual/{}.check", m.id),
+                    check,
+                );
             }
         }
 
@@ -530,7 +613,12 @@ pub fn collect(
             && safe_rel(unit.trim_start_matches("./"))
         {
             let path = join(&dir, unit);
-            c.file(&site, CodeKind::Service, &format!("service/{}", unit.trim_start_matches("./")), &path);
+            c.file(
+                &site,
+                CodeKind::Service,
+                &format!("service/{}", unit.trim_start_matches("./")),
+                &path,
+            );
         }
 
         // Deployed files that are code, and render-time executables.
@@ -560,7 +648,14 @@ pub fn collect(
                 Some(r) => match r.commands(id, pkg, &manifest, &paths) {
                     Ok(cmds) => {
                         for (i, cmd) in cmds.into_iter().enumerate() {
-                            c.push(&site, CodeKind::Build, &format!("build.{id}.{i}"), &toml, Origin::Inline, cmd);
+                            c.push(
+                                &site,
+                                CodeKind::Build,
+                                &format!("build.{id}.{i}"),
+                                &toml,
+                                Origin::Inline,
+                                cmd,
+                            );
                         }
                     }
                     Err(reason) => unread.push(UnreadPlugin {
@@ -597,7 +692,10 @@ fn review_of(def: &Value) -> Option<(String, Vec<String>)> {
     let r = def.get("review")?;
     let manifest = r.get("manifest")?.as_str()?.to_string();
     let cmds = match r.get("commands")? {
-        Value::Array(a) => a.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect(),
         Value::String(s) => vec![s.clone()],
         _ => return None,
     };
@@ -635,7 +733,11 @@ fn file_entry(c: &mut Collector, site: &Site, dir: &str, entry: &FileEntry) {
         }
         for f in found {
             let exec = c.files.is_executable(&f);
-            let name = f.strip_prefix(dir).unwrap_or(&f).trim_start_matches('/').to_string();
+            let name = f
+                .strip_prefix(dir)
+                .unwrap_or(&f)
+                .trim_start_matches('/')
+                .to_string();
             if render && exec {
                 c.file(site, CodeKind::Render, &format!("files/{name}"), &f);
             } else if exec || path_hints_code(&f) {
@@ -647,7 +749,11 @@ fn file_entry(c: &mut Collector, site: &Site, dir: &str, entry: &FileEntry) {
 
 /// Packages of `repo` reachable from the bundles and packages asked for: bundle `include`s and
 /// members, and each package's `requires`. Names that do not exist are returned apart.
-pub fn expand(repo: &Repo, bundles: &[String], packages: &[String]) -> (BTreeSet<String>, Vec<String>) {
+pub fn expand(
+    repo: &Repo,
+    bundles: &[String],
+    packages: &[String],
+) -> (BTreeSet<String>, Vec<String>) {
     let mut pkgs: BTreeSet<String> = BTreeSet::new();
     let mut missing = Vec::new();
     let mut seen_bundles: BTreeSet<String> = BTreeSet::new();

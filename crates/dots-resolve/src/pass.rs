@@ -420,6 +420,7 @@ impl<'a> Pass<'a> {
             list.push(inc.clone());
             let expandable = inc.active
                 && !machine.exclude.contains(&name)
+                && pkg.blocked.is_none()
                 && !dropped.contains_key(&name)
                 && self.package_when(&name);
             if !expandable {
@@ -475,6 +476,15 @@ impl<'a> Pass<'a> {
     ) -> PackageState {
         if self.inp.machine.exclude.iter().any(|e| e == name) {
             return PackageState::Excluded;
+        }
+        if let Some(reason) = self
+            .inp
+            .repo
+            .packages
+            .get(name)
+            .and_then(|p| p.blocked.clone())
+        {
+            return PackageState::Blocked { reason };
         }
         if let Some(by) = dropped.get(name) {
             return PackageState::Replaced { by: by.clone() };

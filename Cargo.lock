@@ -463,6 +463,7 @@ dependencies = [
  "dots-model",
  "dots-providers",
  "dots-resolve",
+ "dots-review",
  "dots-services",
  "dots-settings",
  "dots-source",

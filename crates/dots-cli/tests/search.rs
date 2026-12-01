@@ -81,7 +81,13 @@ fn names(doc: &Value) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|r| format!("{}:{}", r["kind"].as_str().unwrap(), r["name"].as_str().unwrap()))
+        .map(|r| {
+            format!(
+                "{}:{}",
+                r["kind"].as_str().unwrap(),
+                r["name"].as_str().unwrap()
+            )
+        })
         .collect()
 }
 
@@ -93,7 +99,10 @@ fn search_lists_bundles_and_packages_with_descriptions() {
     assert_eq!(code, 0);
     assert_eq!(doc["schema"], "dots/search@1");
     assert_eq!(names(&doc), ["bundle:cli", "package:fd", "package:ripgrep"]);
-    assert_eq!(doc["data"]["counts"], serde_json::json!({"bundles": 1, "packages": 2}));
+    assert_eq!(
+        doc["data"]["counts"],
+        serde_json::json!({"bundles": 1, "packages": 2})
+    );
     let first = &doc["data"]["results"][0];
     assert_eq!(first["description"], "Everyday command-line tools");
     assert_eq!(first["address"], format!("{src}:cli"));
@@ -140,7 +149,8 @@ fn search_offline_reads_the_cache_and_fails_when_never_fetched() {
     let b = setup();
     let src = b.remote_arg();
     let (_, first) = b.json(&["search", &src]);
-    b.remote.write("packages/bat/package.toml", "schema = 1\nname = \"bat\"\n");
+    b.remote
+        .write("packages/bat/package.toml", "schema = 1\nname = \"bat\"\n");
     b.remote.commit("add bat");
     let (code, doc) = b.json(&["search", &src, "--offline"]);
     assert_eq!(code, 0);
@@ -173,7 +183,10 @@ fn search_keeps_the_cache_inside_home_and_never_runs_source_code() {
     let marker = b.root.join("ran");
     let script = format!("#!/bin/sh\ntouch {}\n", marker.display());
     b.remote
-        .write("packages/evil/package.toml", "schema = 1\nname = \"evil\"\n")
+        .write(
+            "packages/evil/package.toml",
+            "schema = 1\nname = \"evil\"\n",
+        )
         .write("packages/evil/install.sh", &script)
         .write("dots-hook.sh", &script);
     b.remote.commit("code");
@@ -204,21 +217,35 @@ fn search_accepts_a_configured_upstream_alias() {
     let (code, doc) = b.json(&["search", "stranger"]);
     assert_eq!(code, 1);
     assert_eq!(doc["errors"][0]["code"], "source-invalid");
-    assert!(doc["errors"][0]["hint"].as_str().unwrap().contains("friend"));
+    assert!(
+        doc["errors"][0]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("friend")
+    );
 }
 
 #[test]
 fn search_reports_bad_and_unreachable_sources() {
     let b = setup();
     let (code, doc) = b.json(&["search", "https://github.com/a/b"]);
-    assert_eq!((code, doc["errors"][0]["code"].as_str()), (1, Some("source-invalid")));
+    assert_eq!(
+        (code, doc["errors"][0]["code"].as_str()),
+        (1, Some("source-invalid"))
+    );
     let missing = b.root.join("nope");
     let (code, doc) = b.json(&["search", missing.to_str().unwrap()]);
-    assert_eq!((code, doc["errors"][0]["code"].as_str()), (1, Some("source-unreachable")));
+    assert_eq!(
+        (code, doc["errors"][0]["code"].as_str()),
+        (1, Some("source-unreachable"))
+    );
     // A git repo that is not a dots repo.
     let plain = GitRepo::init(&b.root.join("plain"));
     plain.write("README.md", "x");
     plain.commit("x");
     let (code, doc) = b.json(&["search", plain.dir.to_str().unwrap()]);
-    assert_eq!((code, doc["errors"][0]["code"].as_str()), (1, Some("source-not-dots-repo")));
+    assert_eq!(
+        (code, doc["errors"][0]["code"].as_str()),
+        (1, Some("source-not-dots-repo"))
+    );
 }

@@ -113,6 +113,24 @@ pub fn run(ctx: &Context, a: &Args) -> Report {
         let d = Diagnostic::from_code("adopt-not-managed", &[("dst", a.dst)]);
         return fail(d);
     };
+    // A followed package lives in the pinned checkout, which is never edited: keep a change on
+    // this machine, or take the package over with `eject`.
+    if !a.machine
+        && let Some(f) =
+            l.rc.repo
+                .packages
+                .get(&file.package)
+                .and_then(|p| p.followed.as_ref())
+    {
+        return fail(Diagnostic::from_code(
+            "adopt-followed",
+            &[
+                ("dst", a.dst),
+                ("package", &file.package),
+                ("source", &f.short()),
+            ],
+        ));
+    }
     let machine_path = dirs
         .config
         .join("overrides")

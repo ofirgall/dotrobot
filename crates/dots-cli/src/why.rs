@@ -53,8 +53,9 @@ fn failure(errors: Vec<Diagnostic>, warnings: Vec<Diagnostic>) -> Report {
 
 /// Explain `pkg` against an already loaded context and provider registry.
 pub fn explain(rc: &RepoCtx, registry: &Registry, installed: &InstalledMap, pkg: &str) -> Report {
-    // `pkg:<name>` is the same package as `<name>`.
+    // `pkg:<name>` is the same package as `<name>`, and so is `<alias>:<name>` for a followed one.
     let pkg = pkg.strip_prefix("pkg:").unwrap_or(pkg);
+    let pkg = rc.repo.followed_package(pkg).unwrap_or(pkg);
     let resolution = dots_resolve::resolve_full(
         &Inputs {
             repo: &rc.repo,
@@ -88,8 +89,19 @@ pub fn explain(rc: &RepoCtx, registry: &Registry, installed: &InstalledMap, pkg:
         return failure(vec![d], warnings);
     }
 
+    let followed = rc.repo.packages.get(pkg).and_then(|p| p.followed.as_ref());
     let mut report = match resolution.get(pkg) {
-        Some(p) => human(Report::ok("why", describe(p)), p),
+        Some(p) => {
+            let mut data = describe(p);
+            if let Some(f) = followed {
+                data["followed"] = crate::upstream::followed_json(f);
+            }
+            let mut r = human(Report::ok("why", data), p);
+            if let Some(f) = followed {
+                r.push(Block::text(crate::upstream::followed_line(f)));
+            }
+            r
+        }
         None => Report::ok(
             "why",
             json!({ "package": pkg, "status": "not-included", "paths": [], "provider": null, "constraints": [] }),
@@ -144,6 +156,7 @@ fn human(report: Report, p: &PackageResolution) -> Report {
         ),
         PackageState::Excluded => (Tone::Muted, "excluded (machine.toml `exclude`)".into()),
         PackageState::Replaced { by } => (Tone::Muted, format!("replaced by `{by}`")),
+        PackageState::Blocked { reason } => (Tone::Warn, format!("blocked-by-policy ({reason})")),
     };
     let mut report = report.with_headline(tone, format!("{}: {state}", p.name));
     report.push(Block::Tree(vec![tree(&p.inclusions)]));

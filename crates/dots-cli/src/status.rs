@@ -391,6 +391,12 @@ fn package_items(l: &Loaded, dirs: &Dirs, all: bool) -> Vec<Item> {
                 items.push(it);
                 continue;
             }
+            dots_resolve::PackageState::Blocked { reason } => {
+                it.state = State::Excluded;
+                it.detail = format!("blocked-by-policy: {reason}");
+                items.push(it);
+                continue;
+            }
             dots_resolve::PackageState::Replaced { by } => {
                 it.state = State::Excluded;
                 it.detail = format!("replaced by `{by}`");
@@ -1416,7 +1422,7 @@ fn deep(l: &Loaded, dirs: &Dirs, snap: &Snapshot, name: &str) -> Result<Report, 
     let needed_by = crate::inventory::needed_by(&l.rc, name);
     let conds = crate::inventory::conditions(&l.rc, name);
 
-    let data = json!({
+    let mut data = json!({
         "view": "package",
         "header": header_json,
         "package": name,
@@ -1456,7 +1462,13 @@ fn deep(l: &Loaded, dirs: &Dirs, snap: &Snapshot, name: &str) -> Result<Report, 
         "overrides": ovr.iter().map(|(s, f)| json!({"scope": s, "file": f})).collect::<Vec<_>>(),
         "history": hist,
     });
+    if let Some(f) = &pkg.followed {
+        data["followed"] = crate::upstream::followed_json(f);
+    }
     let mut report = Report::ok("status", data);
+    if let Some(f) = &pkg.followed {
+        report.push(Block::text(crate::upstream::followed_line(f)));
+    }
     let head = match &pkg.description {
         Some(d) => format!("{name}   {d}"),
         None => name.to_string(),

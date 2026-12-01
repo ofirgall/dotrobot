@@ -346,6 +346,8 @@ pub const BUNDLE: Ty = Ty::Obj(&[
     ("settings", SETTING_VALUES),
     ("recommended", Ty::Bool),
     ("integrity", Ty::Enum(INTEGRITY)),
+    // Written by `dots add --copy`; never by hand.
+    ("origin", ORIGIN),
 ]);
 
 const UPSTREAM: Ty = Ty::Table(&[

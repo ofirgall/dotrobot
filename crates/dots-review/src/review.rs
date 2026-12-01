@@ -9,10 +9,10 @@ use dots_source::{Entry, Resolved, Store, short};
 use serde_json::{Value, json};
 
 use crate::diff::{self, DiffLine};
+use crate::items::DenyScope;
 use crate::items::{CodeItem, Files, PluginManifests, UnreadPlugin, collect, expand, hash};
 use crate::policy::{Policy, Scripts, Trust};
 use crate::record::{RecordedItem, ReviewRecord};
-use crate::items::DenyScope;
 
 /// The bundles and packages being added or pulled (as named in the source).
 #[derive(Debug, Clone, Default)]
@@ -56,7 +56,8 @@ impl Files for StoreFiles<'_> {
             return None;
         }
         // A symlink's blob is its target text, which is what is shown.
-        self.store.read_file(self.resolved, &self.resolved.commit, path)
+        self.store
+            .read_file(self.resolved, &self.resolved.commit, path)
     }
     fn under(&self, dir: &str) -> Vec<String> {
         let prefix = format!("{}/", dir.trim_end_matches('/'));
@@ -153,7 +154,11 @@ pub struct Input<'a> {
 /// reviews everything); for a `pull`, pass the stored record and the new resolved rev.
 pub fn review(input: &Input<'_>, record: Option<&ReviewRecord>) -> Result<Review, Diagnostic> {
     let files = StoreFiles::open(input.store, input.resolved)?;
-    let (packages, missing) = expand(input.repo, &input.selection.bundles, &input.selection.packages);
+    let (packages, missing) = expand(
+        input.repo,
+        &input.selection.bundles,
+        &input.selection.packages,
+    );
     let collected = collect(input.repo, &packages, &files, input.plugins);
     let mut review = Review::build(
         input.resolved.source.canonical(),
@@ -178,7 +183,11 @@ pub fn review(input: &Input<'_>, record: Option<&ReviewRecord>) -> Result<Review
 
 /// The reviewed revision's code, by key. Empty when that revision is not in the mirror or does
 /// not load: the diff is then unavailable, and the review says so.
-fn old_texts(input: &Input<'_>, rev: &str, packages: &BTreeSet<String>) -> BTreeMap<String, String> {
+fn old_texts(
+    input: &Input<'_>,
+    rev: &str,
+    packages: &BTreeSet<String>,
+) -> BTreeMap<String, String> {
     let Ok(old) = input.store.resolve(&input.resolved.source, Some(rev)) else {
         return BTreeMap::new();
     };
@@ -227,7 +236,11 @@ impl Review {
                     item,
                     change,
                     blocked,
-                    previous: if change == Change::Changed { previous } else { None },
+                    previous: if change == Change::Changed {
+                        previous
+                    } else {
+                        None
+                    },
                     diff: None,
                 }
             })
@@ -238,7 +251,11 @@ impl Review {
             (true, _) => 2,
             (false, Change::Unchanged) => 3,
         };
-        items.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.item.key.cmp(&b.item.key)));
+        items.sort_by(|a, b| {
+            rank(a)
+                .cmp(&rank(b))
+                .then_with(|| a.item.key.cmp(&b.item.key))
+        });
 
         let present: BTreeSet<&str> = items.iter().map(|i| i.item.key.as_str()).collect();
         let removed: Vec<RemovedItem> = record
@@ -267,7 +284,10 @@ impl Review {
                 None => i.item.used_by.iter().collect(),
             };
             for o in owners {
-                blocked.entry(o.clone()).or_default().push(i.item.key.clone());
+                blocked
+                    .entry(o.clone())
+                    .or_default()
+                    .push(i.item.key.clone());
             }
         }
         let blocked_packages = blocked
@@ -280,7 +300,11 @@ impl Review {
             .map(|u| {
                 Diagnostic::from_code(
                     "review-plugin-unreadable",
-                    &[("package", &u.package), ("provider", &u.provider), ("detail", &u.reason)],
+                    &[
+                        ("package", &u.package),
+                        ("provider", &u.provider),
+                        ("detail", &u.reason),
+                    ],
                 )
             })
             .collect();
@@ -340,7 +364,10 @@ impl Review {
 
     /// The packages `scripts = "deny"` keeps off the machine (status shows `blocked-by-policy`).
     pub fn blocked_package_names(&self) -> BTreeSet<&str> {
-        self.blocked_packages.iter().map(|b| b.package.as_str()).collect()
+        self.blocked_packages
+            .iter()
+            .map(|b| b.package.as_str())
+            .collect()
     }
 
     /// The items the user can open with `v`, numbered from 1 in this order: everything new,
@@ -391,7 +418,10 @@ impl Review {
             (Change::Changed, Some(d)) => {
                 s.push_str(&format!(
                     "# changed since {}; the diff:\n\n",
-                    self.previous_rev.as_deref().map(short).unwrap_or("the last review")
+                    self.previous_rev
+                        .as_deref()
+                        .map(short)
+                        .unwrap_or("the last review")
                 ));
                 s.push_str(&diff::render(d));
             }
@@ -413,9 +443,21 @@ impl Review {
     /// The review as presentation blocks: a summary headline, one row per piece of code
     /// (numbered for `v`), then a callout that scripts are not sandboxed.
     pub fn blocks(&self) -> Vec<Block> {
-        let new = self.items.iter().filter(|i| !i.blocked && i.change == Change::New).count();
-        let changed = self.items.iter().filter(|i| !i.blocked && i.change == Change::Changed).count();
-        let unchanged = self.items.iter().filter(|i| !i.blocked && i.change == Change::Unchanged).count();
+        let new = self
+            .items
+            .iter()
+            .filter(|i| !i.blocked && i.change == Change::New)
+            .count();
+        let changed = self
+            .items
+            .iter()
+            .filter(|i| !i.blocked && i.change == Change::Changed)
+            .count();
+        let unchanged = self
+            .items
+            .iter()
+            .filter(|i| !i.blocked && i.change == Change::Unchanged)
+            .count();
         let blocked = self.items.iter().filter(|i| i.blocked).count();
         let mut parts: Vec<String> = Vec::new();
         if new > 0 {
@@ -446,7 +488,11 @@ impl Review {
             .enumerate()
             .map(|(n, i)| (i.item.key.as_str(), n + 1))
             .collect();
-        for i in self.items.iter().filter(|i| i.blocked || i.change != Change::Unchanged) {
+        for i in self
+            .items
+            .iter()
+            .filter(|i| i.blocked || i.change != Change::Unchanged)
+        {
             let lead = if i.blocked {
                 dots_core::Lead::State(State::BlockedByPolicy)
             } else if i.change == Change::Changed {
@@ -457,12 +503,19 @@ impl Review {
             let n = numbers.get(i.item.key.as_str()).copied().unwrap_or(0);
             let lines = match (&i.previous, i.change) {
                 (Some(p), Change::Changed) => format!("{} → {} lines", p.lines, i.item.lines),
-                _ => format!("{} line{}", i.item.lines, if i.item.lines == 1 { "" } else { "s" }),
+                _ => format!(
+                    "{} line{}",
+                    i.item.lines,
+                    if i.item.lines == 1 { "" } else { "s" }
+                ),
             };
-            let mut row = Row::named(lead, Cell::accent(format!("[{n}] {}", i.item.display_name())))
-                .cell(Cell::muted(i.item.kind.word()))
-                .cell(Cell::path(i.item.path.clone()))
-                .cell(Cell::new(lines, Style::Plain));
+            let mut row = Row::named(
+                lead,
+                Cell::accent(format!("[{n}] {}", i.item.display_name())),
+            )
+            .cell(Cell::muted(i.item.kind.word()))
+            .cell(Cell::path(i.item.path.clone()))
+            .cell(Cell::new(lines, Style::Plain));
             if i.blocked {
                 row = row.hint("`scripts = \"allow\"` on the upstream lets it run");
             }
@@ -486,7 +539,10 @@ impl Review {
             out.push(Block::Collapsed {
                 state: State::Ok,
                 text: format!("{unchanged} unchanged, already reviewed"),
-                aside: self.previous_rev.as_deref().map(|r| format!("at {}", short(r))),
+                aside: self
+                    .previous_rev
+                    .as_deref()
+                    .map(|r| format!("at {}", short(r))),
             });
         }
         for u in &self.unread {
@@ -552,7 +608,12 @@ impl Review {
                 })
             })
             .collect();
-        let count = |c: Change| self.items.iter().filter(|i| !i.blocked && i.change == c).count();
+        let count = |c: Change| {
+            self.items
+                .iter()
+                .filter(|i| !i.blocked && i.change == c)
+                .count()
+        };
         json!({
             "source": self.source,
             "rev": self.rev,

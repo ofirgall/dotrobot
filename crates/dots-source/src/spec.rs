@@ -71,7 +71,10 @@ fn looks_local(s: &str) -> bool {
         || s.starts_with('\\')
         || s.starts_with(".\\")
         || s.starts_with("..\\")
-        || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
+        || (b.len() >= 3
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && matches!(b[2], b'\\' | b'/'))
 }
 
 /// Resolve `.`/`..` without touching the disk.
@@ -125,7 +128,10 @@ impl Source {
             return remote(input, "https", url, git_ref);
         }
         if input_t.starts_with("git+") {
-            return Err(invalid(input, "only `git+ssh://` and `git+https://` are supported"));
+            return Err(invalid(
+                input,
+                "only `git+ssh://` and `git+https://` are supported",
+            ));
         }
         if input_t.contains("://") {
             return Err(invalid(
@@ -211,10 +217,8 @@ impl Source {
             Kind::Ssh { url } | Kind::Https { url } => url.clone(),
             Kind::Local { path } => format!(
                 "local-{}",
-                path.file_name().map_or_else(
-                    || "root".to_string(),
-                    |n| n.to_string_lossy().into_owned()
-                )
+                path.file_name()
+                    .map_or_else(|| "root".to_string(), |n| n.to_string_lossy().into_owned())
             ),
         }
         .chars()
@@ -260,7 +264,10 @@ fn github(input: &str, repo_part: &str, git_ref: Option<String>) -> Result<Sourc
     if let Some(r) = &git_ref
         && !ref_ok(r)
     {
-        return Err(invalid(input, "the ref after `@` is not a usable branch, tag or commit"));
+        return Err(invalid(
+            input,
+            "the ref after `@` is not a usable branch, tag or commit",
+        ));
     }
     Ok(Source {
         kind: Kind::Github {
@@ -290,7 +297,10 @@ fn remote(
     if let Some(r) = &git_ref
         && !ref_ok(r)
     {
-        return Err(invalid(input, "the ref after `#` is not a usable branch, tag or commit"));
+        return Err(invalid(
+            input,
+            "the ref after `#` is not a usable branch, tag or commit",
+        ));
     }
     let url = url.to_string();
     Ok(Source {
@@ -416,7 +426,10 @@ mod tests {
             ("github:o/r@main", Some("cli"))
         );
         assert_eq!(split_source_name("github:o/r"), ("github:o/r", None));
-        assert_eq!(split_source_name("git+ssh://h:22/x.git"), ("git+ssh://h:22/x.git", None));
+        assert_eq!(
+            split_source_name("git+ssh://h:22/x.git"),
+            ("git+ssh://h:22/x.git", None)
+        );
         assert_eq!(split_source_name("/srv/r:fzf"), ("/srv/r", Some("fzf")));
         assert_eq!(split_source_name("cli"), ("cli", None));
     }

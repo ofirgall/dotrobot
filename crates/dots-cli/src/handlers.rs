@@ -70,9 +70,29 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             },
         ),
         Some(Cmd::Restore { run_id }) => crate::restore::run(ctx, run_id),
-        Some(Cmd::Search { source, query }) => {
-            crate::search::run(ctx, source, query.as_deref())
-        }
+        Some(Cmd::Add {
+            target,
+            copy,
+            as_name,
+            no_deps,
+            dry_run,
+            yes,
+            exclude,
+            commit,
+        }) => crate::add::run(
+            ctx,
+            &crate::add::Args {
+                target,
+                copy: *copy,
+                as_name: as_name.as_deref(),
+                no_deps: *no_deps,
+                dry_run: *dry_run,
+                yes: *yes,
+                exclude,
+                commit: *commit,
+            },
+        ),
+        Some(Cmd::Search { source, query }) => crate::search::run(ctx, source, query.as_deref()),
         Some(Cmd::Log { pkg, since, host }) => {
             crate::history::run(ctx, pkg.as_deref(), since.as_deref(), host.as_deref())
         }

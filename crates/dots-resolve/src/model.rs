@@ -128,6 +128,8 @@ pub enum PackageState {
     Excluded,
     /// Dropped because another selected package declares `replaces`.
     Replaced { by: String },
+    /// Kept off the machine by the policy of the source it comes from (`scripts = "deny"`).
+    Blocked { reason: String },
 }
 
 impl PackageState {
@@ -137,6 +139,7 @@ impl PackageState {
             PackageState::Inert { .. } => "inert",
             PackageState::Excluded => "excluded",
             PackageState::Replaced { .. } => "replaced",
+            PackageState::Blocked { .. } => "blocked-by-policy",
         }
     }
 }

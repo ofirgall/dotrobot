@@ -78,7 +78,8 @@ pub fn source_rows(root: &Path, repo: &Repo, lock: &Lock) -> Vec<ContentRow> {
     };
     repo.packages
         .iter()
-        .filter(|(_, p)| clean(&p.dir))
+        // A followed package is checked against its upstream's tree, not against this repo.
+        .filter(|(_, p)| p.followed.is_none() && clean(&p.dir))
         .filter_map(|(name, p)| {
             let tree = tree_hash(&p.dir)?;
             let item = item(name);
@@ -116,7 +117,7 @@ pub fn check_sources(
 ) -> Vec<SourceCheck> {
     let mut out = Vec::new();
     for (name, p) in &repo.packages {
-        if only.is_some_and(|o| o != name) {
+        if only.is_some_and(|o| o != name) || p.followed.is_some() {
             continue;
         }
         let item = item(name);

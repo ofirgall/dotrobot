@@ -301,6 +301,11 @@ pub(crate) fn inactive_targets(
                     "excluded on this machine".to_string(),
                     "Remove it from `exclude` in machine.toml to include it.".to_string(),
                 ),
+                Some(PackageState::Blocked { reason }) => (
+                    format!("blocked by policy ({reason})"),
+                    "Set `scripts = \"allow\"` on the `[[upstream]]` entry to allow its scripts."
+                        .to_string(),
+                ),
                 Some(PackageState::Replaced { by }) => (
                     format!("replaced by `{by}`"),
                     format!("`{by}` declares `replaces`; run `dots why {name}` for the details."),
@@ -372,6 +377,7 @@ pub fn plan_cmd(ctx: &Context, args: &Args, check: bool) -> Report {
             } else {
                 crate::views::plan_report(Report::ok("plan", plan_json(&pl)), &pl, &backup_dir(ctx))
             };
+            crate::upstream::annotate(&mut r, &p.rc.repo, &p.resolution);
             r.warnings = warnings;
             r.warnings.extend(inactive);
             // Version lookups that timed out while planning (`latest`, asked lazily).
@@ -691,6 +697,7 @@ pub(crate) fn apply_inner_with(
             Status::Done | Status::Failed | Status::Interrupted
         );
     let mut out = to_report(command, report, warnings, &backup_dir(ctx));
+    crate::upstream::annotate(&mut out, &p.rc.repo, &p.resolution);
     if live {
         crate::todo::after_apply(ctx, &p.rc, &p.resolution, &p.installed, &pctx, &mut out);
         crate::todo::pending_restart_note(&p.registry, &p.rc, &p.resolution, &pctx, &mut out);

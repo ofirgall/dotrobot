@@ -300,6 +300,16 @@ pub struct OverrideLocation {
 }
 
 impl OverrideLocation {
+    /// Only the repo's committed `overrides/`: what an upstream brings along. Its machine
+    /// profiles and the machine's own overrides never apply to it.
+    pub fn committed(root: &Path) -> Vec<OverrideLocation> {
+        vec![OverrideLocation {
+            scope: Scope::Repo,
+            dir: root.join("overrides"),
+            display: "overrides".into(),
+        }]
+    }
+
     /// The three locations of a repo at `root`, lowest precedence first. `profile` is the
     /// applied machine profile; `machine_dir` is `~/.config/dots/overrides`.
     pub fn standard(
@@ -847,6 +857,9 @@ fn read_value(path: &Path) -> Option<Value> {
 
 struct Pass<'a> {
     overrides: &'a [OverrideFile],
+    /// Definitions that replace reading the object's file (followed items: the upstream's
+    /// effective object).
+    defs: &'a BTreeMap<String, Value>,
     diags: Diags,
     info: EffectiveInfo,
 }
@@ -869,7 +882,11 @@ impl Pass<'_> {
         spans: &Spans,
         chain: &[String],
     ) -> Option<(Value, bool)> {
-        let definition = read_value(path)?;
+        let definition = self
+            .defs
+            .get(address)
+            .cloned()
+            .or_else(|| read_value(path))?;
         let ovs = self.overrides_of(address);
         let run = run_object(kind, &definition, display, spans, &ovs, chain);
         let source = format!("override:{address}");
@@ -955,6 +972,7 @@ impl Repo {
 
         let mut pass = Pass {
             overrides: &files,
+            defs: &self.follows.defs,
             diags,
             info: EffectiveInfo::default(),
         };
@@ -1010,6 +1028,7 @@ impl Repo {
                     Ok(mut nb) => {
                         nb.name = name.clone();
                         nb.spans = b.spans.clone();
+                        nb.followed = b.followed.clone();
                         out.bundles.insert(name.clone(), nb);
                     }
                     Err(e) => pass.rebuild_error(&address, &display, &e.to_string()),
@@ -1030,6 +1049,8 @@ impl Repo {
                         np.dir = p.dir.clone();
                         np.escape_hatch_paths = p.escape_hatch_paths.clone();
                         np.spans = p.spans.clone();
+                        np.manual = p.manual.clone();
+                        np.followed = p.followed.clone();
                         Ok(np)
                     });
                 match built {

@@ -8,6 +8,7 @@ mod address;
 mod defs;
 mod effective;
 mod explain;
+mod follow;
 mod load;
 mod machine;
 pub mod manual;
@@ -28,6 +29,7 @@ pub use effective::{
     Scope, Source,
 };
 pub use explain::{Change, Origin, RenderLine, Rendered};
+pub use follow::{FollowedUpstream, Follows, ItemKind, UpstreamLayer, closure_of, parse_import};
 pub use load::SUPPORTED_SCHEMA;
 pub use machine::MachineConfig;
 pub use manual::{After, ManualAction, NativeCheck, Requires};

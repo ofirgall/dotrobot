@@ -239,7 +239,10 @@ fn a_held_lock_makes_the_second_process_wait_then_report_source_busy() {
         .unwrap();
     held.lock().unwrap();
     let store = e.store(false).with_lock_timeout(Duration::from_millis(200));
-    assert_eq!(store.resolve(&e.source(), None).unwrap_err().code, "source-busy");
+    assert_eq!(
+        store.resolve(&e.source(), None).unwrap_err().code,
+        "source-busy"
+    );
     // Offline reads take no lock.
     assert!(e.store(true).resolve(&e.source(), None).is_ok());
     drop(held);
@@ -383,7 +386,11 @@ git update-ref refs/heads/main "$c"
         ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let store = e.store(false);
     let r = store.resolve(&e.source(), None).unwrap();
     let dest = tempfile::tempdir().unwrap();
@@ -406,12 +413,16 @@ fn a_repo_without_dots_toml_is_not_a_dots_repo() {
 #[test]
 fn a_broken_source_reports_its_load_errors() {
     let e = env();
-    e.remote.write("bundles/bad.toml", "schema = 1\nbogus_key = true\n");
+    e.remote
+        .write("bundles/bad.toml", "schema = 1\nbogus_key = true\n");
     e.remote.commit("bad");
     let store = e.store(false);
     let r = store.resolve(&e.source(), None).unwrap();
     let err = store.read_repo(&r).err().unwrap();
-    assert!(err.iter().any(|d| d.code == "schema-unknown-key"), "{err:?}");
+    assert!(
+        err.iter().any(|d| d.code == "schema-unknown-key"),
+        "{err:?}"
+    );
 }
 
 #[test]
