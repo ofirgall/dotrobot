@@ -18,6 +18,7 @@ pub mod nav;
 pub mod options;
 pub mod panels;
 pub mod preview;
+pub mod snapshot;
 pub mod terminal;
 pub mod theme;
 pub mod util;
@@ -33,6 +34,7 @@ use ratatui::backend::CrosstermBackend;
 pub use app::{App, TerminalJob};
 pub use backend::{Backend, FakeBackend};
 pub use options::{ColorMode, Previewers, ThemeKind, TuiOptions};
+pub use snapshot::SnapshotKey;
 
 /// Run the view until the user quits. Returns the exit code for `dots ui`.
 pub fn run(backend: Arc<dyn Backend>, opts: TuiOptions) -> io::Result<i32> {

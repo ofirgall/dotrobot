@@ -11,7 +11,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use dots_core::Report;
 use dots_tui::app::{Clock, Mode};
 use dots_tui::nav::{Node, ViewId};
-use dots_tui::{App, ColorMode, FakeBackend, TerminalJob, TuiOptions, render_to_string};
+use dots_tui::{
+    App, ColorMode, FakeBackend, SnapshotKey, TerminalJob, TuiOptions, render_to_string,
+};
 use serde_json::Value;
 
 /// 2026-06-01T12:00:00Z: the fixtures' "now".
@@ -1736,4 +1738,243 @@ fn the_machine_lists_bundles_active_and_skipped_here() {
     select(&mut app, "bundle-base");
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.stack.last(), Some(&Node::Bundle("base".into())));
+}
+
+// ------------------------------------------------------------------ the launch snapshot
+
+/// A fresh cache directory per test, removed when dropped.
+struct TempCache(PathBuf);
+
+impl TempCache {
+    fn new(name: &str) -> TempCache {
+        let dir = std::env::temp_dir().join(format!(
+            "dots-tui-snapshot-{name}-{}-{:?}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        TempCache(dir)
+    }
+
+    fn key(&self, repo: &str) -> SnapshotKey {
+        SnapshotKey {
+            dir: self.0.join("tui"),
+            repo: repo.into(),
+            machine: "laptop ~/.config/dots/machine.toml".into(),
+            home: "/home/me".into(),
+            version: "1.0.0".into(),
+        }
+    }
+
+    /// Every snapshot file written.
+    fn files(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for d in std::fs::read_dir(self.0.join("tui"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            for f in std::fs::read_dir(d.path()).into_iter().flatten().flatten() {
+                out.push(f.path());
+            }
+        }
+        out
+    }
+}
+
+impl Drop for TempCache {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn with_snapshot(key: SnapshotKey) -> TuiOptions {
+    TuiOptions {
+        snapshot: Some(key),
+        ..TuiOptions::default()
+    }
+}
+
+/// A first launch that loads everything (and so writes the snapshot).
+fn first_launch(key: SnapshotKey) {
+    let mut app = app_with(Arc::new(backend()), with_snapshot(key));
+    settle(&mut app, 160, 45);
+}
+
+#[test]
+fn a_second_launch_draws_home_from_the_snapshot_before_any_query_returns() {
+    let cache = TempCache::new("warm");
+    first_launch(cache.key("/home/me/dotfiles"));
+    assert!(!cache.files().is_empty());
+    // Every query takes seconds now, and the status changed in the meantime.
+    let mut status = fixture()["status --all"].clone();
+    status["items"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|i| i["name"] != "neovim");
+    let b = backend().with_delay(Duration::from_millis(600));
+    b.set(&["status", "--all"], Report::ok("status", status));
+    let b = Arc::new(b);
+    let mut app = app_with(b.clone(), with_snapshot(cache.key("/home/me/dotfiles")));
+    let screen = render_to_string(&mut app, 160, 45);
+    // Drawn from the snapshot, muted, and asked again.
+    assert!(screen.contains("need attention"), "{screen}");
+    assert!(screen.contains("neovim"), "{screen}");
+    assert!(screen.contains("· refreshing"), "{screen}");
+    assert!(!screen.contains("Loading the"), "{screen}");
+    assert!(app.busy());
+    assert!(b.count(&["status", "--all"]) <= 1);
+    // The fresh result replaces it.
+    let screen = settle(&mut app, 160, 45);
+    assert!(!screen.contains("refreshing"), "{screen}");
+    assert!(!screen.contains("neovim"), "{screen}");
+    assert_eq!(b.count(&["status", "--all"]), 1);
+}
+
+#[test]
+fn the_snapshot_shows_its_age() {
+    let cache = TempCache::new("age");
+    first_launch(cache.key("/r"));
+    // Ten minutes later; the fixtures' own `checked_at` is older still, so take it out.
+    let later: Clock = Arc::new(|| SystemTime::UNIX_EPOCH + Duration::from_secs(1_780_315_800));
+    let mut snap = dots_tui::snapshot::Snapshots::new(cache.key("/r")).load_all();
+    assert!(!snap.is_empty());
+    for s in &mut snap {
+        if let Some(m) = s.report.data.as_object_mut() {
+            m.remove("checked_at");
+        }
+    }
+    let b = Arc::new(backend().with_delay(Duration::from_secs(2)));
+    let mut app = App::with_clock(b, &with_snapshot(cache.key("/r")), later);
+    for s in snap {
+        let e = app.cache.entry(&s.argv);
+        e.report = Some(Arc::new(s.report));
+    }
+    let screen = render_to_string(&mut app, 160, 45);
+    assert!(screen.contains("checked 10m ago · refreshing"), "{screen}");
+}
+
+#[test]
+fn a_snapshot_for_another_repo_or_home_is_not_shown() {
+    let cache = TempCache::new("other");
+    first_launch(cache.key("/home/me/dotfiles"));
+    let mut other_home = cache.key("/home/me/dotfiles");
+    other_home.home = "/tmp/sandbox".into();
+    let mut other_version = cache.key("/home/me/dotfiles");
+    other_version.version = "1.0.1".into();
+    for key in [
+        cache.key("/home/me/work-dotfiles"),
+        other_home,
+        other_version,
+    ] {
+        let b = Arc::new(backend().with_delay(Duration::from_secs(2)));
+        let mut app = app_with(b, with_snapshot(key.clone()));
+        let screen = render_to_string(&mut app, 120, 30);
+        assert!(screen.contains("Loading"), "{key:?}\n{screen}");
+        assert!(!screen.contains("need attention"), "{key:?}\n{screen}");
+    }
+}
+
+#[test]
+fn a_corrupted_snapshot_is_ignored() {
+    let cache = TempCache::new("corrupt");
+    first_launch(cache.key("/r"));
+    let files = cache.files();
+    assert!(!files.is_empty());
+    for f in &files {
+        std::fs::write(f, "{\"format\": 1, \"data\": [trunc").unwrap();
+    }
+    let b = Arc::new(backend().with_delay(Duration::from_secs(2)));
+    let mut app = app_with(b, with_snapshot(cache.key("/r")));
+    let screen = render_to_string(&mut app, 120, 30);
+    assert!(screen.contains("Loading"), "{screen}");
+    // And cleared away.
+    assert!(cache.files().is_empty(), "{:?}", cache.files());
+}
+
+#[test]
+fn failures_and_command_line_queries_are_not_kept() {
+    let cache = TempCache::new("keep");
+    let mut app = app_with(Arc::new(backend()), with_snapshot(cache.key("/r")));
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char(':'));
+    typ(&mut app, "status fd");
+    press(&mut app, KeyCode::Enter);
+    settle(&mut app, 160, 45);
+    let kept: Vec<Vec<String>> = dots_tui::snapshot::Snapshots::new(cache.key("/r"))
+        .load_all()
+        .into_iter()
+        .map(|s| s.argv)
+        .collect();
+    let has = |a: &[&str]| kept.iter().any(|k| k == a);
+    assert!(has(&["status", "--all"]), "{kept:?}");
+    assert!(has(&["todo"]), "{kept:?}");
+    // `sources` is not implemented: nothing to show next time.
+    assert!(!has(&["sources"]), "{kept:?}");
+}
+
+#[test]
+fn startup_asks_each_query_once_and_home_first() {
+    // Home, Packages, Bundles, Files and Machine all show `status --all`: one fetch.
+    let b = Arc::new(backend());
+    let mut app = app_with(b.clone(), TuiOptions::default());
+    settle(&mut app, 160, 45);
+    let calls = b.calls();
+    for q in &calls {
+        assert_eq!(
+            calls.iter().filter(|c| *c == q).count(),
+            1,
+            "asked twice: {q:?} in {calls:?}"
+        );
+    }
+    // Home's own queries are asked before the other panels' prefetches.
+    let pos = |a: &[&str]| {
+        calls
+            .iter()
+            .position(|c| c == a)
+            .unwrap_or_else(|| panic!("{a:?}"))
+    };
+    for home in [&["status", "--all"][..], &["doctor"], &["log"]] {
+        for other in [&["todo"][..], &["facts"], &["override", "list"]] {
+            assert!(pos(home) < pos(other), "{calls:?}");
+        }
+    }
+}
+
+#[test]
+fn details_wait_for_the_cursor_to_rest() {
+    let b = Arc::new(backend());
+    let opts = TuiOptions {
+        detail_delay: Duration::from_millis(300),
+        ..TuiOptions::default()
+    };
+    let mut app = app_with(b.clone(), opts);
+    settle(&mut app, 160, 45);
+    press(&mut app, KeyCode::Char('3'));
+    settle(&mut app, 160, 45);
+    let first = app.selected_key().unwrap();
+    let before = |k: &str| b.calls().iter().filter(|c| **c == ["why", k]).count();
+    let asked: Vec<(String, usize)> = ["fd", "ripgrep", "neovim", "jq", "bat", "git"]
+        .iter()
+        .map(|k| (k.to_string(), before(k)))
+        .collect();
+    // Scroll through the list faster than the delay: no row's details are asked for on the
+    // way, only the one the cursor stops on.
+    let mut passed = Vec::new();
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Char('j'));
+        render_to_string(&mut app, 160, 45);
+        passed.push(app.selected_key().unwrap());
+    }
+    let last = passed.pop().unwrap();
+    for k in &passed {
+        if *k != first && *k != last {
+            let was = asked.iter().find(|(n, _)| n == k).map_or(0, |(_, c)| *c);
+            assert_eq!(b.count(&["why", k]), was, "{k} asked while scrolling past");
+        }
+    }
+    settle(&mut app, 160, 45);
+    assert_eq!(b.count(&["why", &last]), 1, "{:?}", b.calls());
 }

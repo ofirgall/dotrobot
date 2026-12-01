@@ -80,9 +80,21 @@ pub enum Msg {
 /// still waits, so scrolling through a long list does not queue a query per row.
 pub type Slot = u8;
 
+/// Which jobs go first: actions, then what the visible columns show, then the highlighted
+/// row's details, then prefetching for panels not on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    Action,
+    Visible,
+    Detail,
+    Prefetch,
+}
+
 #[derive(Default)]
 struct Queue {
-    jobs: VecDeque<(Option<Slot>, Job)>,
+    jobs: VecDeque<(Option<Slot>, Rank, Job)>,
+    /// Prefetch queries running now (at most half the workers).
+    prefetching: usize,
     shutdown: bool,
 }
 
@@ -95,20 +107,24 @@ impl Pool {
     pub fn new(backend: Arc<dyn Backend>, threads: usize) -> Pool {
         let shared: Arc<(Mutex<Queue>, Condvar)> = Arc::default();
         let (tx, rx) = channel();
-        for _ in 0..threads.max(1) {
+        let threads = threads.max(1);
+        // Prefetching never takes every worker: what comes on screen always finds one free.
+        let prefetchers = (threads / 2).max(1);
+        for _ in 0..threads {
             let shared = shared.clone();
             let tx: Sender<Msg> = tx.clone();
             let backend = backend.clone();
             std::thread::Builder::new()
                 .name("dots-tui-worker".into())
-                .spawn(move || worker(&shared, &tx, backend.as_ref()))
+                .spawn(move || worker(&shared, &tx, backend.as_ref(), prefetchers))
                 .expect("spawn a worker thread");
         }
         Pool { shared, rx }
     }
 
-    /// Queue a job. Actions go first, then queries, then speculative (slotted) queries. Returns
-    /// the keys of queued queries this one replaced (their entries are no longer loading).
+    /// Queue a job. Actions go first, then queries, then speculative (slotted) queries, then
+    /// prefetching. Returns the keys of queued queries this one replaced (their entries are no
+    /// longer loading).
     pub fn submit(&self, slot: Option<Slot>, job: Job) -> Vec<Argv> {
         self.enqueue(slot, job, true)
     }
@@ -119,12 +135,34 @@ impl Pool {
         self.enqueue(slot, job, false);
     }
 
+    /// Queue a query for a panel that is not on screen: after everything else, and on at most
+    /// half the workers at a time.
+    pub fn prefetch(&self, job: Job) {
+        let (lock, cv) = &*self.shared;
+        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+        insert(&mut q, None, Rank::Prefetch, job);
+        cv.notify_one();
+    }
+
+    /// A query that still waits as a prefetch is on screen now: move it up with the visible
+    /// ones.
+    pub fn promote(&self, key: &[String]) {
+        let (lock, _) = &*self.shared;
+        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let at = q.jobs.iter().position(|(_, r, j)| {
+            *r == Rank::Prefetch && matches!(j, Job::Query { key: k, .. } if k == key)
+        });
+        if let Some((_, _, job)) = at.and_then(|i| q.jobs.remove(i)) {
+            insert(&mut q, None, Rank::Visible, job);
+        }
+    }
+
     fn enqueue(&self, slot: Option<Slot>, job: Job, replace: bool) -> Vec<Argv> {
         let (lock, cv) = &*self.shared;
         let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut dropped = Vec::new();
         if let Some(s) = slot.filter(|_| replace) {
-            q.jobs.retain(|(js, j)| {
+            q.jobs.retain(|(js, _, j)| {
                 let replace = *js == Some(s);
                 if replace && let Job::Query { key, .. } = j {
                     dropped.push(key.clone());
@@ -132,20 +170,12 @@ impl Pool {
                 !replace
             });
         }
-        let pos = match (&job, slot) {
-            (Job::Action { .. }, _) => q
-                .jobs
-                .iter()
-                .position(|(_, j)| !matches!(j, Job::Action { .. }))
-                .unwrap_or(q.jobs.len()),
-            (_, None) => q
-                .jobs
-                .iter()
-                .position(|(s, _)| s.is_some())
-                .unwrap_or(q.jobs.len()),
-            (_, Some(_)) => q.jobs.len(),
+        let rank = match (&job, slot) {
+            (Job::Action { .. }, _) => Rank::Action,
+            (_, None) => Rank::Visible,
+            (_, Some(_)) => Rank::Detail,
         };
-        q.jobs.insert(pos, (slot, job));
+        insert(&mut q, slot, rank, job);
         cv.notify_one();
         dropped
     }
@@ -169,17 +199,40 @@ impl Drop for Pool {
     }
 }
 
-fn worker(shared: &(Mutex<Queue>, Condvar), tx: &Sender<Msg>, backend: &dyn Backend) {
+/// After the jobs of the same or a higher rank, before the lower ones.
+fn insert(q: &mut Queue, slot: Option<Slot>, rank: Rank, job: Job) {
+    let pos = q
+        .jobs
+        .iter()
+        .position(|(_, r, _)| *r > rank)
+        .unwrap_or(q.jobs.len());
+    q.jobs.insert(pos, (slot, rank, job));
+}
+
+fn worker(
+    shared: &(Mutex<Queue>, Condvar),
+    tx: &Sender<Msg>,
+    backend: &dyn Backend,
+    prefetchers: usize,
+) {
     let (lock, cv) = shared;
     loop {
-        let job = {
+        let (rank, job) = {
             let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 if q.shutdown {
                     return;
                 }
-                if let Some((_, j)) = q.jobs.pop_front() {
-                    break j;
+                let full = q.prefetching >= prefetchers;
+                let next = q
+                    .jobs
+                    .iter()
+                    .position(|(_, r, _)| *r != Rank::Prefetch || !full);
+                if let Some((_, r, j)) = next.and_then(|i| q.jobs.remove(i)) {
+                    if r == Rank::Prefetch {
+                        q.prefetching += 1;
+                    }
+                    break (r, j);
                 }
                 q = cv.wait(q).unwrap_or_else(|e| e.into_inner());
             }
@@ -199,6 +252,11 @@ fn worker(shared: &(Mutex<Queue>, Condvar), tx: &Sender<Msg>, backend: &dyn Back
                 Msg::Acted { argv, report }
             }
         };
+        if rank == Rank::Prefetch {
+            lock.lock().unwrap_or_else(|e| e.into_inner()).prefetching -= 1;
+            // A prefetch that waited for a free prefetcher may run now.
+            cv.notify_all();
+        }
         if tx.send(msg).is_err() {
             return;
         }
@@ -283,5 +341,38 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn prefetching_leaves_a_worker_for_what_is_on_screen() {
+        let fake = FakeBackend::new()
+            .with_delay(Duration::from_millis(200))
+            .delay_for(&["home"], Duration::ZERO);
+        let pool = Pool::new(Arc::new(fake), 2);
+        for p in ["p1", "p2", "p3"] {
+            pool.prefetch(Job::Query {
+                key: v(&[p]),
+                run: v(&[p]),
+            });
+        }
+        std::thread::sleep(Duration::from_millis(30));
+        pool.submit(
+            None,
+            Job::Query {
+                key: v(&["home"]),
+                run: v(&["home"]),
+            },
+        );
+        // A queued prefetch that comes on screen moves up.
+        pool.promote(&v(&["p3"]));
+        let mut got = Vec::new();
+        while got.len() < 4 {
+            if let Some(Msg::Loaded { key, .. }) = pool.recv_timeout(Duration::from_secs(5)) {
+                got.push(key);
+            }
+        }
+        assert_eq!(got[0], v(&["home"]), "{got:?}");
+        let pos = |k: &str| got.iter().position(|g| *g == v(&[k])).unwrap();
+        assert!(pos("p3") < pos("p2"), "{got:?}");
     }
 }

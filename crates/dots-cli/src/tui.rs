@@ -116,6 +116,46 @@ fn options(ctx: &Context, no_mouse: bool, env: &dyn Env) -> TuiOptions {
             .iter()
             .find_map(|k| env.get_str(k).filter(|v| !v.trim().is_empty())),
         home: Some(ctx.dirs.home.clone()),
+        snapshot: Some(snapshot_key(ctx, env)),
+        detail_delay: std::time::Duration::from_millis(100),
+    }
+}
+
+/// What the launch snapshot (`<cache>/tui/`) is for: the repo the queries read (resolved as
+/// every command resolves it, without detecting facts), this machine, the home and the dots
+/// version. A snapshot taken for anything else is never shown.
+fn snapshot_key(ctx: &Context, env: &dyn Env) -> dots_tui::SnapshotKey {
+    let main = crate::context::main_root(ctx);
+    let repo = match env.get_str("DOTS_ROOT").filter(|v| !v.is_empty()) {
+        Some(r) => match r.strip_prefix("~/") {
+            Some(rest) => ctx.dirs.home.join(rest),
+            None if r == "~" => ctx.dirs.home.clone(),
+            None => r.into(),
+        },
+        None => {
+            let state = dots_engine::State::load(&ctx.dirs.state_json()).0;
+            match crate::roots::selected(&ctx.dirs, &state, &main) {
+                crate::roots::Selected::Use(p) => p,
+                _ => main,
+            }
+        }
+    };
+    let host = std::process::Command::new("hostname")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let machine_toml = ctx.dirs.machine_toml(ctx.opts.machine_config.as_deref());
+    dots_tui::SnapshotKey {
+        dir: ctx.dirs.cache.join("tui"),
+        repo: repo.display().to_string(),
+        machine: format!(
+            "{host} {}{}",
+            machine_toml.display(),
+            if ctx.opts.offline { " offline" } else { "" }
+        ),
+        home: ctx.dirs.home.display().to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
     }
 }
 

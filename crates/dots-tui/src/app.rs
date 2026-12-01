@@ -20,6 +20,7 @@ use crate::nav::{Node, ViewId};
 use crate::options::TuiOptions;
 use crate::panels::{self, Ctx, Panel};
 use crate::preview::Previewer;
+use crate::snapshot::Snapshots;
 use crate::theme::{Palette, Tok};
 
 /// Double-click window (design D7).
@@ -153,6 +154,28 @@ pub struct App {
     /// were seen loading yet.
     refreshing: Option<(Refresh, bool)>,
     pub(crate) dirty: bool,
+    /// The launch snapshot this session reads and keeps up to date.
+    snapshots: Option<Snapshots>,
+    /// Queries whose results go into the snapshot (what the panels and their rows show, not
+    /// `:` commands or plans).
+    persist: HashSet<Argv>,
+    detail_delay: Duration,
+    /// When the cursor last moved (details wait for it to rest).
+    last_move: Option<Instant>,
+    /// When the details skipped while the cursor moved are due.
+    detail_due: Option<Instant>,
+}
+
+/// How a query is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// A column on screen.
+    Visible,
+    /// The highlighted row's details in a column's slot; whether it replaces what that slot
+    /// still waits for.
+    Detail(Slot, bool),
+    /// A panel not on screen.
+    Prefetch,
 }
 
 /// What `r` or `Ctrl-r` refreshes.
@@ -210,7 +233,22 @@ impl App {
             acting: 0,
             refreshing: None,
             dirty: true,
+            snapshots: opts.snapshot.clone().map(Snapshots::new),
+            persist: HashSet::new(),
+            detail_delay: opts.detail_delay,
+            last_move: None,
+            detail_due: None,
         };
+        // The last results of the startup queries, drawn at once and marked stale: the first
+        // frame asks for all of them again.
+        if let Some(snap) = &app.snapshots {
+            for saved in snap.load_all() {
+                let e = app.cache.entry(&saved.argv);
+                e.report = Some(Arc::new(saved.report));
+                e.fetched = Some(saved.fetched);
+                e.stale = true;
+            }
+        }
         let problems: Vec<String> = opts
             .config_errors
             .iter()
@@ -408,6 +446,7 @@ impl App {
         st.key = pane.row(st.cursor).map(|r| r.key.clone());
         st.chosen = true;
         self.dirty = true;
+        self.last_move = Some(Instant::now());
     }
 
     fn column(&self, node: &Node) -> Column {
@@ -488,37 +527,60 @@ impl App {
         (start, cols)
     }
 
-    /// Request the queries of the visible columns that are missing or stale, plus the ones
-    /// behind the attention counts.
+    /// Request the queries of the visible columns that are missing or stale, then prefetch the
+    /// ones behind the other panels (their attention counts, and their lists for when they are
+    /// opened). The highlighted row's details wait until the cursor rests (`detail_delay`), so
+    /// scrolling does not ask for every row it passes.
     pub(crate) fn ensure_loaded(&mut self, start: usize, cols: &[Column]) {
         let top = self.top();
-        let mut wanted: Vec<(Argv, Option<Slot>)> = Vec::new();
-        for (i, c) in cols.iter().enumerate() {
-            let chain = start + i;
-            let slot = (chain > top).then(|| (chain - top) as Slot);
-            for q in &c.pane.queries {
-                wanted.push((q.clone(), slot));
-            }
-        }
-        for p in &self.panels {
-            for q in p.queries(&Node::View(p.view())) {
-                wanted.push((q, None));
-            }
-        }
+        let resting = self
+            .last_move
+            .is_none_or(|t| t.elapsed() >= self.detail_delay);
         // A column's queries replace what an earlier column in the same slot still waits for,
         // but not each other.
         let mut replaced: HashSet<Slot> = HashSet::new();
-        for (q, slot) in wanted {
-            if self.request(&q, slot, slot.is_some_and(|s| !replaced.contains(&s))) {
-                replaced.extend(slot);
+        for (i, c) in cols.iter().enumerate() {
+            let chain = start + i;
+            let slot = (chain > top).then(|| (chain - top) as Slot);
+            if slot.is_some() && !resting {
+                self.detail_due = self.last_move.map(|t| t + self.detail_delay);
+                continue;
             }
+            let keep = !matches!(c.node, Some(Node::Command(_)));
+            for q in &c.pane.queries {
+                if keep {
+                    self.persist.insert(q.clone());
+                }
+                let how = match slot {
+                    None => How::Visible,
+                    Some(s) => How::Detail(s, !replaced.contains(&s)),
+                };
+                if self.request(q, how) {
+                    replaced.extend(slot);
+                }
+            }
+        }
+        let lists: Vec<Argv> = self
+            .panels
+            .iter()
+            .flat_map(|p| p.queries(&Node::View(p.view())))
+            .collect();
+        for q in lists {
+            self.persist.insert(q.clone());
+            self.request(&q, How::Prefetch);
         }
     }
 
     /// Queue `q` when it is missing or stale; whether it was queued.
-    fn request(&mut self, q: &[String], slot: Option<Slot>, replace: bool) -> bool {
+    fn request(&mut self, q: &[String], how: How) -> bool {
         let e = self.cache.entry(q);
-        if e.loading || (e.report.is_some() && !e.stale) {
+        if e.loading {
+            if how == How::Visible {
+                self.pool.promote(q);
+            }
+            return false;
+        }
+        if e.report.is_some() && !e.stale {
             return false;
         }
         e.loading = true;
@@ -532,11 +594,19 @@ impl App {
             key: q.to_vec(),
             run,
         };
-        if !replace {
-            self.pool.submit_also(slot, job);
-            return true;
-        }
-        for d in self.pool.submit(slot, job) {
+        let dropped = match how {
+            How::Visible => self.pool.submit(None, job),
+            How::Prefetch => {
+                self.pool.prefetch(job);
+                Vec::new()
+            }
+            How::Detail(slot, false) => {
+                self.pool.submit_also(Some(slot), job);
+                Vec::new()
+            }
+            How::Detail(slot, true) => self.pool.submit(Some(slot), job),
+        };
+        for d in dropped {
             // Not fetched after all: asked again the next time it is shown.
             let e = self.cache.entry(&d);
             e.loading = false;
@@ -550,6 +620,12 @@ impl App {
     /// Take in finished queries and actions. Returns whether anything changed.
     pub fn pump(&mut self) -> bool {
         let mut any = false;
+        if self.detail_due.is_some_and(|t| Instant::now() >= t) {
+            // The cursor rested: the next frame asks for the row's details.
+            self.detail_due = None;
+            self.dirty = true;
+            any = true;
+        }
         if let Some((_, started)) = &mut self.refreshing {
             *started |= self.cache.loading().next().is_some();
         }
@@ -584,6 +660,12 @@ impl App {
 
     /// Wait up to `d` for one result (tests and idle loops).
     pub fn pump_wait(&mut self, d: Duration) -> bool {
+        if let Some(t) = self.detail_due
+            && self.cache.loading().next().is_none()
+        {
+            std::thread::sleep(t.saturating_duration_since(Instant::now()).min(d));
+            return self.pump();
+        }
         if self.previewer.busy() && self.cache.loading().next().is_none() {
             std::thread::sleep(d.min(Duration::from_millis(20)));
             return self.pump();
@@ -608,6 +690,11 @@ impl App {
                     self.say(line);
                 }
                 let now = self.now();
+                if let Some(snap) = &self.snapshots
+                    && self.persist.contains(&key)
+                {
+                    snap.save(&key, &report, now);
+                }
                 self.cache.store(key, report, now);
             }
             Msg::Acted { argv, report } => {
@@ -621,7 +708,10 @@ impl App {
 
     /// Something is still loading.
     pub fn busy(&self) -> bool {
-        self.acting > 0 || self.cache.loading().next().is_some() || self.previewer.busy()
+        self.acting > 0
+            || self.cache.loading().next().is_some()
+            || self.previewer.busy()
+            || self.detail_due.is_some()
     }
 
     /// After a child had the terminal: say what ran, and fetch everything again.
@@ -1027,7 +1117,7 @@ impl App {
                 _ => false,
             };
             if !usage {
-                self.request(q, None, true);
+                self.request(q, How::Visible);
                 return (
                     title,
                     vec![Line::muted(format!(

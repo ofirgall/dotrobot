@@ -33,6 +33,10 @@ pub struct TuiOptions {
     pub pager: Option<String>,
     /// The home directory `~` stands for in paths the reports print (`--home` when given).
     pub home: Option<std::path::PathBuf>,
+    /// Where the launch snapshot lives and what it must match (`None`: no snapshot).
+    pub snapshot: Option<crate::snapshot::SnapshotKey>,
+    /// How long the cursor must rest on a row before its details are asked for.
+    pub detail_delay: std::time::Duration,
 }
 
 impl Default for TuiOptions {
@@ -49,6 +53,8 @@ impl Default for TuiOptions {
             editor: None,
             pager: None,
             home: None,
+            snapshot: None,
+            detail_delay: std::time::Duration::from_millis(100),
         }
     }
 }
