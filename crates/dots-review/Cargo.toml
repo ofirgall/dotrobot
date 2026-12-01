@@ -1,0 +1,22 @@
+[package]
+name = "dots-review"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dots-core.workspace = true
+dots-model.workspace = true
+dots-source.workspace = true
+dots-ui.workspace = true
+serde_json.workspace = true
+sha2 = "0.11.2"
+tempfile.workspace = true
+
+[dev-dependencies]
+dots-testkit.workspace = true
+jsonschema.workspace = true

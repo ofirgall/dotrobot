@@ -50,3 +50,20 @@
 
 - [Upstream repos change shape under a follower] → Pin to a commit in the lock; stale overrides stop `pull`; `eject` gives the follower a local copy.
 - [Running someone else's scripts] → Review before the first run and on every change; `scripts = "deny"`; the docs state that scripts are not sandboxed.
+
+## Code review (task 1.5)
+
+### D7. The review is its own crate, `dots-review`
+- `dots-review` depends on `dots-core`, `dots-model`, `dots-source` and `dots-ui` (for the `v` pager and block rendering). `add` and `pull` call `review(&Input, Option<&ReviewRecord>)` then `confirm(&Review, &mut dyn ReviewIo, yes)`; `Review::blocks()` gives the report blocks and `Review::to_json()` the `review` object (`dots_core::commands::review_schema`). Nothing from the source runs: the model comes from `Store::read_repo`, every file from `Store::list_tree` and `read_file` (object database).
+- **What counts as code:** `script` provider fields (inline or the package file they name, including `[platform.*]` tables), `fetch`, hooks, manual-action `check`, commands of a declarative provider the source defines, commands a plugin manifest lists (through a `PluginManifests` callback the CLI implements with the providers; without it the review is `complete = false`), `[env] source`, executable layers/sources of `render` files, deployed scripts (`bin/`, `hooks/`, `scripts/`, shell extension or executable), skill files and service unit files. Reviewing is by the selection (bundles and packages, plus `requires` inside the source), never the whole repo.
+- **Why a callback for plugin manifests:** the manifest is another repo on the network; dots-providers already reads it (`CustomDef::review`), and the review crate stays free of providers and network.
+
+### D8. Policies on `[[upstream]]`
+- Fields already existed in the model (`Upstream.trust`, `Upstream.scripts`). Values: `trust = "review" | "trusted"` (default `review`), `scripts = "allow" | "deny"` (default `allow`); anything else is `upstream-policy-invalid` (`Policy::from_upstream`).
+- `trusted` still lists the code (in `--json` and the report) but asks nothing. `--yes` accepts a `review` policy; with no terminal and no `--yes` the command fails with `review-required`.
+- **`scripts = "deny"` scope:** package-wide (the package is not installed, `blocked-by-policy`): `script`, `fetch`, `provider` (source-defined declarative provider), `build` (plugin manifest command). Item-only (the code is dropped): hooks, manual checks, env sources, render-time executables. Not blocked, always reviewed: skills, deployed `bin` scripts, service units. A declarative provider with `review = { manifest, commands }` is refused only when its manifest lists commands (v1 rule, `scripts-denied` at run time). Blocked items need no confirmation and are not recorded as reviewed.
+
+### D9. What was reviewed is recorded per machine
+- `ReviewRecord` (`<state>/reviews/<alias>.json`, `Dirs::review_record`): the canonical source, the rev, and per item key the package, kind, path, line count and `sha256`. It is written only after the add or pull went through (`Review::accepted_record(...).save`), replacing the entries of the packages reviewed and keeping the others.
+- **Why per machine, not in `dots.lock`:** the lock travels. A second machine pulling the same lock has not reviewed the code and must see it all; a record in the repo would let one machine's confirmation stand for all.
+- A pull compares hashes by item key: `changed` items carry a unified diff built from the reviewed rev's text, which is re-read from the mirror and used only when its hash equals the recorded one (otherwise the whole text is shown). Code gone from the source is `removed`. An unchanged pull has nothing to confirm.

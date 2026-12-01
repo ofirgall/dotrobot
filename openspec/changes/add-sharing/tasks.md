@@ -8,7 +8,7 @@ Moved from `implement-dots-v1` group 9 on 2026-12-01 (old numbers noted).
 - [ ] 1.2 (was 9.2) Implement `add bundle|pkg` in follow mode: upstream entries, lock pin, namespacing, `--as`, the wrong-kind error and upstream resolution isolation (chains, cycles). Verify the follow-a-bundle, wrong-kind, local-name-taken and chained-upstreams scenarios.
 - [ ] 1.3 (was 9.3) Implement `add --copy` with `[origin]`. Verify the source-disappears scenario.
 - [ ] 1.4 (was 9.4) Implement the real-machine preview (package and file verdicts, the headline counts, read-only, `--dry-run`, `--exclude`). Verify the existing-unmanaged-install, replace-with-diff and unknown-copy-on-PATH scenarios.
-- [ ] 1.5 (was 9.5) Implement the code review (scripts, hooks, checks and skills, with line counts and the `v` viewer), `trust = "review"` and `scripts = "deny"`. Verify the pull-with-changed-script and declarative-only-upstream scenarios.
+- [x] 1.5 (was 9.5) Implement the code review (scripts, hooks, checks and skills, with line counts and the `v` viewer), `trust = "review"` and `scripts = "deny"`. Verify the pull-with-changed-script and declarative-only-upstream scenarios.
 
 ## 2. Updates and local control
 
