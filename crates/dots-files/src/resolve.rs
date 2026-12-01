@@ -29,7 +29,7 @@ fn label(p: &Path, ctx: &FilesCtx) -> String {
     }
 }
 
-fn layer(p: PathBuf, ctx: &FilesCtx) -> LayerSrc {
+pub(crate) fn layer(p: PathBuf, ctx: &FilesCtx) -> LayerSrc {
     LayerSrc {
         label: label(&p, ctx),
         path: p,
@@ -155,6 +155,20 @@ pub fn override_layer_rel(package: &str, dst: &Path, home: &Path) -> PathBuf {
     p
 }
 
+/// Where a patch over the file at `dst` lives under an `overrides/` scope: the override layer's
+/// path with `.patch` added (`files/home/.config/app/rc.patch`). A patch changes what the
+/// package's own layers (or, for a `link` or `copy` entry, its source) produce.
+pub fn override_patch_rel(package: &str, dst: &Path, home: &Path) -> PathBuf {
+    let mut p = override_layer_rel(package, dst, home).into_os_string();
+    p.push(".patch");
+    PathBuf::from(p)
+}
+
+/// Is this layer a `*.patch`?
+pub fn is_patch_layer(l: &LayerSrc) -> bool {
+    l.path.extension().is_some_and(|e| e == "patch")
+}
+
 /// Resolve one entry. `Ok(None)` when its `when` is false. `when` evaluates condition strings;
 /// `extra_layers` are the repo-override, machine-profile and machine-override layers, appended
 /// after the package layers.
@@ -191,7 +205,7 @@ pub fn resolve_entry(
     }
     // A fragment renders like a `render` entry; the engine composes the fragments of one `dst`.
     let fragment = (entry.mode.as_deref() == Some("fragment")).then(|| entry.priority.unwrap_or(0));
-    let mode = match entry.mode.as_deref().unwrap_or("link") {
+    let mut mode = match entry.mode.as_deref().unwrap_or("link") {
         "link" => Mode::Link,
         "copy" => Mode::Copy,
         "render" | "fragment" => Mode::Render,
@@ -296,6 +310,12 @@ pub fn resolve_entry(
             return Err(d);
         }
         src = Some(src_path(pkg_dir, s, ctx));
+        // A `link` or `copy` entry with a patch over it becomes a render of its source and the
+        // patches (a link into the source cannot show a change to it).
+        if matches!(mode, Mode::Link | Mode::Copy) && extra_layers.iter().any(is_patch_layer) {
+            promote_to_render(&mut mode, &mut src, &mut layers, ctx);
+            layers.extend(extra_layers.iter().filter(|l| is_patch_layer(l)).cloned());
+        }
     }
 
     // A terminfo entry's `dst` is the terminfo directory; the entry itself is `<dir>/<name>`.
@@ -409,6 +429,19 @@ fn source_missing(package: &str, pkg_dir: &Path, root: &Path, s: &str) -> Option
             col: None,
         }),
     )
+}
+
+/// Turn a `link` or `copy` entry into a render of its source: the source is the first layer.
+pub(crate) fn promote_to_render(
+    mode: &mut Mode,
+    src: &mut Option<PathBuf>,
+    layers: &mut Vec<LayerSrc>,
+    ctx: &FilesCtx,
+) {
+    if let Some(p) = src.take() {
+        layers.insert(0, layer(p, ctx));
+    }
+    *mode = Mode::Render;
 }
 
 /// Does any `<src>.<something>` platform sibling of a render source exist?

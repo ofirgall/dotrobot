@@ -76,18 +76,11 @@ fn same_path(a: &Path, b: &Path) -> bool {
 
 pub fn run(ctx: &Context, a: &Args) -> Report {
     crate::inspect::invalidate_probe_cache(&ctx.dirs);
-    if a.as_patch {
-        let d = Diagnostic::from_code(
-            "not-implemented",
-            &[(
-                "command",
-                "adopt --as-patch (patch layers are not supported yet)",
-            )],
-        );
-        return Report::failure("adopt", ExitCode::Error, vec![d]);
-    }
     if a.machine && a.layer.is_some() {
         return usage("`--machine` and `--layer` are alternatives; pass one");
+    }
+    if a.as_patch && a.layer.is_some() {
+        return usage("`--as-patch` writes its own layer; it cannot be combined with `--layer`");
     }
     let l = match crate::inspect::load(ctx, "adopt") {
         Ok(l) => l,
@@ -116,6 +109,7 @@ pub fn run(ctx: &Context, a: &Args) -> Report {
     // A followed package lives in the pinned checkout, which is never edited: keep a change on
     // this machine, or take the package over with `eject`.
     if !a.machine
+        && !a.as_patch
         && let Some(f) =
             l.rc.repo
                 .packages
@@ -139,11 +133,25 @@ pub fn run(ctx: &Context, a: &Args) -> Report {
             &file.dst,
             &dirs.home,
         ));
+    // `--as-patch`: the edit becomes a patch over the file's layers, in the repo (it travels
+    // with the repo) or, with `--machine`, only on this machine.
+    let patch_rel = dots_files::override_patch_rel(&file.package, &file.dst, &dirs.home);
+    let scopes = rf.override_scopes();
+    let (patch_path, higher) = match (a.machine, scopes.split_first()) {
+        (true, _) => (dirs.config.join("overrides").join(&patch_rel), Vec::new()),
+        (false, Some((repo, rest))) => (repo.join(&patch_rel), rest.to_vec()),
+        (false, None) => (dirs.config.join("overrides").join(&patch_rel), Vec::new()),
+    };
     let opts = AdoptOpts {
         layer: a.layer,
         machine_layer: a.machine.then_some(machine_path.as_path()),
     };
-    let done = match dots_files::adopt(file, &fctx, &opts) {
+    let done = if a.as_patch {
+        dots_files::adopt_as_patch(file, &fctx, &patch_path, &higher)
+    } else {
+        dots_files::adopt(file, &fctx, &opts)
+    };
+    let done = match done {
         Ok(d) => d,
         Err(e) => return fail(e),
     };
@@ -174,6 +182,12 @@ pub fn run(ctx: &Context, a: &Args) -> Report {
         }),
     );
     let mut lines = vec![match &done.target {
+        Some(t) if done.method == "patch" && done.created => {
+            format!("{dst}: your changes are kept as the patch {}", rel(t))
+        }
+        Some(t) if done.method == "patch" => {
+            format!("{dst}: the patch {} now has your changes", rel(t))
+        }
         Some(t) if done.created => format!("{dst}: created {} with your changes", rel(t)),
         Some(t) => format!("{dst}: your changes are now in {}", rel(t)),
         None => format!("{dst} already matches its source; nothing to adopt"),

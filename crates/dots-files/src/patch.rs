@@ -133,11 +133,118 @@ pub(crate) fn apply(text: &str, patch: &str) -> Result<String, PatchError> {
     Ok(out)
 }
 
+/// Lines of unchanged context around each change in a patch [`make`] writes.
+const CONTEXT: usize = 3;
+
+/// A unified diff turning `old` into `new`, in the form [`apply`] reads (three lines of
+/// context, `\ No newline at end of file` where a side lacks the final newline). Empty when the
+/// texts are equal. `name` goes in the `---`/`+++` headers.
+pub(crate) fn make(old: &str, new: &str, name: &str) -> String {
+    let a: Vec<&str> = old.split_inclusive('\n').collect();
+    let b: Vec<&str> = new.split_inclusive('\n').collect();
+    let m = crate::diff3::line_matches(&a, &b);
+    // (kind, text, old lines before it, new lines before it)
+    let mut ops: Vec<(char, &str, usize, usize)> = Vec::new();
+    let mut j = 0;
+    for (i, line) in a.iter().enumerate() {
+        match m[i] {
+            Some(k) => {
+                for (n, l) in b.iter().enumerate().take(k).skip(j) {
+                    ops.push(('+', l, i, n));
+                }
+                ops.push((' ', line, i, k));
+                j = k + 1;
+            }
+            None => ops.push(('-', line, i, j)),
+        }
+    }
+    for (n, l) in b.iter().enumerate().skip(j) {
+        ops.push(('+', l, a.len(), n));
+    }
+    let changes: Vec<usize> = ops
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.0 != ' ')
+        .map(|(i, _)| i)
+        .collect();
+    let Some(&first) = changes.first() else {
+        return String::new();
+    };
+    let mut out = format!("--- a/{name}\n+++ b/{name}\n");
+    let mut k = 0;
+    let mut group_start = first;
+    while k < changes.len() {
+        // Extend the group while the next change is within reach of this one's context.
+        let mut last = changes[k];
+        while k + 1 < changes.len() && changes[k + 1] - last <= 2 * CONTEXT + 1 {
+            k += 1;
+            last = changes[k];
+        }
+        let from = group_start.saturating_sub(CONTEXT);
+        let to = (last + CONTEXT + 1).min(ops.len());
+        let slice = &ops[from..to];
+        let old_count = slice.iter().filter(|o| o.0 != '+').count();
+        let new_count = slice.iter().filter(|o| o.0 != '-').count();
+        // A range of nothing names the line before the hunk, as `diff` does.
+        let old_start = slice[0].2 + usize::from(old_count > 0);
+        let new_start = slice[0].3 + usize::from(new_count > 0);
+        out.push_str(&format!(
+            "@@ -{old_start},{old_count} +{new_start},{new_count} @@\n"
+        ));
+        for (kind, text, _, _) in slice {
+            out.push(*kind);
+            out.push_str(text.strip_suffix('\n').unwrap_or(text));
+            out.push('\n');
+            if !text.ends_with('\n') {
+                out.push_str("\\ No newline at end of file\n");
+            }
+        }
+        k += 1;
+        if k < changes.len() {
+            group_start = changes[k];
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const BASE: &str = "one\ntwo\nthree\nfour\nfive\n";
+
+    #[test]
+    fn make_round_trips_through_apply() {
+        let long_old: String = (1..=15).map(|i| format!("{i}\n")).collect();
+        let long_new = long_old
+            .replace("\n2\n", "\nTWO\n")
+            .replace("\n14\n", "\nFOURTEEN\n");
+        let cases = [
+            (BASE, "one\nTWO\nthree\nfour\nfive\n"),
+            (BASE, "one\ntwo\nthree\nfour\n"),
+            (BASE, "zero\none\ntwo\nthree\nfour\nfive\nsix\n"),
+            (BASE, "one\ntwo\nthree\nfour\nfive"),
+            ("a\nb", "a\nb\nc\n"),
+            ("", "new\n"),
+            ("gone\n", ""),
+            (long_old.as_str(), long_new.as_str()),
+        ];
+        for (old, new) in cases {
+            let p = make(old, new, "f");
+            assert_eq!(apply(old, &p).as_deref(), Ok(new), "{p}");
+        }
+        assert_eq!(make(BASE, BASE, "f"), "");
+    }
+
+    #[test]
+    fn make_keeps_distant_changes_in_separate_hunks() {
+        let old: String = (1..=30).map(|i| format!("{i}\n")).collect();
+        let new = old
+            .replace("\n2\n", "\ntwo\n")
+            .replace("\n29\n", "\nnineteen\n");
+        let p = make(&old, &new, "f");
+        assert_eq!(p.matches("@@ -").count(), 2, "{p}");
+    }
 
     #[test]
     fn applies_a_hunk() {

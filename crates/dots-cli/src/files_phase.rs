@@ -159,9 +159,23 @@ impl RepoFiles<'_> {
         }
     }
 
+    /// The override scopes of a file, lowest first: the repo's `overrides/`, the machine
+    /// profile's and this machine's own.
+    pub fn override_scopes(&self) -> Vec<std::path::PathBuf> {
+        let root = &self.rc.m.root;
+        let mut scopes = vec![root.join("overrides")];
+        if let Some(profile) = &self.rc.m.machine.profile {
+            scopes.push(root.join("machines").join(profile).join("overrides"));
+        }
+        scopes.push(self.dirs.config.join("overrides"));
+        scopes
+    }
+
     /// The repo-override, machine-profile and machine-override layers of one file, lowest
-    /// first, for those whose path exists. The path is `overrides/` +
-    /// [`dots_files::override_layer_rel`] of the resolved destination under each scope.
+    /// first, for those whose path exists, each followed by the `*.patch` over the file in the
+    /// same scope when there is one. The path is `overrides/` +
+    /// [`dots_files::override_layer_rel`] (or `override_patch_rel`) of the resolved destination
+    /// under each scope.
     pub fn extra_layers(
         &self,
         pkg: &str,
@@ -172,25 +186,25 @@ impl RepoFiles<'_> {
             return vec![];
         };
         let rel = dots_files::override_layer_rel(pkg, &dst, &ctx.home);
+        let patch_rel = dots_files::override_patch_rel(pkg, &dst, &ctx.home);
         let root = &self.rc.m.root;
-        let mut scopes = vec![root.join("overrides")];
-        if let Some(profile) = &self.rc.m.machine.profile {
-            scopes.push(root.join("machines").join(profile).join("overrides"));
+        let mut out = Vec::new();
+        for scope in self.override_scopes() {
+            for r in [&rel, &patch_rel] {
+                let path = scope.join(r);
+                if path.is_file() {
+                    out.push(dots_files::LayerSrc {
+                        label: path
+                            .strip_prefix(root)
+                            .unwrap_or(&path)
+                            .display()
+                            .to_string(),
+                        path,
+                    });
+                }
+            }
         }
-        scopes.push(self.dirs.config.join("overrides"));
-        scopes
-            .into_iter()
-            .map(|s| s.join(&rel))
-            .filter(|p| p.is_file())
-            .map(|path| dots_files::LayerSrc {
-                label: path
-                    .strip_prefix(root)
-                    .unwrap_or(&path)
-                    .display()
-                    .to_string(),
-                path,
-            })
-            .collect()
+        out
     }
 
     /// The errors rendering the files of `packages` raises (`patch-does-not-apply` and the like):

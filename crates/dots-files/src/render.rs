@@ -59,7 +59,11 @@ pub(crate) fn mismatch_diag(m: Mismatch, left: &Loaded, right: &Loaded) -> Diagn
     .with_provenance(prov(&right.path, None))
 }
 
-fn load(file: &ResolvedFile, ctx: &FilesCtx, scope: &Scope) -> Result<Vec<Loaded>, Diagnostic> {
+pub(crate) fn load(
+    file: &ResolvedFile,
+    ctx: &FilesCtx,
+    scope: &Scope,
+) -> Result<Vec<Loaded>, Diagnostic> {
     let mut out: Vec<Loaded> = Vec::new();
     for l in &file.layers {
         let path = l.path.display().to_string();

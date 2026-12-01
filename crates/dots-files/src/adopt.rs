@@ -44,7 +44,7 @@ pub struct AdoptOpts<'a> {
 #[derive(Debug, Clone, Serialize)]
 pub struct Adopted {
     pub changed: bool,
-    /// `none`, `copy`, `inject`, `text-merge` or `structural`.
+    /// `none`, `copy`, `inject`, `text-merge`, `structural` or `patch`.
     pub method: &'static str,
     /// The source file that was written (the first, when an edit spans layers).
     pub target: Option<PathBuf>,
@@ -117,13 +117,10 @@ impl Ctx<'_> {
     }
 }
 
-/// Adopt the edits made to `file`'s destination.
-pub fn adopt(file: &ResolvedFile, ctx: &FilesCtx, opts: &AdoptOpts) -> Res<Adopted> {
-    let c = Ctx {
-        file,
-        ctx,
-        dst: file.dst.display().to_string(),
-    };
+/// Is `c`'s file one `adopt` can take an edit from? `Ok(None)` when it has not changed,
+/// else the hash dots recorded for what it wrote.
+fn editable(c: &Ctx) -> Res<Option<Option<String>>> {
+    let (file, ctx) = (c.file, c.ctx);
     match file.mode {
         Mode::Render | Mode::Copy | Mode::Inject => {}
         Mode::Link => {
@@ -150,7 +147,7 @@ pub fn adopt(file: &ResolvedFile, ctx: &FilesCtx, opts: &AdoptOpts) -> Res<Adopt
     let state = observe(&step, rec, ctx);
     match state {
         FileState::Modified | FileState::Tampered => {}
-        FileState::Ok => return Ok(Adopted::none()),
+        FileState::Ok => return Ok(None),
         other => {
             let s = serde_json::to_value(other)
                 .ok()
@@ -159,7 +156,19 @@ pub fn adopt(file: &ResolvedFile, ctx: &FilesCtx, opts: &AdoptOpts) -> Res<Adopt
             return Err(err("adopt-not-modified", &[("dst", &c.dst), ("state", &s)]));
         }
     }
-    let recorded = rec.and_then(|r| r.sha256.clone());
+    Ok(Some(rec.and_then(|r| r.sha256.clone())))
+}
+
+/// Adopt the edits made to `file`'s destination.
+pub fn adopt(file: &ResolvedFile, ctx: &FilesCtx, opts: &AdoptOpts) -> Res<Adopted> {
+    let c = Ctx {
+        file,
+        ctx,
+        dst: file.dst.display().to_string(),
+    };
+    let Some(recorded) = editable(&c)? else {
+        return Ok(Adopted::none());
+    };
     if file.mode != Mode::Render && (opts.layer.is_some() || opts.machine_layer.is_some()) {
         return Err(c.unsupported("it has a single source, so there are no layers to choose from"));
     }
@@ -168,6 +177,127 @@ pub fn adopt(file: &ResolvedFile, ctx: &FilesCtx, opts: &AdoptOpts) -> Res<Adopt
         Mode::Inject => adopt_inject(&c, recorded.as_deref()),
         _ => adopt_render(&c, recorded.as_deref(), opts),
     }
+}
+
+/// `adopt --as-patch`: keep the edit as a `*.patch` layer at `patch` instead of changing a source.
+/// The patch is the difference between the text of the layers before it and the edited file, so
+/// the source (a followed upstream's checkout, say) stays as it is and the edit is re-applied,
+/// with no fuzz, to whatever the source says next. An existing patch at `patch` is replaced by
+/// one against the unpatched text (and removed when the edit equals it).
+///
+/// The patch goes after the last layer that is not below one of `higher` (the directories of the
+/// scopes that sort above this one). Nothing is left behind when applying the new patch would
+/// not reproduce the edited file.
+pub fn adopt_as_patch(
+    file: &ResolvedFile,
+    ctx: &FilesCtx,
+    patch: &Path,
+    higher: &[PathBuf],
+) -> Res<Adopted> {
+    let c = Ctx {
+        file,
+        ctx,
+        dst: file.dst.display().to_string(),
+    };
+    if file.mode == Mode::Inject {
+        return Err(c.unsupported(
+            "it is an injected block with a single source; `dots adopt` without --as-patch changes it",
+        ));
+    }
+    let Some(_recorded) = editable(&c)? else {
+        return Ok(Adopted::none());
+    };
+    // The file as a render of its layers, without the patch at `patch`.
+    let mut cand = file.clone();
+    if cand.mode == Mode::Copy {
+        crate::resolve::promote_to_render(&mut cand.mode, &mut cand.src, &mut cand.layers, ctx);
+    }
+    let old = fs::read_to_string(patch).ok();
+    cand.layers.retain(|l| l.path != patch);
+    let at = cand
+        .layers
+        .iter()
+        .position(|l| higher.iter().any(|h| l.path.starts_with(h)))
+        .unwrap_or(cand.layers.len());
+    if at == 0 {
+        return Err(c.unsupported("it has no source layer to patch"));
+    }
+    let before = ResolvedFile {
+        layers: cand.layers[..at].to_vec(),
+        ..cand.clone()
+    };
+    let scope = crate::scope::Scope::new(ctx, &file.package);
+    let base = crate::render::load(&before, ctx, &scope)?
+        .pop()
+        .map(|l| l.text)
+        .unwrap_or_default();
+    let theirs_full =
+        fs::read_to_string(&file.dst).map_err(|_| c.unsupported("it is not valid UTF-8 text"))?;
+    let theirs = strip_header(&cand, &theirs_full);
+    let name = file
+        .dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let diff = crate::patch::make(&base, &theirs, &name);
+    let layer = crate::resolve::layer(patch.to_path_buf(), ctx);
+    let mut with_patch = cand.clone();
+    with_patch.layers.insert(at, layer.clone());
+    let mut out = Adopted {
+        changed: true,
+        method: "patch",
+        target: Some(patch.to_path_buf()),
+        layer: Some(layer.label.clone()),
+        created: old.is_none(),
+        ..Adopted::none()
+    };
+    if diff.is_empty() {
+        // The edit undoes the old patch, or there was nothing to patch.
+        let Some(_) = old else {
+            finalize(&cand, ctx)?;
+            return Ok(Adopted::none());
+        };
+        if !ctx.dry_run {
+            fs::remove_file(patch).map_err(|e| write_failed(patch, &e))?;
+            finalize(&cand, ctx)?;
+        }
+        out.notes
+            .push("the file equals its source again, so the patch was removed".into());
+        out.created = false;
+        return Ok(out);
+    }
+    if ctx.dry_run {
+        return Ok(out);
+    }
+    ensure_parents(patch).map_err(|e| write_failed(patch, &e))?;
+    atomic_write_follow(patch, diff.as_bytes()).map_err(|e| write_failed(patch, &e))?;
+    let rollback = || match &old {
+        Some(t) => {
+            let _ = atomic_write_follow(patch, t.as_bytes());
+        }
+        None => {
+            let _ = fs::remove_file(patch);
+        }
+    };
+    // It must reproduce the edited file once rendered with everything else.
+    let rendered = match crate::render::render_layers(&with_patch, ctx) {
+        Ok(r) => r,
+        Err(e) => {
+            rollback();
+            return Err(e);
+        }
+    };
+    if ensure_nl(strip_header(&with_patch, &rendered)) != ensure_nl(theirs) {
+        rollback();
+        return Err(c.unsupported(
+            "a patch against the layer would not reproduce it (a template, a merge of layers or a structured format changes the text); use `--layer` or `--machine`",
+        ));
+    }
+    if let Err(e) = finalize(&with_patch, ctx) {
+        rollback();
+        return Err(e);
+    }
+    Ok(out)
 }
 
 /// Re-plan the file against the new source and apply it, so the ledger and the generated copy

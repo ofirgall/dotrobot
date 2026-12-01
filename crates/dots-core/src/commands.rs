@@ -346,7 +346,7 @@ fn adopt_data_schema() -> Value {
             "package": { "type": "string" },
             "changed": { "type": "boolean" },
             "mode": { "enum": ["copy", "render", "inject"] },
-            "method": { "enum": ["copy", "inject", "text-merge", "structural"] },
+            "method": { "enum": ["copy", "inject", "text-merge", "structural", "patch"] },
             "target": { "type": ["string", "null"] },
             "layer": { "type": ["string", "null"] },
             "created": { "type": "boolean" },
