@@ -301,6 +301,11 @@ pub(crate) fn inactive_targets(
                     "excluded on this machine".to_string(),
                     "Remove it from `exclude` in machine.toml to include it.".to_string(),
                 ),
+                Some(PackageState::Blocked { reason }) => (
+                    format!("blocked by policy ({reason})"),
+                    "Set `scripts = \"allow\"` on the `[[upstream]]` entry to allow its scripts."
+                        .to_string(),
+                ),
                 Some(PackageState::Replaced { by }) => (
                     format!("replaced by `{by}`"),
                     format!("`{by}` declares `replaces`; run `dots why {name}` for the details."),

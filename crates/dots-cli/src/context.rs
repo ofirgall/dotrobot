@@ -244,7 +244,22 @@ pub fn load_repo(
             let repo = match definition.effective(&chain_of, &locations) {
                 Ok(e) => {
                     m.warnings.extend(e.warnings);
-                    e.value
+                    let mut repo = e.value;
+                    // `scripts = "deny"` on an upstream keeps its script packages off.
+                    if !repo.follows.is_empty() {
+                        let blocked = crate::review_glue::blocked_packages(
+                            ctx,
+                            &repo,
+                            &m.facts,
+                            &mut m.warnings,
+                        );
+                        for (key, why) in blocked {
+                            if let Some(p) = repo.packages.get_mut(&key) {
+                                p.blocked = Some(why);
+                            }
+                        }
+                    }
+                    repo
                 }
                 Err(LoadErrors { errors, warnings }) => {
                     let mut w = m.warnings;

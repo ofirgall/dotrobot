@@ -9,9 +9,9 @@
 //!
 //! Nothing from the source runs while `add` works out what to add (design D10): the source is
 //! read from git objects, the model is loaded from the unpacked files, and scripts are only
-//! counted. The confirmation below is the minimal one (`--yes` skips it, `--dry-run` stops before
-//! it); the real-machine preview (task 1.4) extends the same preview block, and the code review
-//! (task 1.5) plugs in at [`review_gate`].
+//! counted. The code review (`dots-review`, shown in the preview and in `--json` as `review`)
+//! comes first; the plain confirmation covers an add with no code to read (`--yes` skips both,
+//! `--dry-run` stops before them). The real-machine preview (task 1.4) extends the preview block.
 
 use std::path::{Path, PathBuf};
 
@@ -22,6 +22,7 @@ use dots_core::{
 use dots_engine::{Journal, JournalEntry, RunLock, new_run_id};
 use dots_lock::{ContentRow, Lock, UpstreamRow};
 use dots_model::{ItemKind, Repo, Upstream, closure_of};
+use dots_review::{Decision, Policy, Review, ReviewRecord, Selection};
 use dots_source::{Filter, Resolved, Source, Store, is_item_name, short, split_source_name};
 use serde_json::{Value, json};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table as TomlTable, value};
@@ -39,34 +40,6 @@ pub struct Args<'a> {
     pub yes: bool,
     pub exclude: &'a [String],
     pub commit: bool,
-}
-
-/// What the code review (task 1.5) is asked about: everything that will run or be installed
-/// from the source, at the pinned commit, in an unpacked checkout.
-#[allow(dead_code)] // read by the review module that task 1.5 adds
-pub struct ReviewRequest<'a> {
-    /// `follow` or `copy`.
-    pub mode: &'static str,
-    pub alias: &'a str,
-    pub url: &'a str,
-    pub rev: &'a str,
-    /// The unpacked source at `rev` (every file, never executed). For a follow this is the
-    /// immutable checkout under the data dir.
-    pub checkout: &'a Path,
-    /// The items that will be added: `(kind, name in the source)`, closure included.
-    pub items: &'a [(ItemKind, String)],
-    /// `trust` and `scripts` of the `[[upstream]]` entry (follow), else `None`.
-    pub trust: Option<&'a str>,
-    pub scripts: Option<&'a str>,
-    /// `--yes`: the user already agreed to the whole preview.
-    pub yes: bool,
-}
-
-/// The one place the code review plugs in. `add` calls it after the preview and before anything
-/// is written: an `Err` stops the add with nothing changed. With no review module wired in, it
-/// lets the add continue.
-fn review_gate(_ctx: &Context, _req: &ReviewRequest<'_>) -> Result<(), Vec<Diagnostic>> {
-    Ok(())
 }
 
 fn fail(errors: Vec<Diagnostic>) -> Report {
@@ -298,10 +271,7 @@ impl Job<'_> {
 
     /// Resolve the source (at `pin` when it is already followed), and check it is a dots repo.
     fn resolve(&self, pin: Option<&str>) -> Result<Resolved, Vec<Diagnostic>> {
-        let r = self
-            .store
-            .resolve(&self.source, pin)
-            .map_err(|d| vec![d])?;
+        let r = self.store.resolve(&self.source, pin).map_err(|d| vec![d])?;
         if !self.store.has_file(&r, "dots.toml") {
             return Err(vec![Diagnostic::from_code(
                 "source-not-dots-repo",
@@ -326,7 +296,10 @@ impl Job<'_> {
                 ),
             ],
         });
-        for (kind, title) in [(ItemKind::Bundle, "Bundles"), (ItemKind::Package, "Packages")] {
+        for (kind, title) in [
+            (ItemKind::Bundle, "Bundles"),
+            (ItemKind::Package, "Packages"),
+        ] {
             let mut table = Table::new().styled_column("what", 3, Style::Muted);
             let mut n = 0;
             for i in added.iter().filter(|i| i.kind == kind) {
@@ -355,6 +328,49 @@ impl Job<'_> {
                 report.push(Block::Section(
                     Section::new(title).block(Block::Table(table)),
                 ));
+            }
+        }
+    }
+
+    /// Review the code of the item being added, against what this machine reviewed before.
+    fn review(
+        &self,
+        raw: &Repo,
+        resolved: &Resolved,
+        policy: Policy,
+        record: Option<&ReviewRecord>,
+    ) -> Result<Review, Vec<Diagnostic>> {
+        let mut selection = Selection::default();
+        match self.kind {
+            ItemKind::Bundle => selection.bundles.push(self.name.clone()),
+            ItemKind::Package => selection.packages.push(self.name.clone()),
+        }
+        crate::review_glue::run(
+            &crate::review_glue::Job {
+                ctx: self.ctx,
+                store: &self.store,
+                resolved,
+                repo: raw,
+                selection: &selection,
+                policy,
+                facts: &self.m.facts,
+            },
+            record,
+        )
+        .map_err(|d| vec![d])
+    }
+
+    /// The review decision, then (when it did not already settle things) the plain question.
+    fn authorize(&self, review: &Review, question: &str) -> Result<(), Diagnostic> {
+        match crate::review_glue::decide(self.ctx, review, self.a.yes)? {
+            Decision::Declined => Err(dots_review::review_declined(review)),
+            Decision::Accepted => Ok(()),
+            Decision::NotNeeded => {
+                if self.a.yes || confirm(self.ctx, question)? {
+                    Ok(())
+                } else {
+                    Err(Diagnostic::from_code("declined", &[]))
+                }
             }
         }
     }
@@ -500,12 +516,31 @@ impl Job<'_> {
         };
 
         let added = collect_added(&before, &after, &alias, &self.name, kind);
-        let items: Vec<(ItemKind, String)> =
-            added.iter().map(|i| (i.kind, i.name.clone())).collect();
         let nothing_new = already && a.as_name.is_none();
+
+        let policy = match Policy::from_upstream(&entry_after) {
+            Ok(p) => p,
+            Err(d) => return fail(vec![d]),
+        };
+        let record_path = ctx.dirs.review_record(&alias);
+        let record = match ReviewRecord::load(&record_path) {
+            Ok(r) => r,
+            Err(e) => return fail(vec![write_err("the review record", &e)]),
+        };
+        let raw = match self.store.read_repo(&resolved) {
+            Ok(r) => r,
+            Err(e) => return fail(e),
+        };
+        let review = match self.review(&raw.repo, &resolved, policy, record.as_ref()) {
+            Ok(r) => r,
+            Err(e) => return fail(e),
+        };
 
         let mut report = Report::ok("add", Value::Null);
         self.preview("follow", &rev, &added, &mut report);
+        for b in review.blocks() {
+            report.push(b);
+        }
         let data = |applied: bool, commit: Option<String>, files: &[&str]| {
             json!({
                 "mode": "follow",
@@ -520,9 +555,11 @@ impl Job<'_> {
                 "files": files,
                 "not_copied": Vec::<String>::new(),
                 "commit": commit,
+                "review": review.to_json(),
             })
         };
         report.warnings = warnings;
+        report.warnings.extend(review.warnings.iter().cloned());
         if nothing_new {
             report.data = data(false, None, &[]);
             return report.with_headline(
@@ -532,36 +569,17 @@ impl Job<'_> {
         }
         if a.dry_run {
             report.data = data(false, None, &[]);
-            report.push(Block::Hint(format!(
-                "Dry run: nothing was changed. Run without --dry-run to add it."
-            )));
+            report.push(Block::Hint(
+                "Dry run: nothing was changed. Run without --dry-run to add it.".to_string(),
+            ));
             return report.with_headline(
                 Tone::Info,
                 format!("Would follow {} {}", kind.noun(), self.address()),
             );
         }
 
-        let checkout = ctx.dirs.upstream(&alias, &rev);
-        let request = ReviewRequest {
-            mode: "follow",
-            alias: &alias,
-            url: &canonical,
-            rev: &rev,
-            checkout: &checkout,
-            items: &items,
-            trust: entry_after.trust.as_deref(),
-            scripts: entry_after.scripts.as_deref(),
-            yes: a.yes,
-        };
-        if let Err(errors) = review_gate(ctx, &request) {
-            return fail(errors);
-        }
-        if !a.yes {
-            match confirm(ctx, "Add and follow it?") {
-                Ok(true) => {}
-                Ok(false) => return fail(vec![Diagnostic::from_code("declined", &[])]),
-                Err(d) => return fail(vec![d]),
-            }
+        if let Err(d) = self.authorize(&review, "Add and follow it?") {
+            return fail(vec![d]);
         }
 
         // Write: dots.toml, then dots.lock.
@@ -595,6 +613,13 @@ impl Job<'_> {
         let lock_path = crate::lock_cmd::path(&self.m.root);
         if let Err(d) = lock.save(&lock_path) {
             return fail(vec![d]);
+        }
+
+        // Remember what was reviewed (per machine), now that the add went through.
+        if let Err(e) = review.accepted_record(record.as_ref()).save(&record_path) {
+            report
+                .warnings
+                .push(write_err("the review record", &e.to_string()));
         }
 
         let files = ["dots.toml", dots_lock::FILE];
@@ -774,12 +799,18 @@ impl Job<'_> {
             let key = key_of(*k, n);
             let (local, file) = match k {
                 ItemKind::Package => (
-                    self.base.packages.contains_key(&key) || self.m.root.join("packages").join(&key).exists(),
+                    self.base.packages.contains_key(&key)
+                        || self.m.root.join("packages").join(&key).exists(),
                     format!("packages/{key}/package.toml"),
                 ),
                 ItemKind::Bundle => (
                     self.base.bundles.contains_key(&key)
-                        || self.m.root.join("bundles").join(format!("{key}.toml")).exists(),
+                        || self
+                            .m
+                            .root
+                            .join("bundles")
+                            .join(format!("{key}.toml"))
+                            .exists(),
                     format!("bundles/{key}.toml"),
                 ),
             };
@@ -823,10 +854,16 @@ impl Job<'_> {
                 }
             })
             .collect();
-        let items: Vec<(ItemKind, String)> = closure.iter().cloned().collect();
+        let review = match self.review(&up, &resolved, Policy::default(), None) {
+            Ok(r) => r,
+            Err(e) => return fail(e),
+        };
 
         let mut report = Report::ok("add", Value::Null);
         self.preview("copy", &rev, &added, &mut report);
+        for b in review.blocks() {
+            report.push(b);
+        }
         if !missing.is_empty() {
             report.push(Block::text(format!(
                 "Not copied (not in {}): {}",
@@ -848,9 +885,11 @@ impl Job<'_> {
                 "files": files,
                 "not_copied": missing,
                 "commit": commit,
+                "review": review.to_json(),
             })
         };
         report.warnings = warnings;
+        report.warnings.extend(review.warnings.iter().cloned());
         if a.dry_run {
             report.data = data(false, None, &[]);
             report.push(Block::Hint(
@@ -862,27 +901,8 @@ impl Job<'_> {
             );
         }
 
-        let canonical = self.source.canonical();
-        let request = ReviewRequest {
-            mode: "copy",
-            alias: "",
-            url: &canonical,
-            rev: &rev,
-            checkout: tmp.path(),
-            items: &items,
-            trust: None,
-            scripts: None,
-            yes: a.yes,
-        };
-        if let Err(errors) = review_gate(ctx, &request) {
-            return fail(errors);
-        }
-        if !a.yes {
-            match confirm(ctx, "Copy it into your repo?") {
-                Ok(true) => {}
-                Ok(false) => return fail(vec![Diagnostic::from_code("declined", &[])]),
-                Err(d) => return fail(vec![d]),
-            }
+        if let Err(d) = self.authorize(&review, "Copy it into your repo?") {
+            return fail(vec![d]);
         }
 
         let _ = ctx.dirs.ensure_all();
@@ -1038,9 +1058,7 @@ fn collect_added(
         });
     }
     // The imported item first, then bundles before packages, then by name.
-    out.sort_by(|a, b| {
-        (!a.explicit, a.kind, &a.name).cmp(&(!b.explicit, b.kind, &b.name))
-    });
+    out.sort_by(|a, b| (!a.explicit, a.kind, &a.name).cmp(&(!b.explicit, b.kind, &b.name)));
     out
 }
 
@@ -1079,7 +1097,10 @@ fn content_rows(
 }
 
 /// Names that the closure refers to and the source does not define.
-fn missing_refs(up: &Repo, closure: &std::collections::BTreeSet<(ItemKind, String)>) -> Vec<String> {
+fn missing_refs(
+    up: &Repo,
+    closure: &std::collections::BTreeSet<(ItemKind, String)>,
+) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (k, n) in closure {
         match k {

@@ -37,7 +37,10 @@ impl GitRepo {
                 "core.hooksPath=/dev/null",
             ])
             .args(args)
-            .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            )
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
             .expect("git runs");

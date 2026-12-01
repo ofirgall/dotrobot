@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use dots_core::Diagnostic;
 use dots_facts::{Chain, Facts};
 use dots_lock::Lock;
-use dots_model::{UpstreamLayer, OverrideLocation, Repo, RepoManifest, Upstream};
+use dots_model::{OverrideLocation, Repo, RepoManifest, Upstream, UpstreamLayer};
 use dots_source::{Base, Filter, Source, Store};
 
 use crate::app::Context;
@@ -130,7 +130,10 @@ pub fn unpack(
     let io = |e: std::io::Error| {
         Diagnostic::from_code(
             "write-failed",
-            &[("path", &dest.to_string_lossy()), ("detail", &e.to_string())],
+            &[
+                ("path", &dest.to_string_lossy()),
+                ("detail", &e.to_string()),
+            ],
         )
     };
     if let Some(parent) = dest.parent() {
@@ -267,7 +270,14 @@ fn resolve_in(
                 continue;
             }
         };
-        match layer_at(loader, entry, (&alias, &canonical, &rev), &dir, facts, stack) {
+        match layer_at(
+            loader,
+            entry,
+            (&alias, &canonical, &rev),
+            &dir,
+            facts,
+            stack,
+        ) {
             Ok(l) => layers.push(l),
             Err(e) => errors.extend(e),
         }
@@ -336,7 +346,11 @@ pub fn followed_line(f: &dots_model::Followed) -> String {
 /// Say, on a `plan` or `apply` report, which of the packages it covers are followed and from
 /// where: a `followed` list in the data and a section in the output. Nothing for a repo that
 /// follows nothing.
-pub fn annotate(report: &mut dots_core::Report, repo: &Repo, resolution: &dots_resolve::Resolution) {
+pub fn annotate(
+    report: &mut dots_core::Report,
+    repo: &Repo,
+    resolution: &dots_resolve::Resolution,
+) {
     use dots_core::{Block, Cell, Lead, Row, Section, Style, Table};
     let mut rows: Vec<(&str, &dots_model::Followed)> = resolution
         .active()

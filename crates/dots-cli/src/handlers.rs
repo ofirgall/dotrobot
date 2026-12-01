@@ -92,9 +92,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
                 commit: *commit,
             },
         ),
-        Some(Cmd::Search { source, query }) => {
-            crate::search::run(ctx, source, query.as_deref())
-        }
+        Some(Cmd::Search { source, query }) => crate::search::run(ctx, source, query.as_deref()),
         Some(Cmd::Log { pkg, since, host }) => {
             crate::history::run(ctx, pkg.as_deref(), since.as_deref(), host.as_deref())
         }

@@ -156,6 +156,7 @@ fn human(report: Report, p: &PackageResolution) -> Report {
         ),
         PackageState::Excluded => (Tone::Muted, "excluded (machine.toml `exclude`)".into()),
         PackageState::Replaced { by } => (Tone::Muted, format!("replaced by `{by}`")),
+        PackageState::Blocked { reason } => (Tone::Warn, format!("blocked-by-policy ({reason})")),
     };
     let mut report = report.with_headline(tone, format!("{}: {state}", p.name));
     report.push(Block::Tree(vec![tree(&p.inclusions)]));

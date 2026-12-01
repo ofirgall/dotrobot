@@ -355,6 +355,143 @@ fn adopt_data_schema() -> Value {
     })
 }
 
+/// The `review` object that `dots add` and `dots pull` carry in their data (`data.review`,
+/// one per source): the code that will run, what changed since this machine last reviewed it,
+/// and what the source's policies did to it. Written by `dots_review::Review::to_json`.
+pub fn review_schema() -> Value {
+    let key_list = json!({ "type": "array", "items": { "type": "string" } });
+    json!({
+        "type": "object",
+        "required": [
+            "source", "rev", "previous_rev", "policy", "packages", "complete",
+            "needs_confirmation", "summary", "items", "removed", "blocked_packages",
+            "unread_plugins"
+        ],
+        "properties": {
+            "source": { "type": "string" },
+            "rev": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "previous_rev": { "type": ["string", "null"] },
+            "policy": {
+                "type": "object",
+                "required": ["trust", "scripts"],
+                "properties": {
+                    "trust": { "enum": ["review", "trusted"] },
+                    "scripts": { "enum": ["allow", "deny"] }
+                }
+            },
+            "packages": key_list,
+            "complete": { "type": "boolean" },
+            "needs_confirmation": { "type": "boolean" },
+            "summary": {
+                "type": "object",
+                "required": ["new", "changed", "unchanged", "removed", "blocked", "lines"],
+                "properties": {
+                    "new": { "type": "integer", "minimum": 0 },
+                    "changed": { "type": "integer", "minimum": 0 },
+                    "unchanged": { "type": "integer", "minimum": 0 },
+                    "removed": { "type": "integer", "minimum": 0 },
+                    "blocked": { "type": "integer", "minimum": 0 },
+                    "lines": { "type": "integer", "minimum": 0 }
+                }
+            },
+            "items": { "type": "array", "items": review_item_schema() },
+            "removed": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["key", "kind", "package", "path", "lines", "sha256"],
+                    "properties": {
+                        "key": { "type": "string" },
+                        "kind": { "type": "string" },
+                        "package": { "type": ["string", "null"] },
+                        "path": { "type": "string" },
+                        "lines": { "type": "integer", "minimum": 0 },
+                        "sha256": { "type": "string" }
+                    }
+                }
+            },
+            "blocked_packages": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["package", "because"],
+                    "properties": {
+                        "package": { "type": "string" },
+                        "because": key_list
+                    }
+                }
+            },
+            "unread_plugins": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["package", "provider", "reason"],
+                    "properties": {
+                        "package": { "type": "string" },
+                        "provider": { "type": "string" },
+                        "reason": { "type": "string" }
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// One piece of code in [`review_schema`].
+fn review_item_schema() -> Value {
+    let key_list = json!({ "type": "array", "items": { "type": "string" } });
+    let diff_line = json!({
+        "type": "object",
+        "required": ["tag", "text"],
+        "properties": {
+            "tag": { "enum": ["+", "-", " ", "@"] },
+            "text": { "type": "string" }
+        }
+    });
+    let mut props = serde_json::Map::new();
+    props.insert("key".into(), json!({ "type": "string" }));
+    props.insert(
+        "kind".into(),
+        json!({ "enum": [
+        "script", "fetch", "hook", "check", "provider", "build",
+        "env-source", "render", "bin", "skill", "service"
+    ] }),
+    );
+    props.insert("package".into(), json!({ "type": ["string", "null"] }));
+    props.insert("used_by".into(), key_list);
+    props.insert("path".into(), json!({ "type": "string" }));
+    props.insert("label".into(), json!({ "type": "string" }));
+    props.insert("origin".into(), json!({ "enum": ["inline", "file"] }));
+    props.insert("lines".into(), json!({ "type": "integer", "minimum": 0 }));
+    props.insert(
+        "sha256".into(),
+        json!({ "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }),
+    );
+    props.insert(
+        "change".into(),
+        json!({ "enum": ["new", "changed", "unchanged"] }),
+    );
+    props.insert("blocked".into(), json!({ "type": "boolean" }));
+    props.insert(
+        "previous".into(),
+        json!({
+            "type": ["object", "null"],
+            "properties": {
+                "lines": { "type": "integer", "minimum": 0 },
+                "sha256": { "type": "string" }
+            }
+        }),
+    );
+    props.insert(
+        "diff".into(),
+        json!({ "type": ["array", "null"], "items": diff_line }),
+    );
+    props.insert("text".into(), json!({ "type": ["string", "null"] }));
+    props.insert("truncated".into(), json!({ "type": "boolean" }));
+    let required: Vec<&str> = props.keys().map(String::as_str).collect();
+    json!({ "type": "object", "required": required, "properties": props })
+}
+
 /// `dots search` data: the source as resolved, and the matching bundles and packages.
 fn search_data_schema() -> Value {
     let full = json!({
@@ -409,7 +546,7 @@ fn add_data_schema() -> Value {
         "type": "object",
         "required": [
             "mode", "kind", "name", "as", "source", "items", "counts", "dry_run", "applied",
-            "files", "not_copied", "commit"
+            "files", "not_copied", "commit", "review"
         ],
         "properties": {
             "mode": { "enum": ["follow", "copy"] },
@@ -456,7 +593,8 @@ fn add_data_schema() -> Value {
             "applied": { "type": "boolean" },
             "files": { "type": "array", "items": { "type": "string" } },
             "not_copied": { "type": "array", "items": { "type": "string" } },
-            "commit": { "type": ["string", "null"] }
+            "commit": { "type": ["string", "null"] },
+            "review": review_schema()
         }
     });
     // A failed add (wrong kind, name collision, unreachable source) reports an empty object.

@@ -225,6 +225,10 @@ pub struct Package {
     /// upstream's checkout.
     #[serde(skip)]
     pub followed: Option<Followed>,
+    /// Why the package is kept off this machine by a source policy (`scripts = "deny"`);
+    /// set after loading, never read from a file.
+    #[serde(skip)]
+    pub blocked: Option<String>,
     /// The package directory (set by the loader).
     #[serde(skip)]
     pub dir: PathBuf,

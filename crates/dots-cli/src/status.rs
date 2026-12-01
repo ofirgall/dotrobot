@@ -391,6 +391,12 @@ fn package_items(l: &Loaded, dirs: &Dirs, all: bool) -> Vec<Item> {
                 items.push(it);
                 continue;
             }
+            dots_resolve::PackageState::Blocked { reason } => {
+                it.state = State::Excluded;
+                it.detail = format!("blocked-by-policy: {reason}");
+                items.push(it);
+                continue;
+            }
             dots_resolve::PackageState::Replaced { by } => {
                 it.state = State::Excluded;
                 it.detail = format!("replaced by `{by}`");

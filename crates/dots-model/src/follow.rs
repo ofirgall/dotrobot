@@ -449,7 +449,11 @@ pub fn closure_of(up: &Repo, roots: &[(ItemKind, String)]) -> BTreeSet<(ItemKind
 /// upstream already merged for this machine's chain.
 fn definition_json(up: &Repo, word: &str, name: &str) -> Option<Value> {
     let info = up.effective.as_ref()?;
-    let mut v = info.objects.get(&format!("{word}:{name}"))?.effective.clone();
+    let mut v = info
+        .objects
+        .get(&format!("{word}:{name}"))?
+        .effective
+        .clone();
     if let Value::Object(m) = &mut v {
         m.remove("platform");
     }
@@ -487,7 +491,11 @@ fn rewrite_package(v: &mut Value, key: &str, pkgs: &BTreeMap<String, String>) {
     }
 }
 
-fn rewrite_bundle(v: &mut Value, pkgs: &BTreeMap<String, String>, bundles: &BTreeMap<String, String>) {
+fn rewrite_bundle(
+    v: &mut Value,
+    pkgs: &BTreeMap<String, String>,
+    bundles: &BTreeMap<String, String>,
+) {
     let Value::Object(m) = v else { return };
     if let Some(list) = m.get_mut("include") {
         rename_in(list, bundles);
@@ -498,7 +506,11 @@ fn rewrite_bundle(v: &mut Value, pkgs: &BTreeMap<String, String>, bundles: &BTre
     if let Some(Value::Object(settings)) = m.get_mut("settings") {
         let moved: Vec<(String, String)> = settings
             .keys()
-            .filter_map(|k| pkgs.get(k).filter(|n| *n != k).map(|n| (k.clone(), n.clone())))
+            .filter_map(|k| {
+                pkgs.get(k)
+                    .filter(|n| *n != k)
+                    .map(|n| (k.clone(), n.clone()))
+            })
             .collect();
         for (old, new) in moved {
             if let Some(val) = settings.remove(&old) {

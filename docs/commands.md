@@ -413,3 +413,179 @@ name matches before description matches. The last line is the `dots add` command
 takes (the alias is used when you searched by alias). A failed search has `data: {}` and the error
 in `errors[]` (`source-invalid`, `source-unreachable`, `source-not-cached`, `ref-not-found`,
 `source-not-dots-repo`, `git-missing`).
+
+## `dots add`: follow or copy
+
+```
+dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--dry-run] [--yes] [--commit]
+```
+
+`<source>` is an address (above) or the alias of an `[[upstream]]` you already follow. The kind is
+spelled out, so `dots add pkg` looks only at packages: a name that is a bundle there fails with
+`add-wrong-kind` and the command to run instead. `add bundle <name>` with no source (turning on one
+of your own bundles) and `--exclude` arrive with the real-machine preview; `--no-deps` is only
+available with `--copy`.
+
+**Follow** (the default) writes an `[[upstream]]` entry to `dots.toml` and pins the rev in
+`dots.lock`. No files are copied into your repo.
+
+```toml
+# dots.toml
+[[upstream]]
+alias  = "ofirgall"                        # the repo owner, or the directory of a local path
+url    = "github:ofirgall/dotfiles"
+follow = "main"                            # only when you gave a ref
+import = ["bundle:cli", "pkg:ghostty"]     # grows with every `dots add` from this source
+rename = { "pkg:ghostty" = "ghostty-ofir" }  # set by --as
+```
+
+```toml
+# dots.lock
+[[upstream]]
+alias = "ofirgall"
+rev = "<40 hex>"
+
+[[content]]
+item = "ofirgall:pkg:ghostty"              # also ofirgall:bundle:cli
+rev = "<40 hex>"
+tree = "<git tree id of packages/ghostty at that rev>"
+```
+
+The pinned rev is unpacked once, read-only, at `~/.local/share/dots/upstreams/<alias>/<rev>/`
+(from the mirror, never through git's checkout, so nothing from the source runs). Links and renders
+of followed files point into it, and it keeps working offline and when the source is gone. The
+imported items, and everything they need (a bundle's `include` and members, a package's
+`requires`), are in your resolved set on every machine that uses this repo, so `plan`, `apply`,
+`status` and `why` treat them like your own; they say where each came from. `why`, `status <pkg>`,
+`plan` and `apply` carry a `followed` object (`alias`, `url`, `rev`, `name`) in `--json`.
+
+- **Names.** A followed item is addressable as `<alias>:<name>` and by its bare name. A bare name
+  that a local item or another upstream already has is `name-collision`, naming both; `--as <name>`
+  (the `rename` key) moves the added item, and for an item it pulls in you add a `rename` entry by
+  hand. Nothing shadows silently.
+- **Customizing.** Your overrides (`overrides/packages/<name>/override.toml`) apply on top of the
+  upstream's effective definition. Files of a followed package cannot be `adopt`ed into the
+  checkout (`adopt-followed`): use `adopt --machine`, or take the package over with `eject`.
+- **Isolation.** Each upstream resolves on its own, with its own `[[upstream]]` entries (pinned by
+  the `dots.lock` committed in it, so a chain C -> B -> A is reproducible from C's lock) and its
+  committed `overrides/`. Its machine profiles, machine overrides and `platform_extra` never apply.
+  Upstreams that follow each other are `upstream-cycle`. The upstream's `dots.toml` (priorities,
+  tags, paths, provider definitions, platforms) is the lowest layer under yours, and its
+  `[settings]` values are the `upstream` scope of the settings precedence.
+- **Running it twice** changes nothing; adding another item from a source you follow extends its
+  entry and keeps its pin (`dots pull` moves pins).
+
+**Copy** (`--copy`) copies the item's directories into `packages/<name>/` (a bundle: its file and
+the packages it needs, from that repo) and records where they came from. A copy has no runtime
+dependency on the source:
+
+```toml
+[origin]
+repo = "github:ofirgall/dotfiles"
+path = "packages/ghostty"
+rev  = "<40 hex>"          # the merge base for later pulls
+tree = "<git tree id of that path at that rev>"
+```
+
+A package that uses `//` paths cannot be copied (`add-copy-blocked`). With `--as` a copied package
+is renamed (`name` is rewritten, `origin.path` keeps the source path). A name that already exists
+locally is `name-collision`.
+
+**Code and confirmation.** Both modes show the items to be added and the code review (see below);
+`--dry-run` stops there, `--yes` accepts it. Without `--yes`, an add whose review has code to read
+asks, or fails with `review-required` when there is no terminal; an add with no code asks a plain
+question, or fails with `confirmation-required`. `--commit` commits `dots.toml` and `dots.lock`
+(or the copied files) with `Dots-Op: add` and `Dots-Origin: <source>@<rev>` trailers.
+
+`--json` (`dots/add@1`, see `schemas/dots-add.schema.json`): `mode` (`follow`|`copy`), `kind`,
+`name`, `as`, `source` (`input`, `url`, `kind`, `ref`, `alias`, `rev`), `items` (each with `kind`,
+`name`, `as`, `description`, `explicit`, `scripts`, `hooks`), `counts`, `dry_run`, `applied`,
+`files`, `not_copied`, `commit` and the `review` object. A failed add has `data: {}`; its errors
+include `add-wrong-kind`, `add-item-not-found`, `name-collision`, `add-copy-blocked`,
+`add-option-unavailable`, `upstream-cycle`, `review-required`, `review-declined`.
+
+## Reviewing a source's code
+
+`dots add` and `dots pull` (v1.1) list every piece of code a source will run or install before
+anything is added, and `dots search`, `dots sources` and every preview run none of it. Scripts are
+**not sandboxed**: they run as you, with your permissions. The review is how you decide to trust
+them; `scripts = "deny"` is how you decline.
+
+What is listed, with its file, kind, line count and content hash:
+
+| kind | what |
+|---|---|
+| `script` | a `script` provider's `check`, `version`, `latest`, `install`, `upgrade`, `uninstall` (inline, or the file of the package it names), also in `[platform.*]` tables |
+| `fetch` | a script package's `fetch` download (URL and pinned hash) |
+| `hook` | `[hooks] pre_install`, `post_install`, `pre_files`, `post_files` |
+| `check` | the `check` command of a manual action |
+| `provider` | the commands of a declarative provider the source defines (`[providers.<id>]`) |
+| `build` | commands a plugin's manifest lists (`review = { manifest, commands }`) |
+| `env-source` | `[env] source`: scripts your shell will source |
+| `render` | an executable layer or source of a `render` file (it runs when rendered) |
+| `bin` | scripts the package deploys (`bin/`, `hooks/`, `scripts/`, shell files, executables) |
+| `skill` | every file of an agent skill |
+| `service` | a service unit file |
+
+Rows are numbered; in the prompt `v` (or `v 2`) opens that script in the pager (`ui.toml`
+`pager`; inline in the Plain tier) and the question comes back. New and changed code is listed
+first. Under `trust = "review"` (the default) it needs a confirmation: `y` accepts, Enter or `n`
+declines (`review-declined`), and without a terminal the command fails with `review-required`
+unless `--yes` is passed (read it first with `--dry-run --json`).
+
+### What a pull shows
+
+This machine records what you reviewed per upstream (`<state>/reviews/<alias>.json`: the rev and
+a `sha256` per item). A pull lists only what is `new`, `changed` (with a unified diff from the
+version you reviewed) or `removed`; unchanged code is one line. The diff needs the old revision in
+the local mirror; without it the whole new text is shown. The record is per machine on purpose:
+another machine that pulls the same lock has not reviewed that code and reviews all of it.
+
+### Per-source policies
+
+Set on the `[[upstream]]` entry in `dots.toml`:
+
+```toml
+[[upstream]]
+alias   = "friend"
+url     = "github:friend/dotfiles"
+trust   = "review"   # review (default) | trusted: list the code, ask nothing
+scripts = "deny"     # allow (default) | deny
+```
+
+`scripts = "deny"` keeps off the machine: packages that use a `script` provider, a `fetch`, a
+declarative provider the source defines (unless it has `review`, below), or a plugin whose manifest
+lists a command; and drops hooks, manual-action checks, env sources and render-time executables.
+Those items show `blocked-by-policy` in `status`. Skills, deployed scripts (`bin`) and service units
+are still reviewed, never blocked. A plugin provider with `review = { manifest, commands }` is
+refused only when its manifest lists a command (`scripts-denied`).
+
+### JSON
+
+`add` and `pull` carry one `review` object per source (`data.review`; the schema is
+`dots_core::commands::review_schema`):
+
+```json
+{
+  "source": "github:friend/dotfiles", "rev": "<40 hex>", "previous_rev": "<40 hex>|null",
+  "policy": { "trust": "review", "scripts": "allow" },
+  "packages": ["plugins"], "complete": true, "needs_confirmation": true,
+  "summary": { "new": 0, "changed": 1, "unchanged": 4, "removed": 0, "blocked": 0, "lines": 4 },
+  "items": [
+    { "key": "pkg:plugins/providers.script.install", "kind": "script", "package": "plugins",
+      "used_by": [], "path": "packages/plugins/install-plugins.sh",
+      "label": "providers.script.install", "origin": "file", "lines": 4,
+      "sha256": "sha256:…", "change": "changed", "blocked": false,
+      "previous": { "lines": 3, "sha256": "sha256:…" },
+      "diff": [ { "tag": "@", "text": "@@ -2,2 +2,3 @@" }, { "tag": "-", "text": "echo one" } ],
+      "text": "#!/bin/sh\n…", "truncated": false }
+  ],
+  "removed": [], "blocked_packages": [], "unread_plugins": []
+}
+```
+
+`items` are ordered changed, new, blocked, unchanged. `text` and `diff` are present for what must
+be read (new or changed, not blocked), so an agent can review without a terminal; `truncated` is
+true when `text` was cut at 256 KiB. `complete` is false when a plugin manifest could not be read
+(`unread_plugins`, warning `review-plugin-unreadable`): the commands of that plugin are not in the
+review.

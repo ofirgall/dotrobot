@@ -147,7 +147,10 @@ fn follow_a_bundle() {
     let toml = s.read("dots.toml");
     assert!(toml.contains("[[upstream]]"), "{toml}");
     assert!(toml.contains("alias = \"friend\""), "{toml}");
-    assert!(toml.contains(&format!("url = \"{}\"", path_of(&r))), "{toml}");
+    assert!(
+        toml.contains(&format!("url = \"{}\"", path_of(&r))),
+        "{toml}"
+    );
     assert!(toml.contains("import = [\"bundle:cli\"]"), "{toml}");
     let lock = s.read("dots.lock");
     assert!(
@@ -157,12 +160,12 @@ fn follow_a_bundle() {
     );
     assert!(lock.contains("item = \"friend:bundle:cli\""), "{lock}");
     assert!(lock.contains("item = \"friend:pkg:fd\""), "{lock}");
-    assert!(!s.repo.join("packages").exists(), "a follow copies no files");
+    assert!(
+        !s.repo.join("packages").exists(),
+        "a follow copies no files"
+    );
     // The pinned rev is unpacked under the data dir, immutably.
-    let checkout = s
-        .home
-        .join(".local/share/dots/upstreams/friend")
-        .join(&rev);
+    let checkout = s.home.join(".local/share/dots/upstreams/friend").join(&rev);
     assert!(checkout.join("packages/fd/package.toml").is_file());
 
     // The followed items are part of the resolved set, with provenance.
@@ -172,7 +175,10 @@ fn follow_a_bundle() {
     assert!(why.stdout.contains("friend @"), "{}", why.stdout);
     let (_, plan) = s.json(&["plan"]);
     let text = plan.to_string();
-    assert!(text.contains("\"fd\"") && text.contains("\"ripgrep\""), "{text}");
+    assert!(
+        text.contains("\"fd\"") && text.contains("\"ripgrep\""),
+        "{text}"
+    );
 
     // Following twice changes nothing.
     let again = s.add_json(&["add", "bundle", &src, "--yes"]).1;
@@ -185,7 +191,11 @@ fn follow_a_package_by_alias_extends_the_entry() {
     let s = sandbox();
     let r = friend(&s);
     let src = path_of(&r);
-    assert_eq!(s.run(&["add", "bundle", &format!("{src}:cli"), "--yes"]).code, 0);
+    assert_eq!(
+        s.run(&["add", "bundle", &format!("{src}:cli"), "--yes"])
+            .code,
+        0
+    );
     // The second add names the source by its alias; the entry grows, the pin stays.
     let before = s.read("dots.lock");
     r.write(
@@ -197,9 +207,20 @@ fn follow_a_package_by_alias_extends_the_entry() {
     assert_eq!(code, 0, "{doc:#}");
     let toml = s.read("dots.toml");
     assert_eq!(toml.matches("[[upstream]]").count(), 1, "{toml}");
-    assert!(toml.contains("\"bundle:cli\"") && toml.contains("\"pkg:ghostty\""), "{toml}");
+    assert!(
+        toml.contains("\"bundle:cli\"") && toml.contains("\"pkg:ghostty\""),
+        "{toml}"
+    );
     // The rev stayed where it was: `pull` moves it, `add` does not.
-    assert!(s.read("dots.lock").contains(&before.lines().find(|l| l.starts_with("rev = ")).unwrap().to_string()));
+    assert!(
+        s.read("dots.lock").contains(
+            &before
+                .lines()
+                .find(|l| l.starts_with("rev = "))
+                .unwrap()
+                .to_string()
+        )
+    );
     let show = s.run(&["why", "ghostty", "--color", "never"]);
     assert_eq!(show.code, 0, "{}{}", show.stdout, show.stderr);
 }
@@ -252,7 +273,10 @@ fn local_name_taken() {
     let why = s.run(&["why", "ghostty-friend", "--color", "never"]);
     assert_eq!(why.code, 0, "{}{}", why.stdout, why.stderr);
     // The local package is untouched, and the address `<alias>:<name>` works too.
-    assert!(s.read("packages/ghostty/package.toml").contains("name = \"ghostty\""));
+    assert!(
+        s.read("packages/ghostty/package.toml")
+            .contains("name = \"ghostty\"")
+    );
 }
 
 #[test]
@@ -262,10 +286,17 @@ fn two_upstreams_with_the_same_bare_name_collide() {
     let b = s.remote("other");
     b.write_dots_repo();
     b.commit("first");
-    assert_eq!(s.run(&["add", "bundle", &format!("{}:cli", path_of(&a)), "--yes"]).code, 0);
+    assert_eq!(
+        s.run(&["add", "bundle", &format!("{}:cli", path_of(&a)), "--yes"])
+            .code,
+        0
+    );
     let (code, doc) = s.add_json(&["add", "bundle", &format!("{}:cli", path_of(&b)), "--yes"]);
     assert_ne!(code, 0);
-    assert_eq!(codes(&doc), ["name-collision", "name-collision", "name-collision"]);
+    assert_eq!(
+        codes(&doc),
+        ["name-collision", "name-collision", "name-collision"]
+    );
     let msg = doc["errors"][0]["message"].as_str().unwrap();
     assert!(msg.contains("friend") && msg.contains("other"), "{msg}");
 }
@@ -354,7 +385,10 @@ fn upstreams_that_follow_each_other_are_an_error() {
     );
     b.write(
         "dots.lock",
-        &format!("schema = 1\n\n[[upstream]]\nalias = \"a\"\nrev = \"{}\"\n", a.head()),
+        &format!(
+            "schema = 1\n\n[[upstream]]\nalias = \"a\"\nrev = \"{}\"\n",
+            a.head()
+        ),
     );
     let b_rev = b.commit("b0");
     // A (a later commit) follows B back.
@@ -381,7 +415,8 @@ fn local_overrides_apply_on_top_of_followed_items() {
     let s = sandbox();
     let r = friend(&s);
     assert_eq!(
-        s.run(&["add", "pkg", &format!("{}:ghostty", path_of(&r)), "--yes"]).code,
+        s.run(&["add", "pkg", &format!("{}:ghostty", path_of(&r)), "--yes"])
+            .code,
         0
     );
     s.write(
@@ -417,7 +452,8 @@ fn a_followed_item_survives_the_source_going_away() {
     let s = sandbox();
     let r = friend(&s);
     assert_eq!(
-        s.run(&["add", "bundle", &format!("{}:cli", path_of(&r)), "--yes"]).code,
+        s.run(&["add", "bundle", &format!("{}:cli", path_of(&r)), "--yes"])
+            .code,
         0
     );
     std::fs::remove_dir_all(&r.dir).unwrap();
@@ -461,7 +497,10 @@ fn copy_a_package_with_origin() {
     assert_eq!(s.read("packages/ghostty/config"), "font-size = 13\n");
     let toml = s.read("packages/ghostty/package.toml");
     assert!(toml.contains("[origin]"), "{toml}");
-    assert!(toml.contains(&format!("repo = \"{}\"", path_of(&r))), "{toml}");
+    assert!(
+        toml.contains(&format!("repo = \"{}\"", path_of(&r))),
+        "{toml}"
+    );
     assert!(toml.contains("path = \"packages/ghostty\""), "{toml}");
     assert!(toml.contains(&format!("rev = \"{rev}\"")), "{toml}");
     let tree = r.git(&["rev-parse", "HEAD:packages/ghostty"]);
@@ -514,7 +553,13 @@ fn a_package_with_an_escape_hatch_path_cannot_be_copied() {
         "schema = 1\nname = \"zsh\"\n\n[[files]]\ndst = \"~/.zshrc\"\nsrc = \"//shared/rc\"\nmode = \"link\"\n",
     );
     r.commit("first");
-    let (code, doc) = s.add_json(&["add", "pkg", &format!("{}:zsh", path_of(&r)), "--copy", "--yes"]);
+    let (code, doc) = s.add_json(&[
+        "add",
+        "pkg",
+        &format!("{}:zsh", path_of(&r)),
+        "--copy",
+        "--yes",
+    ]);
     assert_ne!(code, 0);
     assert_eq!(codes(&doc), ["add-copy-blocked"]);
     assert!(!s.repo.join("packages").exists());
@@ -531,7 +576,10 @@ fn source_disappears() {
         "schema = 1\nbundles = [\"mine\"]\n",
     )
     .unwrap();
-    s.write("bundles/mine.toml", "schema = 1\npackages = [\"ghostty\"]\n");
+    s.write(
+        "bundles/mine.toml",
+        "schema = 1\npackages = [\"ghostty\"]\n",
+    );
     assert_eq!(s.run(&["apply", "--yes"]).code, 0);
     // The source repo is deleted, and with it the mirror's only origin.
     std::fs::remove_dir_all(&r.dir).unwrap();
@@ -564,4 +612,87 @@ fn a_source_without_dots_toml_is_not_a_dots_repo() {
     let (code, doc) = s.add_json(&["add", "bundle", &format!("{}:cli", path_of(&r)), "--yes"]);
     assert_ne!(code, 0);
     assert_eq!(codes(&doc), ["source-not-dots-repo"]);
+}
+
+// ------------------------------------------------------------------ review
+
+/// A source with a package that runs a script (`install.sh`).
+fn scripted(s: &Sandbox) -> GitRepo {
+    let r = s.remote("scripted");
+    r.write("dots.toml", "schema = 1\nname = \"scripted\"\n");
+    r.write(
+        "bundles/tools.toml",
+        "schema = 1\npackages = [\"tool\", \"plain\"]\n",
+    );
+    r.write(
+        "packages/tool/package.toml",
+        "schema = 1\nname = \"tool\"\nbin = \"tool\"\n\n[providers.script]\ninstall = \"sh install.sh\"\n",
+    );
+    r.write("packages/tool/install.sh", "echo one\necho two\n");
+    r.write(
+        "packages/plain/package.toml",
+        "schema = 1\nname = \"plain\"\n",
+    );
+    r.commit("first");
+    r
+}
+
+#[test]
+fn add_lists_a_script_with_its_lines_and_yes_accepts() {
+    let s = sandbox();
+    let r = scripted(&s);
+    let src = format!("{}:tools", path_of(&r));
+    let (code, doc) = s.add_json(&["add", "bundle", &src, "--dry-run"]);
+    assert_eq!(code, 0, "{doc:#}");
+    let items = doc["data"]["review"]["items"].as_array().unwrap();
+    assert!(
+        items.iter().any(|i| i["kind"] == "script"
+            && i["key"].as_str().is_some_and(|k| k.contains("tool"))
+            && i["lines"].as_u64().is_some_and(|n| n >= 1)
+            && i["change"] == "new"),
+        "{items:#?}"
+    );
+    let (code, doc) = s.add_json(&["add", "bundle", &src, "--yes"]);
+    assert_eq!(code, 0, "{doc:#}");
+    // The machine remembers what it reviewed.
+    let record = s.home.join(".local/state/dots/reviews/scripted.json");
+    assert!(record.is_file(), "{}", record.display());
+}
+
+#[test]
+fn add_without_a_terminal_or_yes_needs_a_review() {
+    let s = sandbox();
+    let r = scripted(&s);
+    let (code, doc) = s.add_json(&["add", "bundle", &format!("{}:tools", path_of(&r))]);
+    assert_ne!(code, 0);
+    assert_eq!(codes(&doc), ["review-required"]);
+    assert!(!s.repo.join("dots.lock").exists());
+}
+
+#[test]
+fn scripts_deny_blocks_a_script_package() {
+    let s = sandbox();
+    let r = scripted(&s);
+    assert_eq!(
+        s.run(&["add", "bundle", &format!("{}:tools", path_of(&r)), "--yes"])
+            .code,
+        0
+    );
+    // The user sets the policy on the entry.
+    let toml = s
+        .read("dots.toml")
+        .replace("import = ", "scripts = \"deny\"\nimport = ");
+    s.write("dots.toml", &toml);
+    let why = s.run(&["why", "tool", "--color", "never"]);
+    assert!(
+        why.stdout.contains("blocked-by-policy"),
+        "{}{}",
+        why.stdout,
+        why.stderr
+    );
+    let st = s.run(&["status", "tool", "--color", "never"]);
+    assert!(st.stdout.contains("blocked-by-policy"), "{}", st.stdout);
+    // The declarative package of the same bundle is untouched.
+    let why = s.run(&["why", "plain", "--color", "never"]);
+    assert!(why.stdout.contains("active"), "{}", why.stdout);
 }

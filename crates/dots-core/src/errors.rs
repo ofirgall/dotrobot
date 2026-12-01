@@ -493,6 +493,30 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "upstream-policy-invalid",
+        "`{key} = \"{value}\"` on the upstream `{alias}` is not a policy dots knows",
+        "`trust` is `review` (the default) or `trusted`; `scripts` is `allow` (the default) or `deny`.",
+        []
+    ),
+    def!(
+        "review-required",
+        "{source} has {count} piece(s) of code you have not reviewed, and there is no terminal to ask on",
+        "Read them with `--dry-run` (add `--json` for the full text), then pass `--yes` to accept them.",
+        []
+    ),
+    def!(
+        "review-declined",
+        "the code from {source} was not approved; nothing was changed",
+        "Run the command again to review it, or set `scripts = \"deny\"` on the upstream to drop its scripts and hooks.",
+        []
+    ),
+    def!(
+        "review-plugin-unreadable",
+        "could not read the plugin manifest of `{package}` ({provider}): {detail}",
+        "The commands its install runs are not in the review. Check the network, or review the plugin by hand before confirming.",
+        []
+    ),
+    def!(
         "bad-root-range",
         "`{value}` does not name two roots",
         "Write it as `<a>..<b>`, for example `dots diff main..try-zellij`.",

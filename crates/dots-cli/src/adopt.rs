@@ -116,12 +116,11 @@ pub fn run(ctx: &Context, a: &Args) -> Report {
     // A followed package lives in the pinned checkout, which is never edited: keep a change on
     // this machine, or take the package over with `eject`.
     if !a.machine
-        && let Some(f) = l
-            .rc
-            .repo
-            .packages
-            .get(&file.package)
-            .and_then(|p| p.followed.as_ref())
+        && let Some(f) =
+            l.rc.repo
+                .packages
+                .get(&file.package)
+                .and_then(|p| p.followed.as_ref())
     {
         return fail(Diagnostic::from_code(
             "adopt-followed",
