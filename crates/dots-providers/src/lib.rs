@@ -31,7 +31,8 @@ pub mod vscode_ext;
 pub mod winget;
 pub use fetch::{CurlFetcher, Fetcher};
 pub use runner::{
-    CachingRunner, Cmd, DEFAULT_TIMEOUT, LineSink, Output, RealRunner, Runner, Stdin, with_line_sink, with_tty,
+    CachingRunner, Cmd, DEFAULT_TIMEOUT, LineSink, Output, RealRunner, Runner, Stdin,
+    with_line_sink, with_tty,
 };
 
 /// Default timeout of the read-only questions asked while planning (a package's `check`,

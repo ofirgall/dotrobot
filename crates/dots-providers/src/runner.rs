@@ -702,7 +702,6 @@ mod tests {
     }
 }
 
-
 /// Answers [`Cmd::cacheable`] commands from `<dir>/<key>.json` while the answer is younger
 /// than `ttl`, and asks `inner` (storing the answer) otherwise. Used by the read-only reports
 /// only, so what they show is as old as the installed-version cache; `apply` and `upgrade`
@@ -754,7 +753,8 @@ impl CachingRunner {
     }
 
     fn load(&self, path: &std::path::Path, cmd: &Cmd) -> Option<Output> {
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
         if v.get("cmd")?.as_str()? != cmd.line() {
             return None;
         }

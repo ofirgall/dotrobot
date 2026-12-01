@@ -785,3 +785,24 @@ fn bootstrap_line() -> String {
         .join("com.x.a.plist");
     format!("bootstrap gui/501 {}", plist.display())
 }
+
+// ------------------------------------------------------------------ cacheable reads
+
+/// What `observe` asks is a read-only question a report may answer from its cache; the
+/// commands that change a service never are.
+#[test]
+fn observing_asks_cacheable_questions_and_changing_asks_none() {
+    let r = RecordingRunner::new();
+    r.on(
+        &["/opt/homebrew/bin/brew", "services", "list", "--json"],
+        Output::ok(r#"[{"name":"sketchybar","status":"none","user":null,"file":null}]"#),
+    );
+    let s = svc("sketchybar", "sketchybar", Manager::Brew);
+    let st = observe(&sys(&r), std::slice::from_ref(&s)).unwrap();
+    let cmds = r.commands();
+    assert_eq!(cmds.len(), 1);
+    assert!(cmds[0].cacheable, "{:?}", cmds[0].line());
+    let steps = plan(&sys(&r), std::slice::from_ref(&s), &st, &none());
+    assert_eq!(steps.len(), 1, "the plan has the start step");
+    assert_eq!(r.count(), 1, "planning ran nothing else");
+}

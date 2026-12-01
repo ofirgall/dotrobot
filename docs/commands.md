@@ -85,12 +85,14 @@ These fields exist so a person (or the `dots ui` view) can walk the repo without
 |---|---|---|---|
 | Installed versions | `~/.cache/dots/installed/<provider>.json` | 15 minutes | `[cache] installed` |
 | Latest versions | `~/.cache/dots/latest/<provider>.json` | 6 hours | `[cache] latest` |
+| Provider probes: availability (`pi --version`), service managers (`brew services list`), dependency roots (`brew info --installed`) | `~/.cache/dots/probes/<hash>.json`, one file per command | 15 minutes | `[cache] installed` |
 
 - Durations are a number and a unit: `30s`, `15m`, `6h`, `1d`. An invalid value is reported with the file and line, and the defaults are used.
 - `status` (summary, `--all`, `<pkg>`) and the bare `dots` screen use fresh installed answers and never fetch latest versions. `outdated` fetches the latest versions whose cache is older than the TTL.
-- `plan` and `apply` always read the live state. `apply` and `upgrade` replace the installed cache of the providers they ran, so the next `status` shows the change even within the TTL.
+- `doctor`, `todo` (the list), `bins`, `which` and `why` read the same caches, so a warm `dots status` takes a fraction of a second even with hundreds of packages. All of them but `why` take `--refresh`.
+- `plan` and `apply` always read the live state. `apply` and `upgrade` replace the installed cache of the providers they ran and empty the probe cache, so the next report shows the change even within the TTL; `adopt` and `restore` empty the probe cache too.
 - `--json` of both commands has `checked_at: { "installed": <RFC 3339 UTC or null>, "latest": <RFC 3339 UTC or null> }`: the oldest fetch time among the cached answers the report used.
-- `dots status --refresh` and `dots outdated --refresh` ignore both TTLs, ask the providers again and rewrite the caches (`--offline` skips the latest-version fetch).
+- `--refresh` (on `status`, `outdated`, `doctor`, `todo`, `bins`, `which`) ignores every TTL, ask the providers again and rewrite the caches (`--offline` skips the latest-version fetch).
 
 ## `dots apply`, `dots upgrade` and sudo steps
 

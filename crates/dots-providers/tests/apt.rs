@@ -1355,3 +1355,19 @@ fn removal_collateral_lists_the_other_packages_a_simulated_remove_would_take() {
     let plan = p.plan(&[op(OpKind::Install, "jq", None)]).unwrap();
     assert!(p.removal_collateral(&ctx, &plan[0]).unwrap().is_empty());
 }
+
+#[test]
+fn roots_is_a_cacheable_question() {
+    let rec = Arc::new(dots_testkit::RecordingRunner::wrapping(FakeApt::new(
+        "2404",
+    )));
+    let ctx = Ctx {
+        runner: rec.clone(),
+        ..Ctx::default()
+    };
+    let _ = AptProvider::new().roots(&ctx);
+    let cmds = rec.commands();
+    assert_eq!(cmds.len(), 1);
+    assert!(cmds[0].line().contains("apt-mark showmanual"));
+    assert!(cmds[0].cacheable);
+}

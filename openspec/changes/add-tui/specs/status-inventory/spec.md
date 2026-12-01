@@ -48,8 +48,19 @@ Installed versions read from providers SHALL be cached per provider with a TTL (
 - **WHEN** `dots apply` installs a brew package
 - **THEN** the next `dots status` shows it installed, even within the TTL
 
+### Requirement: Probe cache
+The read-only reports SHALL also cache provider availability probes, service-manager state and provider dependency roots, under the installed-version TTL and `--refresh`. Every `apply`, `upgrade`, `adopt` and `restore` SHALL invalidate them when it ends; `plan` and `apply` SHALL always ask the live state.
+
+#### Scenario: Warm probes
+- **WHEN** `dots status` ran 5 minutes ago and `dots doctor`, `dots todo` or `dots status --all` runs
+- **THEN** no provider availability probe, service-manager listing or dependency listing is run
+
+#### Scenario: Apply invalidates probes
+- **WHEN** `dots apply` ends, within the TTL of an availability probe
+- **THEN** the next report runs the probe again
+
 ### Requirement: Data age and refresh
-Reports that use cached data (`status`, `outdated`) SHALL include `checked_at` (RFC 3339) for installed and latest versions. `--refresh` on `status` and `outdated` SHALL ignore every TTL. The TTLs SHALL be configurable in `ui.toml` `[cache]` (`installed`, `latest`), as durations like `15m` or `6h`.
+Reports that use cached data (`status`, `outdated`) SHALL include `checked_at` (RFC 3339) for installed and latest versions. `--refresh` on `status`, `outdated`, `doctor`, `todo`, `bins` and `which` SHALL ignore every TTL, including the one of the probe answers. The TTLs SHALL be configurable in `ui.toml` `[cache]` (`installed`, `latest`), as durations like `15m` or `6h`.
 
 #### Scenario: Forced refresh
 - **WHEN** `dots status --refresh` runs within the TTL
