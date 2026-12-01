@@ -62,7 +62,12 @@ pub fn run_hidden(words: &[String]) -> i32 {
         ..Default::default()
     };
     let dirs = Dirs::resolve(opts.home.as_deref(), &dots_core::ProcessEnv);
-    let ctx = Context { opts, dirs };
+    // Completion never fails: offer what the repo has, whatever dots it asks for.
+    let ctx = Context {
+        opts,
+        dirs,
+        any_dots_version: true,
+    };
     let vals = Values::for_context(&ctx);
     let mut root = crate::cli::command();
     root.build();

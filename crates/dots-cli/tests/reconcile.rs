@@ -199,6 +199,86 @@ fn apply_without_yes_fails_fast_when_it_cannot_ask() {
     assert_eq!(run(&b, &["apply"]).code, 1);
 }
 
+/// terminal-ui "Non-TTY confirmation": `echo | dots apply` says, in words, what to pass.
+#[test]
+fn a_piped_apply_says_confirmation_required_pass_yes() {
+    let b = sandbox(&[("hello", "", &touch("hello"))]);
+    let o = cmd(&b, &["apply", "--color", "never"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // `echo |`: one line on stdin, then end of file.
+    {
+        use std::io::Write;
+        let mut stdin = o.stdin.as_ref().unwrap();
+        let _ = stdin.write_all(b"\n");
+    }
+    let o = o.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(err.contains("confirmation required: pass --yes"), "{err}");
+    assert!(!b.home.join("hello.installed").exists());
+}
+
+/// reconcile-engine "One package fails": the summary carries the failed step's log tail and
+/// where the full log is.
+#[test]
+fn a_failed_package_shows_its_log_tail_in_the_summary() {
+    let b = sandbox(&[
+        ("bad", "", "echo boom-from-bad >&2; exit 3"),
+        ("good", "", &touch("good")),
+    ]);
+    let o = run(&b, &["apply", "--yes", "--color", "never"]);
+    assert_eq!(o.code, 1, "{}{}", o.stdout, o.stderr);
+    let all = format!("{}{}", o.stdout, o.stderr);
+    assert!(all.contains("boom-from-bad"), "{all}");
+    assert!(all.contains("logs"), "the log path is named: {all}");
+    assert!(b.home.join("good.installed").exists());
+}
+
+/// repo-schema "dots version too old": a repo with `requires_dots` above this binary stops
+/// every command but `--version` and `doctor`.
+#[test]
+fn a_repo_for_a_newer_dots_stops_every_command_but_version_and_doctor() {
+    let b = sandbox(&[("hello", "", &touch("hello"))]);
+    write(
+        &b.tmp.path().join("repo/dots.toml"),
+        "schema = 1\nname = \"t\"\nrequires_dots = \">=99.0\"\n",
+    );
+    for args in [
+        &["status"][..],
+        &["plan"],
+        &["apply", "--yes"],
+        &["lint"],
+        &["why", "hello"],
+        &["todo"],
+        &["config", "list"],
+    ] {
+        let mut a = args.to_vec();
+        a.push("--json");
+        let o = run(&b, &a);
+        assert_eq!(o.code, 1, "{args:?}: {} {}", o.stdout, o.stderr);
+        let d = json(&o);
+        assert_eq!(d["errors"][0]["code"], "dots-too-old", "{args:?}: {d}");
+        let msg = d["errors"][0]["message"].as_str().unwrap();
+        assert!(msg.contains(">=99.0"), "{msg}");
+    }
+    assert!(!b.home.join("hello.installed").exists());
+    assert_eq!(run(&b, &["--version"]).code, 0);
+    let o = run(&b, &["doctor", "--json"]);
+    let d = json(&o);
+    let codes: Vec<&str> = d["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["code"].as_str())
+        .collect();
+    assert!(!codes.contains(&"dots-too-old"), "doctor still runs: {d}");
+    assert!(d["data"].is_object(), "doctor reports: {d}");
+}
+
 #[test]
 fn apply_dry_run_changes_nothing() {
     let b = sandbox(&[("hello", "", &touch("hello"))]);

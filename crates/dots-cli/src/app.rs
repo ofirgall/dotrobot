@@ -17,6 +17,9 @@ use crate::handlers;
 pub struct Context {
     pub opts: GlobalOptions,
     pub dirs: Dirs,
+    /// Load a repo whose `requires_dots` this binary does not meet (`dots doctor` only); every
+    /// other command fails with `dots-too-old`.
+    pub any_dots_version: bool,
 }
 
 /// The subcommand and its arguments, without the program name or global flags.
@@ -61,7 +64,12 @@ pub fn run(args: Vec<OsString>) -> i32 {
     dots_engine::set_command(command_line(&args));
     let opts = cli.global.to_options();
     let dirs = Dirs::resolve(opts.home.as_deref(), &env);
-    let ctx = Context { opts, dirs };
+    let any_dots_version = matches!(cli.command, Some(cli::Cmd::Doctor { .. }));
+    let ctx = Context {
+        opts,
+        dirs,
+        any_dots_version,
+    };
     // After parsing, so `--help` and `--version` still work under sudo.
     if let Some(user) = crate::sudo_guard::refuse_for(&crate::sudo_guard::Started {
         root: crate::settings_phase::running_as_root(),

@@ -251,7 +251,11 @@ impl Backend for CliBackend {
         opts.color = Some(ColorChoice::Never);
         let env = ProcessEnv;
         let dirs = Dirs::resolve(opts.home.as_deref(), &env);
-        let ctx = Context { opts, dirs };
+        let ctx = Context {
+            opts,
+            dirs,
+            any_dots_version: name == "doctor",
+        };
         if matches!(name, "adopt" | "remove" | "restore")
             && let Some(d) = crate::elevation::refuse(&ctx.dirs, &env)
         {
