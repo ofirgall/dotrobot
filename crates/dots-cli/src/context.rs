@@ -194,6 +194,14 @@ pub fn load_repo(
     match Repo::load(&m.root) {
         Ok(l) => {
             m.warnings.extend(l.warnings);
+            // `requires_dots`: a repo for a newer dots stops every command but `doctor`, which
+            // reports it as a warning.
+            if let Some(d) = l.value.check_dots_version(env!("CARGO_PKG_VERSION")) {
+                if !ctx.any_dots_version {
+                    return Err((vec![d], m.warnings));
+                }
+                m.warnings.push(d);
+            }
             let unknown = crate::providers::declared_table_errors(&l.value);
             if !unknown.is_empty() {
                 return Err((unknown, m.warnings));

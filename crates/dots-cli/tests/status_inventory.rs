@@ -514,6 +514,23 @@ fn an_unknown_installed_version_is_not_drift() {
     assert_eq!(std::fs::read_to_string(&lock).unwrap(), locked);
 }
 
+/// status-inventory "Provider reason": with `sudo = false`, a provider that needs root is
+/// skipped, and the deep view says so (`<provider> skipped: needs root`). The spec's example is
+/// apt; a root script is the same rule on any host.
+#[test]
+fn the_deep_view_says_a_provider_was_skipped_because_it_needs_root() {
+    let mut pkg = script("tool", "1.0.0", "");
+    pkg.1.push_str("needs_root = true\n");
+    let b = sandbox(&[pkg], "[facts]\nsudo = false\n");
+    let o = run(&b, &["status", "tool", "--color", "never"]);
+    assert!(
+        o.stdout.contains("script skipped: needs root"),
+        "{}{}",
+        o.stdout,
+        o.stderr
+    );
+}
+
 /// Bug 35: a package that waits on sudo says so, and hints the command that runs it (a plain
 /// `dots apply` skips it).
 #[test]
