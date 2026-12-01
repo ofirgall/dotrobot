@@ -111,7 +111,12 @@ jobs:
           # A tag with a suffix (v1.0.0-rc.1) is a pre-release: `releases/latest` keeps pointing at the last final one.
           pre=""
           case "${{ github.ref_name }}" in *-*) pre="--prerelease" ;; esac
-          gh release create "${{ github.ref_name }}" dist/* \
+          # Notes come from the matching "## vX.Y.Z" section of CHANGELOG.md; without one, GitHub generates them.
+          tag="${{ github.ref_name }}"
+          ver="${tag%%-*}"
+          awk -v h="## $ver" '$0 == h {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then notes="--notes-file notes.md"; else notes="--generate-notes"; fi
+          gh release create "$tag" dist/* \
             --repo "${{ github.repository }}" \
-            --title "${{ github.ref_name }}" \
-            --generate-notes $pre
+            --title "$tag" \
+            $notes $pre

@@ -1,0 +1,11 @@
+# Changelog
+
+## v1.0.0
+
+`dots` describes a machine once (packages, config files, settings) and makes any machine match it. Every change starts with a plan you can read first.
+
+- Supported on macOS and Ubuntu/Debian. Packages come from brew, apt, cargo, uv and more; files are linked or generated; a journal records every run.
+- `dots ui` opens a full-screen view of bundles, packages, files, todos and history. Every action is one key away.
+- Slow reads (`doctor`, `todo`, `bins`, `which`, outdated checks) are cached. `--refresh` (Ctrl-r in the UI) bypasses the cache.
+- Windows is a preview. The winget and scoop providers, the hardlink and junction fallback, `env.ps1`, the Developer Mode hint and the elevated-shell refusal are in the binary, but none of it is verified on a real machine, and CI does not build on Windows yet. Full support is tracked in the OpenSpec change `full-windows-support`.
+- Sharing (`add`, `search`, `sources`, `follow`, `pull`) comes in v1.1. The commands exist in `--help` but are not usable yet.

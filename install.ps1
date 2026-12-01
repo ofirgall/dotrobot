@@ -28,6 +28,7 @@ function Install-Dots {
     $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("dots-install-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
+        Write-Host 'dots installer: note: Windows support is a preview in v1.0.0 (not verified on a real machine yet)'
         Write-Host "dots installer: downloading $asset from $base"
         Invoke-WebRequest -Uri "$base/$asset" -OutFile (Join-Path $tmp $asset) -UseBasicParsing
         Invoke-WebRequest -Uri "$base/SHA256SUMS" -OutFile (Join-Path $tmp 'SHA256SUMS') -UseBasicParsing
