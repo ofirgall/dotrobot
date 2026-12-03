@@ -493,6 +493,54 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "eject-target-unknown",
+        "no followed item matches `{target}`{known}",
+        "Use `pkg:<name>`, `bundle:<name>` or `<alias>:<name>`; `dots sources` lists what you follow.",
+        []
+    ),
+    def!(
+        "eject-not-followed",
+        "{item} is not followed from a source: {detail}",
+        "Only an item imported from a source can be ejected. `dots uneject` turns a copy back into a followed item.",
+        []
+    ),
+    def!(
+        "eject-through-chain",
+        "{item} reaches you through the upstream of `{alias}`, not from `{alias}` itself ({detail})",
+        "Eject it from the source that holds it, or add that source yourself with `dots add`.",
+        []
+    ),
+    def!(
+        "eject-changed-effective",
+        "ejecting {item} would change what it resolves to ({detail}); nothing was written",
+        "This is a bug in dots. Please report it with the item and its source; `dots override diff {item}` shows the effective object.",
+        []
+    ),
+    def!(
+        "uneject-target-unknown",
+        "no copy matches `{target}`{known}",
+        "Use `pkg:<name>` or `bundle:<name>` of an item with an `[origin]`; `dots sources` lists the copies.",
+        []
+    ),
+    def!(
+        "uneject-not-a-copy",
+        "{item} is not a copy of a source: {detail}",
+        "Only an item with a complete `[origin]` (made by `dots add --copy` or `dots eject`) can be followed again.",
+        []
+    ),
+    def!(
+        "uneject-not-expressible",
+        "{item} has {count} edit(s) that overrides cannot express: {edits}",
+        "Undo those edits to follow {item} again, or keep the copy (`dots pull` merges upstream changes into it).",
+        []
+    ),
+    def!(
+        "uneject-changed-effective",
+        "following {item} again would change what it resolves to ({detail}); nothing was written",
+        "Keep the copy, or pull it first (`dots pull {item}`) so it matches the pinned revision, then retry.",
+        []
+    ),
+    def!(
         "upstream-import-invalid",
         "`{import}` in `[[upstream]]` `{alias}` is not `bundle:<name>` or `pkg:<name>`",
         "Fix the `import` list in dots.toml.",

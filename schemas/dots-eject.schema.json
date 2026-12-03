@@ -3,6 +3,124 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "data": {
+      "properties": {
+        "action": {
+          "enum": [
+            "eject"
+          ]
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "folded": {
+          "items": {
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "scope": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "file",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "item": {
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "bundle",
+                "package"
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "key",
+            "name",
+            "address"
+          ],
+          "type": "object"
+        },
+        "kept": {
+          "description": "Overrides that still apply to the local item: machine and profile scopes, and per-file layers.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "regenerated": {
+          "type": "boolean"
+        },
+        "removed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "properties": {
+            "alias": {
+              "type": "string"
+            },
+            "new_entry": {
+              "type": "boolean"
+            },
+            "path": {
+              "type": "string"
+            },
+            "rev": {
+              "type": "string"
+            },
+            "tree": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "alias",
+            "url",
+            "rev",
+            "path",
+            "tree"
+          ],
+          "type": "object"
+        }
+      },
       "type": "object"
     },
     "errors": {

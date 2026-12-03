@@ -430,6 +430,46 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: {item} has {count} file(s) with merge conflicts: {files}
 - Hint: Edit them to remove the `<<<<<<<` markers; the item is already recorded at the new revision.
 
+## `eject-target-unknown`
+
+- Message: no followed item matches `{target}`{known}
+- Hint: Use `pkg:<name>`, `bundle:<name>` or `<alias>:<name>`; `dots sources` lists what you follow.
+
+## `eject-not-followed`
+
+- Message: {item} is not followed from a source: {detail}
+- Hint: Only an item imported from a source can be ejected. `dots uneject` turns a copy back into a followed item.
+
+## `eject-through-chain`
+
+- Message: {item} reaches you through the upstream of `{alias}`, not from `{alias}` itself ({detail})
+- Hint: Eject it from the source that holds it, or add that source yourself with `dots add`.
+
+## `eject-changed-effective`
+
+- Message: ejecting {item} would change what it resolves to ({detail}); nothing was written
+- Hint: This is a bug in dots. Please report it with the item and its source; `dots override diff {item}` shows the effective object.
+
+## `uneject-target-unknown`
+
+- Message: no copy matches `{target}`{known}
+- Hint: Use `pkg:<name>` or `bundle:<name>` of an item with an `[origin]`; `dots sources` lists the copies.
+
+## `uneject-not-a-copy`
+
+- Message: {item} is not a copy of a source: {detail}
+- Hint: Only an item with a complete `[origin]` (made by `dots add --copy` or `dots eject`) can be followed again.
+
+## `uneject-not-expressible`
+
+- Message: {item} has {count} edit(s) that overrides cannot express: {edits}
+- Hint: Undo those edits to follow {item} again, or keep the copy (`dots pull` merges upstream changes into it).
+
+## `uneject-changed-effective`
+
+- Message: following {item} again would change what it resolves to ({detail}); nothing was written
+- Hint: Keep the copy, or pull it first (`dots pull {item}`) so it matches the pinned revision, then retry.
+
 ## `upstream-import-invalid`
 
 - Message: `{import}` in `[[upstream]]` `{alias}` is not `bundle:<name>` or `pkg:<name>`

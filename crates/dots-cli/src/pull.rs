@@ -1044,9 +1044,9 @@ fn follow_block(
 // ------------------------------------------------------------------ copies
 
 /// One file of an item: its bytes and whether it is executable.
-type Files = BTreeMap<String, (Vec<u8>, bool)>;
+pub(crate) type Files = BTreeMap<String, (Vec<u8>, bool)>;
 
-fn read_dir_files(root: &Path, rel: &str, out: &mut Files) {
+pub(crate) fn read_dir_files(root: &Path, rel: &str, out: &mut Files) {
     let Ok(rd) = std::fs::read_dir(root.join(rel)) else {
         return;
     };
@@ -1072,19 +1072,19 @@ fn read_dir_files(root: &Path, rel: &str, out: &mut Files) {
 }
 
 #[cfg(unix)]
-fn is_exec(p: &Path) -> bool {
+pub(crate) fn is_exec(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(p).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
 }
 
 #[cfg(not(unix))]
-fn is_exec(_: &Path) -> bool {
+pub(crate) fn is_exec(_: &Path) -> bool {
     false
 }
 
 /// An item of an unpacked source: a package directory (files keyed by relative path) or a
 /// bundle file (one entry, keyed `""`).
-fn read_item(tree: &tempfile::TempDir, origin_path: &str) -> Files {
+pub(crate) fn read_item(tree: &tempfile::TempDir, origin_path: &str) -> Files {
     let p = tree.path().join(origin_path);
     let mut out = Files::new();
     if p.is_dir() {
@@ -1095,7 +1095,7 @@ fn read_item(tree: &tempfile::TempDir, origin_path: &str) -> Files {
     out
 }
 
-fn read_local(c: &Copy) -> Files {
+pub(crate) fn read_local(c: &Copy) -> Files {
     let mut out = Files::new();
     if c.kind == ItemKind::Package {
         read_dir_files(&c.path, "", &mut out);

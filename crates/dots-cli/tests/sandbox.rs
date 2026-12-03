@@ -54,6 +54,6 @@ fn smoke_golden_help() {
 }
 
 #[test]
-fn golden_not_implemented_stub() {
-    golden().snapshot("eject-stub", &["eject", "fd"]);
+fn golden_error_envelope() {
+    golden().snapshot("eject-not-initialized", &["eject", "fd"]);
 }

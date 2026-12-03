@@ -1,0 +1,5 @@
+exit: 1
+--- stdout ---
+--- stderr ---
+error[not-initialized]: no dots repo at <SANDBOX>/home/dotfiles
+  -> Run `dots init` to set this machine up, or `dots init --from <source>` to clone your repo.

@@ -92,6 +92,10 @@ pub struct Upstream {
     /// although an import brings them in (`dots add --exclude`). They are excluded like the
     /// machine's `exclude`; a package that another imported one requires is an error.
     pub exclude: Vec<String>,
+    /// Items (`pkg:<name>`, `bundle:<name>`, by name in the upstream) taken over with
+    /// `dots eject`: a local copy with the same key supplies them, the upstream no longer does.
+    /// An entry with no local copy is followed as before.
+    pub ejected: Vec<String>,
     pub trust: Option<String>,
     pub scripts: Option<String>,
     pub integrity: Option<String>,

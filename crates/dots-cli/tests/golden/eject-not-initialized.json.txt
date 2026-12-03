@@ -1,0 +1,17 @@
+exit: 1
+--- stdout ---
+{
+  "data": {},
+  "errors": [
+    {
+      "code": "not-initialized",
+      "hint": "Run `dots init` to set this machine up, or `dots init --from <source>` to clone your repo.",
+      "message": "no dots repo at <SANDBOX>/home/dotfiles",
+      "provenance": []
+    }
+  ],
+  "ok": false,
+  "schema": "dots/eject@1",
+  "warnings": []
+}
+--- stderr ---

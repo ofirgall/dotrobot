@@ -638,6 +638,48 @@ carry on. Nothing from a source runs: trees come from the mirror's object databa
 up-to-date|blocked|unreachable|not-cached|error`, `items`, `blockers`, `review`), `applied`,
 `files`, `commit`.
 
+## `dots eject` and `dots uneject`
+
+`dots eject <address> [--dry-run] [--commit]` turns a followed package or bundle into a copy of
+your own. The address is `pkg:<name>`, `bundle:<name>`, `<alias>:<name>` or a bare name. It writes
+`packages/<key>/` (or `bundles/<key>.toml`) with the source's files at the pinned rev and the
+effective definition: the source's file, its committed `overrides/`, your `--as` rename and this
+repo's `overrides/` of the item folded in (`platform` tables stay as tables). `[origin]` records
+the source, path, rev and tree, so `dots pull <item>` merges later upstream changes into it. The
+`[[upstream]]` entry gets the item in `ejected = ["pkg:<name>"]` (the source stops supplying it;
+the rest of the import is untouched, so a bundle's other members stay followed), its `[[content]]`
+row leaves `dots.lock`, and the folded `overrides/.../override.toml` is deleted. Profile and
+machine overrides and per-file layers (`overrides/packages/<pkg>/files/...`) keep applying to the
+local item. When nothing was overridden the file is copied byte for byte; otherwise it is
+rewritten from the merged definition (comments are not kept, `regenerated: true`). After writing,
+dots checks the item resolves to exactly what it did and rolls everything back if not
+(`eject-changed-effective`). An item that reaches you through the source's own upstream cannot be
+ejected (`eject-through-chain`), and one that is not followed is `eject-not-followed`.
+
+`dots uneject <address> [--dry-run] [--commit]` follows the source again. The copy is compared with
+the source at its `[origin]` rev. Every file besides `package.toml` must be unchanged: a changed,
+added or removed file (a linked config you edited, say) is a free-text edit and makes `uneject`
+refuse with `uneject-not-expressible`, showing each edit with its diff. Edits of the definition
+(changed values, added or removed `files`, settings, providers; a dropped plain key and a rename
+cannot be expressed) become one repo override at `overrides/packages/<key>/override.toml` (or
+`overrides/bundles/<key>.toml`), replacing an override that was there. The copy is deleted, the
+item leaves `ejected` (or, for a plain `add --copy` copy, a new `[[upstream]]` entry imports it),
+and the lock pins the entry's rev (a new entry: the copy's `[origin]` rev). Nothing is written when
+the result would not load (a followed member colliding with another local copy is a
+`name-collision`) or would resolve differently (`uneject-changed-effective`, rolled back).
+Comment-only edits of `package.toml` are dropped. The code review is not repeated: the code was
+accepted when the copy was made, and the first `dots pull` of a new entry lists it all.
+
+`--dry-run` prints the plan and writes nothing. `--commit` commits the files written with
+`Dots-Op: eject|uneject`, `Dots-Package` and `Dots-Origin: <source>@<rev>` trailers.
+
+`dots eject --json` (`dots/eject@1`) and `dots uneject --json` (`dots/uneject@1`): `action`,
+`dry_run`, `applied`, `item` (`kind`, `key`, `name`, `address`), `source` (`alias`, `url`, `rev`,
+`path`, `tree`; `new_entry` for uneject), `files` (everything touched), `removed`, `commit`; eject
+adds `written`, `regenerated`, `folded[]` and `kept[]`; uneject adds `override` (`file`, `keys`, or
+null) and `unexpressible[]` (`file`, `kind` = `changed|added|removed|mode|setting`, `detail`,
+`diff`; also present, with the error, on a refusal).
+
 ## Reviewing a source's code
 
 `dots add` and `dots pull` (v1.1) list every piece of code a source will run or install before

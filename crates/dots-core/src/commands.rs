@@ -115,6 +115,7 @@ pub fn schema_for(command: &str) -> Value {
         "add" => add_data_schema(),
         "sources" => sources_data_schema(),
         "pull" => pull_data_schema(),
+        "eject" | "uneject" => eject_data_schema(command == "uneject"),
         _ => json!({ "type": "object" }),
     };
     json!({
@@ -881,6 +882,88 @@ fn pull_data_schema() -> Value {
             "commit": nullable_str
         }
     })
+}
+
+/// `dots eject` / `dots uneject` data: the item, the source it came from (or goes back to), what
+/// was written and removed, and for `uneject` the override it needed or the edits it could not
+/// express (a refusal carries `unexpressible` in `data`, with the error `uneject-not-expressible`).
+fn eject_data_schema(uneject: bool) -> Value {
+    let nullable_str = json!({ "type": ["string", "null"] });
+    let strings = json!({ "type": "array", "items": { "type": "string" } });
+    let mut properties = json!({
+        "action": { "enum": [if uneject { "uneject" } else { "eject" }] },
+        "dry_run": { "type": "boolean" },
+        "applied": { "type": "boolean" },
+        "item": {
+            "type": "object",
+            "required": ["kind", "key", "name", "address"],
+            "properties": {
+                "kind": { "enum": ["bundle", "package"] },
+                "key": { "type": "string" },
+                "name": { "type": "string" },
+                "address": { "type": "string" }
+            }
+        },
+        "source": {
+            "type": "object",
+            "required": ["alias", "url", "rev", "path", "tree"],
+            "properties": {
+                "alias": { "type": "string" },
+                "url": { "type": "string" },
+                "rev": { "type": "string" },
+                "path": { "type": "string" },
+                "tree": nullable_str,
+                "new_entry": { "type": "boolean" }
+            }
+        },
+        "files": strings,
+        "removed": strings,
+        "commit": nullable_str
+    });
+    let extra = if uneject {
+        json!({
+            "override": {
+                "type": ["object", "null"],
+                "properties": {
+                    "file": { "type": "string" },
+                    "keys": strings
+                }
+            },
+            "unexpressible": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["file", "kind", "detail"],
+                    "properties": {
+                        "file": { "type": "string" },
+                        "kind": { "enum": ["changed", "added", "removed", "mode", "setting"] },
+                        "detail": { "type": "string" },
+                        "diff": strings
+                    }
+                }
+            }
+        })
+    } else {
+        json!({
+            "regenerated": { "type": "boolean" },
+            "folded": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["file", "scope"],
+                    "properties": {
+                        "file": { "type": "string" },
+                        "scope": { "type": "string" }
+                    }
+                }
+            },
+            "kept": { "description": "Overrides that still apply to the local item: machine and profile scopes, and per-file layers.", "type": "array", "items": { "type": "string" } }
+        })
+    };
+    if let (Some(p), Some(e)) = (properties.as_object_mut(), extra.as_object()) {
+        p.extend(e.clone());
+    }
+    json!({ "type": "object", "properties": properties })
 }
 
 /// `dots lint` data: what was checked and how many problems were found (the problems

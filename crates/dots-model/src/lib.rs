@@ -8,6 +8,7 @@ mod address;
 mod defs;
 mod effective;
 mod explain;
+mod express;
 mod follow;
 mod load;
 mod machine;
@@ -24,12 +25,16 @@ pub mod vspec;
 
 pub use address::{Address, Found, Sub};
 pub use defs::BUILTIN_PROVIDERS;
+pub use effective::merge_override;
 pub use effective::{
     EffObject, EffectiveInfo, Located, Miss, OverrideFile, OverrideLocation, PlatformKeyRef, Prov,
     Scope, Source,
 };
 pub use explain::{Change, Origin, RenderLine, Rendered};
-pub use follow::{FollowedUpstream, Follows, ItemKind, UpstreamLayer, closure_of, parse_import};
+pub use express::{Expressed, express, to_toml};
+pub use follow::{
+    FollowedUpstream, Follows, ItemKind, UpstreamLayer, closure_of, parse_import, rewrite_followed,
+};
 pub use load::SUPPORTED_SCHEMA;
 pub use machine::MachineConfig;
 pub use manual::{After, ManualAction, NativeCheck, Requires};

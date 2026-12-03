@@ -1081,3 +1081,46 @@ impl Repo {
         })
     }
 }
+
+// --------------------------------------------------------------------- folding (eject)
+
+impl EffectiveInfo {
+    /// The definition of `address` with only the overrides of `scopes` applied, and no platform
+    /// table resolved: `[platform."<key>"]` tables stay as tables (the ones of the overrides
+    /// merged into the definition's), so the result is a file that still means the same on every
+    /// platform. `dots eject` writes this as the local item. `None` for an unknown object.
+    pub fn folded(&self, address: &str, scopes: &[Scope]) -> Option<Value> {
+        let obj = self.objects.get(address)?;
+        Some(self.fold_onto(address, &obj.definition, scopes))
+    }
+
+    /// [`Self::folded`] on a base of the caller's: the upstream's own file for a followed item,
+    /// whose recorded definition has the machine's platform tables merged in already.
+    pub fn fold_onto(&self, address: &str, base: &Value, scopes: &[Scope]) -> Value {
+        let kind = if address.starts_with("bundle:") {
+            Kind::Bundle
+        } else {
+            Kind::Package
+        };
+        let ovs: Vec<&OverrideFile> = self
+            .overrides_of(address)
+            .filter(|o| scopes.contains(&o.scope))
+            .collect();
+        run_object(kind, base, "", &Spans::new(), &ovs, &[]).target
+    }
+}
+
+/// `base` with the override `ov` merged on top by the one merge grammar (no platform chain).
+/// `bundle` selects the bundle grammar (`[members.<name>]`).
+pub fn merge_override(bundle: bool, base: &Value, ov: &Value) -> Value {
+    let file = OverrideFile {
+        scope: Scope::Repo,
+        file: String::new(),
+        path: PathBuf::new(),
+        target: String::new(),
+        value: ov.clone(),
+        spans: Spans::new(),
+    };
+    let kind = if bundle { Kind::Bundle } else { Kind::Package };
+    run_object(kind, base, "", &Spans::new(), &[&file], &[]).target
+}
