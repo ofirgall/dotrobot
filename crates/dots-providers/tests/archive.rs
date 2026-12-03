@@ -257,7 +257,7 @@ fn go_from_go_dev() {
     let line = plan[0].argv.join(" ");
     assert!(
         line.contains("https://go.dev/dl/go1.22.3.darwin-arm64.tar.gz")
-            && line.contains(".local/share/dots/go"),
+            && line.contains(&".local/share/dots/go".replace('/', std::path::MAIN_SEPARATOR_STR)),
         "{line}"
     );
     assert!(e.net.requests().is_empty(), "plan downloads nothing");
@@ -331,7 +331,8 @@ fn single_binary() {
     e.net.serve("https://dl.test/tool-linux", "BINARY");
     let p = e.provider("archive", url_cfg("https://dl.test/tool-linux"));
     assert!(e.run(&p, OpKind::Install, None).unwrap());
-    assert_eq!(std::fs::read_to_string(e.bin("tool")).unwrap(), "BINARY");
+    let name = if cfg!(windows) { "tool.exe" } else { "tool" };
+    assert_eq!(std::fs::read_to_string(e.bin(name)).unwrap(), "BINARY");
     assert_eq!(p.installed(&e.ctx).unwrap()["tool"].version, "latest");
 }
 

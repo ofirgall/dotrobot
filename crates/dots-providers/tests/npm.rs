@@ -205,6 +205,6 @@ fn an_explicit_prefix_wins() {
             .env
             .get("NPM_CONFIG_PREFIX")
             .map(String::as_str),
-        Some("/custom/prefix")
+        Some(&*"/custom/prefix".replace('/', std::path::MAIN_SEPARATOR_STR))
     );
 }

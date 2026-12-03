@@ -119,7 +119,7 @@ fn three_fonts_run_fc_cache_once_after_the_last_file() {
     }
     let seen = probe.seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 1, "{seen:?}");
-    assert_eq!(seen[0], ("/fake-tools/fc-cache -f".to_string(), 4));
+    assert_eq!(seen[0], (format!("{} -f", fake_tool("fc-cache")), 4));
     // Files are owned under fonts/dots/<pkg>/; the txt did not match the default globs.
     assert!(
         sb.home()
@@ -206,7 +206,10 @@ fn windows_writes_and_removes_owned_registry_values() {
     assert!(dir.join("A.ttf").is_file() && dir.join("B.otf").is_file());
     let lines = rec.lines();
     assert_eq!(lines.len(), 2, "{lines:?}");
-    assert!(lines[0].starts_with("/fake-tools/reg add HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts /v A (TrueType) /t REG_SZ /d "));
+    assert!(lines[0].starts_with(&format!(
+        "{} add HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts /v A (TrueType) /t REG_SZ /d ",
+        fake_tool("reg")
+    )));
     assert!(lines[1].contains("/v B (OpenType)"));
     rec.clear();
     let rm = Op {
@@ -660,4 +663,12 @@ fn a_changed_url_or_version_makes_an_installed_font_stale_and_the_version_reache
         seen.0.lock().unwrap().last().unwrap().as_deref(),
         Some("3.1")
     );
+}
+
+/// Where `DOTS_SYSTEM_TOOLS=/fake-tools` puts a tool, with the host's separator.
+fn fake_tool(name: &str) -> String {
+    std::path::Path::new("/fake-tools")
+        .join(name)
+        .to_string_lossy()
+        .into_owned()
 }

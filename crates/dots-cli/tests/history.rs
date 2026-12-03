@@ -30,7 +30,7 @@ const GIT_ENV: &[(&str, &str)] = &[
 
 fn write(p: &Path, text: &str) {
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-    std::fs::write(p, text).unwrap();
+    std::fs::write(p, dots_testkit::bash_on_windows(text)).unwrap();
 }
 
 fn git(root: &Path, date: &str, args: &[&str]) -> String {
@@ -103,7 +103,8 @@ fn init_repo(b: &Box_) {
 fn run(b: &Box_, args: &[&str]) -> (i32, String) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_dots"));
     c.env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", dots_testkit::system_path())
+        .envs(dots_testkit::system_env())
         .env("DOTS_PROVIDERS", "script")
         .env("HOME", b.tmp.path().join("sentinel"))
         .envs(GIT_ENV.iter().copied())

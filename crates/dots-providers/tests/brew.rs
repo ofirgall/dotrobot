@@ -119,7 +119,10 @@ fn with_apps(tmp: &Path, apps: &[&str]) -> String {
     for a in apps {
         std::fs::create_dir_all(dir.join(format!("{a}.app"))).unwrap();
     }
-    INSTALLED.replace("/Applications/", &format!("{}/", dir.display()))
+    INSTALLED.replace(
+        "/Applications/",
+        &format!("{}/", dir.to_string_lossy().replace('\\', "/")),
+    )
 }
 
 /// Bug 40: a cask whose app never landed (a killed pkg installer) is not installed, though
