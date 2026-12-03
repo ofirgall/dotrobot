@@ -407,6 +407,120 @@ fn stale_override_stops_the_pull() {
     assert_eq!(lock_rev(&s, "friend"), r.head());
 }
 
+// ------------------------------------------------- the TUI's view of `sources`
+
+/// Replace what differs from run to run (paths, commit ids, times) so the JSON can be stored.
+fn stable(v: &mut Value, root: &str, revs: &mut Vec<String>) {
+    match v {
+        Value::String(t) => {
+            *t = t.replace(root, "/sandbox");
+            let is_rev = |w: &str| w.len() == 40 && w.bytes().all(|b| b.is_ascii_hexdigit());
+            let mapped: Vec<String> = t
+                .split(' ')
+                .map(|w| {
+                    if !is_rev(w) {
+                        return w.to_string();
+                    }
+                    let at = revs.iter().position(|r| r == w).unwrap_or_else(|| {
+                        revs.push(w.to_string());
+                        revs.len() - 1
+                    });
+                    "abcdef0123456789"
+                        .chars()
+                        .nth(at)
+                        .unwrap()
+                        .to_string()
+                        .repeat(40)
+                })
+                .collect();
+            *t = mapped.join(" ");
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| stable(x, root, revs)),
+        Value::Object(o) => {
+            for (k, x) in o.iter_mut() {
+                if k == "checked_at" && x.is_string() {
+                    *x = Value::String("2026-06-01T11:00:00Z".into());
+                } else {
+                    stable(x, root, revs);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The TUI's Sources panel and Home "bundle updates" line are tested (in `dots-tui`) against
+/// `tests/fixtures/sources-real.json`, which this test generates from the real command:
+/// a followed source that is 14 commits behind with a stale override, a copy whose source
+/// moved, and a source that vanished. It fails when the command's output drifts from the
+/// stored fixture; `DOTS_UPDATE_GOLDEN=1` rewrites it.
+#[test]
+fn sources_json_matches_the_fixture_the_tui_is_tested_against() {
+    let s = sandbox();
+    let r = friend(&s);
+    let o = s.run(&["add", "pkg", &format!("{}:ghostty", path_of(&r)), "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    // A copy from a second source, which later moves; and a followed one that disappears.
+    let other = s.remote("other");
+    other.write_dots_repo();
+    other.write("packages/zsh/package.toml", "schema = 1\nname = \"zsh\"\n");
+    other.commit("zsh");
+    let o = s.run(&[
+        "add",
+        "pkg",
+        &format!("{}:zsh", path_of(&other)),
+        "--copy",
+        "--yes",
+    ]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let gone = s.remote("gone");
+    gone.write_dots_repo();
+    gone.write(
+        "packages/tmux/package.toml",
+        "schema = 1\nname = \"tmux\"\n",
+    );
+    gone.commit("tmux");
+    let o = s.run(&["add", "pkg", &format!("{}:tmux", path_of(&gone)), "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    s.write(
+        "overrides/packages/ghostty/override.toml",
+        "schema = 1\n[files.\"~/.config/ghostty/config\"]\nmode = \"copy\"\n",
+    );
+    advance(&r, 13);
+    r.write(
+        "packages/ghostty/package.toml",
+        "schema = 1\nname = \"ghostty\"\ndescription = \"Terminal\"\n\n[[files]]\ndst = \"~/.config/ghostty/config.toml\"\nsrc = \"config\"\nmode = \"link\"\n",
+    );
+    r.commit("rename");
+    advance(&other, 2);
+    other.write(
+        "packages/zsh/package.toml",
+        "schema = 1\nname = \"zsh\"\ndescription = \"Shell\"\n",
+    );
+    other.commit("describe");
+    std::fs::remove_dir_all(&gone.dir).unwrap();
+
+    let doc = sources_json(&s, &["--refresh"]);
+    let mut data = doc["data"].clone();
+    let sources = data["sources"].as_array().unwrap();
+    let row = |n: &str| sources.iter().find(|x| x["name"] == n).unwrap().clone();
+    assert_eq!(row("friend")["behind"], 14, "{data:#}");
+    assert!(
+        row("friend")["pull_blockers"]
+            .to_string()
+            .contains("stale-override"),
+        "{data:#}"
+    );
+    assert_eq!(row("gone")["state"], "stale", "{data:#}");
+    assert_eq!(data["copies"][0]["moved"], true, "{data:#}");
+
+    stable(&mut data, &s.root.to_string_lossy(), &mut Vec::new());
+    let text = serde_json::to_string_pretty(&data).unwrap() + "\n";
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../dots-tui/tests/fixtures/sources-real.json");
+    dots_testkit::Golden::new("unused", path.parent().unwrap()).compare(&path, &text);
+}
+
 // ----------------------------------------------------------------- review
 
 /// A review item's diff as `+line`/`-line` text.

@@ -27,8 +27,12 @@ fn status_spans(x: &Value) -> Vec<Span> {
         other => return vec![Span::new(other.replace('-', " "), Tok::Warn)],
     }
     let behind = num(x, "behind");
+    // `stale`: the fetch failed and the figures come from the copy cached earlier.
+    let stale = opt(x, "state") == Some("stale");
     let mut out = Vec::new();
-    if behind == 0 {
+    if behind == 0 && stale {
+        out.push(Span::new("cached only", Tok::Warn));
+    } else if behind == 0 {
         out.push(Span::muted("up to date"));
     } else {
         out.push(Span::new(format!("{behind} behind"), Tok::Warn));
@@ -39,6 +43,9 @@ fn status_spans(x: &Value) -> Vec<Span> {
     }
     if !arr(x, "pull_blockers").is_empty() {
         out.push(Span::new(" · pull would stop", Tok::Warn));
+    }
+    if stale && behind > 0 {
+        out.push(Span::new(" · cached", Tok::Warn));
     }
     out
 }

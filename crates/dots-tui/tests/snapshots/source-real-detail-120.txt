@@ -1,0 +1,24 @@
+ dots  Sources › friend                              ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ Sources                           │ friend
+                                   │
+ Followed  2 sources               │ friend  /sandbox/friend
+›friend  HEAD @ dddd…    checked … │ HEAD @ dddddddd -> ccccccc  ·  checked 1h ago
+ gone    HEAD @ eeee…    checked … │ 14 behind · 1 changed · pull would stop
+                                   │ dots pull friend --dry-run   shows what a pull would change, scripts first
+ Copies  1 copy                    │
+ zsh  /sandbox/other…  source mov… │ A pull would stop
+                                   │›override `pkg:ghostty/file:~/.config/ghostty/config` refers to something that no
+                                   │ longer exists
+                                   │
+                                   │ Items
+                                   │ ghostty  package  changed
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                   │
+                                                                                                       checked just now
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit
