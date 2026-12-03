@@ -59,5 +59,14 @@ mod worktrees;
 fn main() {
     // Interrupt exits 130; `apply` turns the first one into "stop after the current action".
     let _ = ctrlc::set_handler(reconcile::on_interrupt);
-    std::process::exit(app::run(std::env::args_os().collect()));
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    // Windows gives the main thread 1 MiB of stack, which a debug build's command dispatch
+    // outgrows; run on a thread with the 8 MiB that macOS and Linux give main.
+    let code = std::thread::Builder::new()
+        .name("dots".into())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || app::run(args))
+        .map(|t| t.join().unwrap_or(101))
+        .unwrap_or_else(|_| 101);
+    std::process::exit(code);
 }
