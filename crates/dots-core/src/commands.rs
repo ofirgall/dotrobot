@@ -1138,7 +1138,10 @@ fn use_data_schema(trial: bool) -> Value {
                 "branch": { "type": ["string", "null"] },
                 "path": { "type": "string" },
                 "from": { "type": ["string", "null"] },
-                "created": { "type": "boolean" }
+                "created": { "type": "boolean" },
+                // The source the trial follows a package from (`--from <source>`), as in
+                // `dots add`'s `source`; null for a trial branched from a ref.
+                "source": { "type": ["object", "null"] }
             }
         });
     }
@@ -1278,7 +1281,7 @@ fn verify_data_schema() -> Value {
                     "required": ["kind", "item", "subject", "status", "expected", "actual",
                                  "source", "detail"],
                     "properties": {
-                        "kind": { "enum": ["source", "file", "download"] },
+                        "kind": { "enum": ["source", "file", "download", "upstream", "pin"] },
                         "item": { "type": "string" },
                         "subject": { "type": "string" },
                         "status": { "enum": ["ok", "mismatch", "changed", "missing", "unverified"] },

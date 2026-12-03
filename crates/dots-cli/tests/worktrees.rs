@@ -1,5 +1,5 @@
 //! Task 6.12: `dots try`, `use`, `roots` and `diff` through the real binary, one test per
-//! `worktrees` scenario that needs no sharing source. Every test works in a tempdir `--home`
+//! `worktrees` scenario, and trialling a package from a source (add-sharing 2.4). Every test works in a tempdir `--home`
 //! with a fake brew where a provider is needed; git ignores the real global and system config.
 #![cfg(unix)]
 
@@ -737,8 +737,138 @@ fn a_bad_packages_choice_is_a_usage_error() {
     assert_eq!(o.code, 64);
 }
 
-// ---- Scenarios that wait for sharing (9.9) ------------------------------------------------
-//
-// The `worktrees` spec has no scenario that needs a source: trialling a package *from a
-// source* (`dots try <pkg> --from <source>`) is the part 9.9 picks up, and has no scenario
-// in this spec yet.
+// ---- Trialling a package from a source (add-sharing 2.4) -----------------------------------
+
+/// A fixture remote with package `lazygit` (one linked file) next to the usual `fd` and `ripgrep`.
+fn remote(b: &Sb) -> dots_testkit::GitRepo {
+    let r = dots_testkit::GitRepo::init(&b.tmp.path().join("friend"));
+    r.write_dots_repo();
+    r.write(
+        "packages/lazygit/package.toml",
+        "schema = 1\nname = \"lazygit\"\ndescription = \"Git UI\"\n\n[[files]]\nsrc = \"conf\"\ndst = \"{home}/.lazygit\"\n",
+    );
+    r.write("packages/lazygit/conf", "theme = dark\n");
+    r.commit("lazygit");
+    r
+}
+
+#[test]
+fn try_a_package_from_a_source_follows_it_in_the_trial_only() {
+    let b = sandbox();
+    let r = remote(&b);
+    let main_toml = std::fs::read_to_string(b.root.join("dots.toml")).unwrap();
+    let src = r.dir.display().to_string();
+    let o = run(&b, &["try", "lazygit", "--from", &src, "--yes", "--json"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let doc = json(&o);
+    validate("try", &doc);
+    let trial = &doc["data"]["trial"];
+    assert_eq!(trial["branch"], "try/lazygit");
+    assert_eq!(trial["created"], true);
+    assert_eq!(trial["source"]["rev"], r.head().as_str(), "{trial:#}");
+
+    // The trial follows it; the main repo does not.
+    let wt = b.wt("lazygit");
+    let toml = std::fs::read_to_string(wt.join("dots.toml")).unwrap();
+    assert!(toml.contains("[[upstream]]"), "{toml}");
+    assert!(toml.contains("pkg:lazygit"), "{toml}");
+    assert!(
+        std::fs::read_to_string(wt.join("dots.lock"))
+            .unwrap()
+            .contains(&r.head())
+    );
+    assert_eq!(
+        std::fs::read_to_string(b.root.join("dots.toml")).unwrap(),
+        main_toml
+    );
+    assert!(!b.root.join("dots.lock").exists());
+    assert_eq!(git(&b.root, &["status", "--porcelain"]), "");
+
+    // It is committed on the trial's branch, and the trial is the active root.
+    let log = git(&wt, &["log", "--format=%s", "-3"]);
+    assert!(log.contains("lazygit"), "{log}");
+    assert_eq!(b.active(), std::fs::canonicalize(&wt).unwrap());
+
+    // Its file is placed, and switching back takes it away again.
+    assert!(
+        b.home.join(".lazygit").exists(),
+        "the followed file is linked"
+    );
+    let o = run(&b, &["use", "main", "--packages", "keep"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    assert!(!b.home.join(".lazygit").exists());
+}
+
+#[test]
+fn try_from_a_source_says_what_it_did_and_the_way_back() {
+    let b = sandbox();
+    let r = remote(&b);
+    let src = r.dir.display().to_string();
+    let o = run(&b, &["try", "lazygit", "--from", &src, "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let text = format!("{}{}", o.stdout, o.stderr);
+    assert!(text.contains("dots use main"), "{text}");
+    assert!(text.contains("Followed in this trial only"), "{text}");
+}
+
+#[test]
+fn a_trial_from_a_source_needs_the_review_confirmed_and_leaves_nothing_behind() {
+    let b = sandbox();
+    let r = remote(&b);
+    // No terminal and no --yes: add's confirmation cannot be asked.
+    let src = r.dir.display().to_string();
+    let o = run(&b, &["try", "lazygit", "--from", &src, "--json"]);
+    assert_ne!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let doc = json(&o);
+    assert_eq!(doc["ok"], false);
+    assert!(!b.wt("lazygit").exists(), "the worktree was removed again");
+    let branches = git(&b.root, &["branch", "--list", "try/lazygit"]);
+    assert!(branches.is_empty(), "{branches}");
+    assert_eq!(b.active(), std::fs::canonicalize(&b.root).unwrap());
+}
+
+#[test]
+fn a_package_the_source_does_not_have_fails_cleanly() {
+    let b = sandbox();
+    let r = remote(&b);
+    let src = r.dir.display().to_string();
+    let o = run(&b, &["try", "nope", "--from", &src, "--yes", "--json"]);
+    assert_ne!(o.code, 0);
+    let doc = json(&o);
+    assert_eq!(doc["errors"][0]["code"], "add-item-not-found", "{doc:#}");
+    assert!(!b.wt("nope").exists());
+    assert!(git(&b.root, &["branch", "--list", "try/nope"]).is_empty());
+}
+
+#[test]
+fn from_an_upstream_alias_of_the_main_repo_is_a_source() {
+    let b = sandbox();
+    let r = remote(&b);
+    let src = r.dir.display().to_string();
+    // The main repo already follows `fd` from it, under the alias `friend`.
+    let o = run(
+        &b,
+        &["add", "pkg", &format!("{src}:fd"), "--yes", "--commit"],
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let o = run(&b, &["try", "lazygit", "--from", "friend", "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let toml = std::fs::read_to_string(b.wt("lazygit").join("dots.toml")).unwrap();
+    assert!(
+        toml.contains("pkg:lazygit") && toml.contains("pkg:fd"),
+        "{toml}"
+    );
+    // Main follows only fd.
+    let main = std::fs::read_to_string(b.root.join("dots.toml")).unwrap();
+    assert!(!main.contains("lazygit"), "{main}");
+}
+
+#[test]
+fn a_ref_name_is_still_a_ref() {
+    let b = sandbox();
+    git(&b.root, &["branch", "friend/work"]);
+    let o = run(&b, &["try", "x", "--from", "friend/work", "--json"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let doc = json(&o);
+    assert!(doc["data"]["trial"]["source"].is_null(), "{doc:#}");
+}

@@ -765,3 +765,38 @@ be read (new or changed, not blocked), so an agent can review without a terminal
 true when `text` was cut at 256 KiB. `complete` is false when a plugin manifest could not be read
 (`unread_plugins`, warning `review-plugin-unreadable`): the commands of that plugin are not in the
 review.
+
+## Integrity of followed content and author pins
+
+`dots verify` and `dots apply` check what a source brought in:
+
+- **Upstream content hashes.** Each followed item has a `[[content]]` row in `dots.lock`
+  (`<alias>:pkg:<name>` or `<alias>:bundle:<name>`) holding its git tree (package) or blob
+  (bundle) id at the pinned rev. The unpacked checkout in `<data>/upstreams/<alias>/<rev>/` is
+  hashed again; a difference (a changed checkout, or a lock that does not describe that rev) is
+  `integrity-mismatch` naming the item and both ids. `apply` refuses before anything runs;
+  `verify` lists it (`kind: "upstream"`) and exits 2. `verify <alias|name|item>` narrows it. A
+  missing checkout is unpacked again from the mirror first.
+- **Rewritten history.** A pull whose new head and pinned rev are not on one line of history
+  (the upstream was force-pushed) warns `upstream-history-rewritten`. The pinned content stays
+  as it was; review the pull before accepting it.
+- **Author pins.** An `[integrity]` table in a `package.toml`, or in an override
+  (`overrides/packages/<name>/override.toml`, which lets a follower pin an upstream's file),
+  pins `"<path>" = "sha256:<hex>"` (relative to the package directory) and/or
+  `tree = "sha256:<hex>"`. `tree` is the SHA-256 of the `sha256sum` listing of every file in
+  the package (relative paths, sorted bytewise), **without** the top-level `package.toml`.
+  A mismatch refuses `apply` for a package in the resolved set, stops a `pull` that would
+  change the pinned content (the lock stays; update the pin to accept it), and is listed by
+  `verify` (`kind: "pin"`). The error shows the actual hash, so an author can copy it.
+
+## `dots try <pkg> --from <source>`
+
+`dots try <name> --from <ref>` branches the trial from a git ref of your repo, as before.
+When `--from` is not a ref of your repo but a source (an `[[upstream]]` alias, `owner/repo`,
+`github:...`, `git+ssh://...`, a path), `<name>` is a package of that source: the trial worktree
+(`try/<name>`) gets the `[[upstream]]` entry, `import = ["pkg:<name>"]` and the lock pin,
+committed on its branch, and becomes the active root. Your main repo is untouched; `dots use
+main` returns. The code review and confirmation are `dots add`'s (`--yes` accepts; with no
+terminal and no `--yes` the trial is not created). If `add` fails, the worktree and branch are
+removed again. The switch places the package's files; `dots apply` installs it. `--json` has
+`trial.source` (the `add` source object), `null` for a ref trial. A name that is also a ref wins.

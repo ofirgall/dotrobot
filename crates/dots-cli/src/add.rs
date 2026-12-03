@@ -40,6 +40,9 @@ pub struct Args<'a> {
     pub yes: bool,
     pub exclude: &'a [String],
     pub commit: bool,
+    /// Work on this root instead of the active one (`dots try <pkg> --from <source>` adds to
+    /// the trial's worktree).
+    pub root: Option<&'a Path>,
 }
 
 fn fail(errors: Vec<Diagnostic>) -> Report {
@@ -144,7 +147,7 @@ pub fn run(ctx: &Context, a: &Args<'_>) -> Report {
         return usage(&format!("`{n}` is not a usable name for `--as`"));
     }
 
-    let m = match crate::context::load_machine(ctx, None) {
+    let m = match crate::context::load_machine(ctx, a.root) {
         Ok(m) => m,
         Err(errors) => return fail(errors),
     };

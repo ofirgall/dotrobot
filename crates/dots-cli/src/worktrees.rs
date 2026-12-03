@@ -672,8 +672,33 @@ pub fn use_cmd(ctx: &Context, spec: &str, packages: Option<&str>) -> Report {
     r
 }
 
-/// `dots try <name> [--from <ref>]`.
-pub fn try_cmd(ctx: &Context, name: &str, from: Option<&str>, packages: Option<&str>) -> Report {
+/// Is `from` a source (an `[[upstream]]` alias, `owner/repo`, `github:...`, a path) rather than a
+/// git ref of the main repo? A name that is a ref wins, so `--from main` keeps meaning the
+/// branch.
+fn from_is_source(ctx: &Context, main: &Path, from: &str) -> bool {
+    let is_ref = roots::git(
+        main,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{from}^{{commit}}"),
+        ],
+    )
+    .is_ok();
+    !is_ref && crate::share::parse_source(ctx, from).is_ok()
+}
+
+/// `dots try <name> [--from <ref|source>]`. With a source, `<name>` is a package of it: the trial
+/// worktree follows that one package (the `[[upstream]]` entry and its lock pin are written in
+/// the trial's root, committed on its branch), and the main repo is not touched.
+pub fn try_cmd(
+    ctx: &Context,
+    name: &str,
+    from: Option<&str>,
+    packages: Option<&str>,
+    yes: bool,
+) -> Report {
     let choice = match parse_choice("try", packages) {
         Ok(c) => c,
         Err(r) => return *r,
@@ -703,6 +728,7 @@ pub fn try_cmd(ctx: &Context, name: &str, from: Option<&str>, packages: Option<&
             vec![],
         );
     }
+    let source_from = from.filter(|f| from_is_source(ctx, &main, f));
     let branch = format!("try/{name}");
     let mut dir = main.as_os_str().to_owned();
     dir.push(".worktrees");
@@ -722,7 +748,7 @@ pub fn try_cmd(ctx: &Context, name: &str, from: Option<&str>, packages: Option<&
                     },
                     &k,
                 );
-                return finish_try(&mut r, name, &k, from, false);
+                return finish_try(&mut r, name, &k, from, false, TrialSource::default());
             }
         }
         return fail(
@@ -749,7 +775,10 @@ pub fn try_cmd(ctx: &Context, name: &str, from: Option<&str>, packages: Option<&
     let added = if exists {
         roots::git(&main, &["worktree", "add", &path_arg, &branch])
     } else {
-        let base = from.unwrap_or("HEAD");
+        let base = match source_from {
+            Some(_) => "HEAD",
+            None => from.unwrap_or("HEAD"),
+        };
         roots::git(&main, &["worktree", "add", "-b", &branch, &path_arg, base])
     };
     if let Err(detail) = added {
@@ -762,6 +791,38 @@ pub fn try_cmd(ctx: &Context, name: &str, from: Option<&str>, packages: Option<&
             )],
             vec![],
         );
+    }
+    // A package from a source: follow it inside the trial. The review and the confirmation are
+    // `add`'s; a refusal or a failure removes the worktree again.
+    let mut trial_source = TrialSource::default();
+    if let Some(src) = source_from {
+        let target = ["pkg".to_string(), format!("{src}:{name}")];
+        let rep = crate::add::run(
+            ctx,
+            &crate::add::Args {
+                target: &target,
+                copy: false,
+                as_name: None,
+                no_deps: false,
+                dry_run: false,
+                yes,
+                exclude: &[],
+                commit: true,
+                root: Some(&path),
+            },
+        );
+        if !rep.is_ok() {
+            let _ = roots::git(&main, &["worktree", "remove", "--force", &path_arg]);
+            if !exists {
+                let _ = roots::git(&main, &["branch", "-D", &branch]);
+            }
+            let mut r = Report::failure("try", rep.exit, rep.errors);
+            r.warnings = rep.warnings;
+            return r;
+        }
+        trial_source.json = rep.data["source"].clone();
+        trial_source.warnings = rep.warnings;
+        trial_source.blocks = rep.blocks;
     }
     let k = Known {
         id: None,
@@ -778,10 +839,25 @@ pub fn try_cmd(ctx: &Context, name: &str, from: Option<&str>, packages: Option<&
         },
         &k,
     );
-    finish_try(&mut r, name, &k, from, !exists)
+    finish_try(&mut r, name, &k, from, !exists, trial_source)
 }
 
-fn finish_try(r: &mut Report, name: &str, k: &Known, from: Option<&str>, created: bool) -> Report {
+/// What `add` said when the trial followed a package from a source.
+#[derive(Default)]
+struct TrialSource {
+    json: Value,
+    warnings: Vec<Diagnostic>,
+    blocks: Vec<Block>,
+}
+
+fn finish_try(
+    r: &mut Report,
+    name: &str,
+    k: &Known,
+    from: Option<&str>,
+    created: bool,
+    src: TrialSource,
+) -> Report {
     let mut out = std::mem::replace(r, Report::ok("try", json!({})));
     if out.is_ok() && out.data.is_object() {
         out.data["trial"] = json!({
@@ -790,6 +866,7 @@ fn finish_try(r: &mut Report, name: &str, k: &Known, from: Option<&str>, created
             "path": k.path.display().to_string(),
             "from": from,
             "created": created,
+            "source": src.json,
         });
         let back = out.data["from"]["name"]
             .as_str()
@@ -805,6 +882,16 @@ fn finish_try(r: &mut Report, name: &str, k: &Known, from: Option<&str>, created
             out.blocks.retain(|b| !matches!(b, Block::Headline { .. }));
             out.headline = None;
             let mut o = out.with_headline(Tone::Ok, headline);
+            o.warnings.extend(src.warnings);
+            for b in src.blocks {
+                o.push(b);
+            }
+            if !src.json.is_null() {
+                o.push(Block::text(
+                    "Followed in this trial only; the main repo is unchanged. `dots apply` installs it."
+                        .to_string(),
+                ));
+            }
             o.push(Block::text(format!("Trial checkout: {}", k.path.display())));
             o.push(Block::text(format!("Switch back with `dots use {back}`.")));
             return o;

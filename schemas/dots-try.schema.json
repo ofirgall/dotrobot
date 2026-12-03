@@ -168,6 +168,12 @@
             },
             "path": {
               "type": "string"
+            },
+            "source": {
+              "type": [
+                "object",
+                "null"
+              ]
             }
           },
           "required": [

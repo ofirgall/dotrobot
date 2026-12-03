@@ -90,6 +90,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
                 yes: *yes,
                 exclude,
                 commit: *commit,
+                root: None,
             },
         ),
         Some(Cmd::Search { source, query }) => crate::search::run(ctx, source, query.as_deref()),
@@ -249,7 +250,8 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             name,
             from,
             packages,
-        }) => crate::worktrees::try_cmd(ctx, name, from.as_deref(), packages.as_deref()),
+            yes,
+        }) => crate::worktrees::try_cmd(ctx, name, from.as_deref(), packages.as_deref(), *yes),
         Some(Cmd::Use { root, packages }) => {
             crate::worktrees::use_cmd(ctx, root, packages.as_deref())
         }
