@@ -339,11 +339,16 @@ pub enum Cmd {
         machine: bool,
     },
     /// Try a package or branch in a scratch worktree
-    #[command(override_usage = "dots try <name> [--from <ref>]")]
+    #[command(override_usage = "dots try <name> [--from <ref|source>] [--yes]")]
     Try {
         name: String,
-        #[arg(long, value_name = "ref")]
+        /// A git ref to branch the trial from, or a source (`owner/repo`, an alias, a path):
+        /// then `<name>` is a package of that source, followed in the trial only
+        #[arg(long, value_name = "ref|source")]
         from: Option<String>,
+        /// Accept the code review of a package from a source
+        #[arg(long)]
+        yes: bool,
         /// What to do with packages the old root installed and this one does not declare
         #[arg(long, value_name = "remove|keep|adopt")]
         packages: Option<String>,

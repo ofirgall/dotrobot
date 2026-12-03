@@ -2168,6 +2168,7 @@
       "data.trial.from": {"required":true,"types":"null|string"},
       "data.trial.name": {"required":true,"types":"string"},
       "data.trial.path": {"required":true,"types":"string"},
+      "data.trial.source": {"types":"null|object"},
       "errors": {"required":true,"types":"array"},
       "errors[]": {"types":"object"},
       "errors[].code": {"required":true,"types":"string"},
