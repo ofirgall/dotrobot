@@ -42,6 +42,11 @@ impl Sandbox {
         let out = Command::new(env!("CARGO_BIN_EXE_dots"))
             .env_clear()
             .envs(dots_testkit::system_env())
+            // `--commit` needs an identity; a bare CI runner has none.
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
             .env("PATH", dots_testkit::system_path())
             .env("DOTS_PROVIDERS", "none")
             .env("HOME", self.root.join("real-home-sentinel"))
@@ -476,7 +481,7 @@ fn add_commit_makes_one_commit_with_trailers() {
         "--commit",
     ]);
     assert_eq!(code, 0, "{doc:#}");
-    assert!(doc["data"]["commit"].is_string());
+    assert!(doc["data"]["commit"].is_string(), "{doc:#}");
     let msg = repo.git(&["log", "-1", "--format=%B"]);
     assert!(msg.contains("Dots-Op: add"), "{msg}");
     assert!(msg.contains("Dots-Origin: "), "{msg}");

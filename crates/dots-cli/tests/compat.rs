@@ -830,6 +830,7 @@ fn sample_doc(v: &Value, maps: &[&str]) -> Doc {
 const STATE_MAPS: &[&str] = &["packages", "files", "manual", "shims", "roots"];
 const FILES_MAPS: &[&str] = &["owned"];
 const SETTINGS_MAPS: &[&str] = &["owned"];
+#[cfg(unix)]
 const CACHE_MAPS: &[&str] = &["versions"];
 
 #[test]
