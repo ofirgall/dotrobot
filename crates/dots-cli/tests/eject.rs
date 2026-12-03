@@ -143,7 +143,7 @@ fn friend(s: &Sandbox) -> GitRepo {
 }
 
 fn path_of(r: &GitRepo) -> String {
-    r.dir.to_string_lossy().into_owned()
+    dots_core::paths::slashed(&r.dir)
 }
 
 fn eject(s: &Sandbox, args: &[&str]) -> (i32, Value) {

@@ -195,11 +195,7 @@ impl RepoFiles<'_> {
                 let path = scope.join(r);
                 if path.is_file() {
                     out.push(dots_files::LayerSrc {
-                        label: path
-                            .strip_prefix(root)
-                            .unwrap_or(&path)
-                            .display()
-                            .to_string(),
+                        label: dots_core::paths::slashed(path.strip_prefix(root).unwrap_or(&path)),
                         path,
                     });
                 }
