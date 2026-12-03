@@ -339,7 +339,7 @@ pub enum Cmd {
         machine: bool,
     },
     /// Try a package or branch in a scratch worktree
-    #[command(override_usage = "dots try <name> [--from <ref|source>] [--yes]")]
+    #[command(override_usage = "dots try <name> [--from <ref>]")]
     Try {
         name: String,
         /// A git ref to branch the trial from, or a source (`owner/repo`, an alias, a path):
