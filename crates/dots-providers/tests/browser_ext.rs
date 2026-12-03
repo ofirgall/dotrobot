@@ -695,7 +695,7 @@ fn windows_external_and_policy_use_the_registry() {
         .insert("LOCALAPPDATA".into(), local.to_string_lossy().into_owned());
     // The forcelist already holds value 1 (someone else's).
     rec.on(
-        &["/fake-tools/reg", "query", r"HKLM\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist"],
+        &[&fake_tool("reg"), "query", r"HKLM\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist"],
         Output::ok("\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\\Chrome\\ExtensionInstallForcelist\n    1    REG_SZ    other;https://u\n"),
     );
     let p = sb.provider("windows");
@@ -703,7 +703,8 @@ fn windows_external_and_policy_use_the_registry() {
     let lines = rec.lines();
     assert!(
         lines.iter().any(|l| l.starts_with(&format!(
-            r"/fake-tools/reg add HKCU\Software\Google\Chrome\Extensions\{VIMIUM} /v update_url"
+            r"{} add HKCU\Software\Google\Chrome\Extensions\{VIMIUM} /v update_url",
+            fake_tool("reg")
         ))),
         "{lines:?}"
     );
@@ -834,4 +835,12 @@ fn a_policy_package_is_not_satisfied_by_a_hand_install() {
     let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
     let p = registered(&sb, &[("chrome", VIMIUM), ("method", "policy")]);
     assert!(p.installed(&ctx).unwrap().is_empty());
+}
+
+/// Where `DOTS_SYSTEM_TOOLS=/fake-tools` puts a tool, with the host's separator.
+fn fake_tool(name: &str) -> String {
+    std::path::Path::new("/fake-tools")
+        .join(name)
+        .to_string_lossy()
+        .into_owned()
 }

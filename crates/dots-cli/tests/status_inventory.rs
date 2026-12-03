@@ -1353,14 +1353,25 @@ fn a_long_text_diff_is_capped() {
 
 // ------------------------------------------------------------------ probe cache
 
+fn slashed(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
+}
+
 /// A package-scoped provider whose availability probe appends a line to `$HOME/probes.log`
 /// each time it runs, and a package that uses it.
 fn probing_sandbox() -> Sb {
-    let toolbox = "[providers.tb-plugin]\navailable = \"echo p >> HOMEDIR/probes.log; true\"\ninstalled = \"true\"\ninstall = \"echo {name} >> HOMEDIR/tb.log\"\nbatch = false\n";
+    let shell = if cfg!(windows) {
+        "shell = \"bash\"\n"
+    } else {
+        ""
+    };
+    let toolbox = format!(
+        "[providers.tb-plugin]\n{shell}available = \"echo p >> HOMEDIR/probes.log; true\"\ninstalled = \"true\"\ninstall = \"echo {{name}} >> HOMEDIR/tb.log\"\nbatch = false\n"
+    );
     let dep = "requires = [\"toolbox\"]\n[providers.tb-plugin]\nname = \"p1\"\n";
     let b = sandbox(
         &[
-            ("toolbox".to_string(), toolbox.to_string()),
+            ("toolbox".to_string(), toolbox),
             ("dep".to_string(), dep.to_string()),
         ],
         "",
@@ -1368,7 +1379,7 @@ fn probing_sandbox() -> Sb {
     // The provider's commands do not see the sandbox's `$HOME`: bake its path in.
     let p = b.root.join("packages/toolbox/package.toml");
     let text = std::fs::read_to_string(&p).unwrap();
-    write(&p, &text.replace("HOMEDIR", &b.home.display().to_string()));
+    write(&p, &text.replace("HOMEDIR", &slashed(&b.home)));
     b
 }
 

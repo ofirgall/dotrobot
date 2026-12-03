@@ -297,7 +297,9 @@ fn cask_app_paths(c: &Value) -> Vec<PathBuf> {
             };
             out.extend(
                 del.into_iter()
-                    .filter(|d| d.starts_with('/') && d.ends_with(".app"))
+                    .filter(|d| {
+                        (d.starts_with('/') || Path::new(d).is_absolute()) && d.ends_with(".app")
+                    })
                     .map(PathBuf::from),
             );
         }

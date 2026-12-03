@@ -415,7 +415,7 @@ fn unresolved_step(
 }
 
 fn detail(s: &dots_files::FileStep, root: &Path) -> String {
-    let rel = |p: &Path| p.strip_prefix(root).unwrap_or(p).display().to_string();
+    let rel = |p: &Path| dots_core::paths::slashed(p.strip_prefix(root).unwrap_or(p));
     let mut d = if let Some(e) = &s.error {
         message(e)
     } else if s.action == Action::Remove {
