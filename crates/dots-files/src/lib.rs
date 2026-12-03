@@ -31,7 +31,7 @@ mod status;
 mod structured;
 pub mod terminfo;
 
-pub use adopt::{AdoptOpts, Adopted, adopt};
+pub use adopt::{AdoptOpts, Adopted, adopt, adopt_as_patch};
 pub use diff3::{Conflict, Merged, merge3};
 pub use directives::lint_layers;
 pub use filediff::{DiffLine, FileDiff, file_diff};
@@ -51,7 +51,8 @@ pub use ops::{apply, plan, plan_removals};
 pub use pathvars::{expand_path, pick_platform, resolve_path_vars};
 pub use render::render_layers;
 pub use resolve::{
-    detect_format, entry_dst, infer_comment, lint_sources, override_layer_rel, resolve_entry,
+    detect_format, entry_dst, infer_comment, is_patch_layer, lint_sources, override_layer_rel,
+    override_patch_rel, resolve_entry,
 };
 pub use restore::{RestoreReport, list_runs, restore};
 pub use stamp::{Stamp, StatCache, stamp_of};

@@ -25,6 +25,7 @@ mod lock_cmd;
 mod migrate;
 mod outdated;
 mod override_cmd;
+mod patches;
 mod pin;
 mod preview;
 mod providers;

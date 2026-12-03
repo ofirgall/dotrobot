@@ -289,6 +289,7 @@ impl FilesPhase for FakeFiles {
                 step: s.clone(),
                 ok: true,
                 detail: None,
+                error: None,
                 dur_ms: 1,
             });
         }
@@ -1628,6 +1629,7 @@ impl FilesPhase for LogFiles {
                 step: s.clone(),
                 ok,
                 detail: (!ok).then(|| "denied".to_string()),
+                error: None,
                 dur_ms: 1,
             });
         }

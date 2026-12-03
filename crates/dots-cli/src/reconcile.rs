@@ -378,6 +378,7 @@ pub fn plan_cmd(ctx: &Context, args: &Args, check: bool) -> Report {
                 crate::views::plan_report(Report::ok("plan", plan_json(&pl)), &pl, &backup_dir(ctx))
             };
             crate::upstream::annotate(&mut r, &p.rc.repo, &p.resolution);
+            crate::patches::annotate(&mut r, ctx, &p.rc, &p.resolution);
             r.warnings = warnings;
             r.warnings.extend(inactive);
             // Version lookups that timed out while planning (`latest`, asked lazily).
@@ -698,6 +699,7 @@ pub(crate) fn apply_inner_with(
         );
     let mut out = to_report(command, report, warnings, &backup_dir(ctx));
     crate::upstream::annotate(&mut out, &p.rc.repo, &p.resolution);
+    crate::patches::annotate(&mut out, ctx, &p.rc, &p.resolution);
     if live {
         crate::todo::after_apply(ctx, &p.rc, &p.resolution, &p.installed, &pctx, &mut out);
         crate::todo::pending_restart_note(&p.registry, &p.rc, &p.resolution, &pctx, &mut out);

@@ -83,6 +83,9 @@ pub struct FileStepResult {
     pub ok: bool,
     /// The failure, or a note.
     pub detail: Option<String>,
+    /// The failure as the error to report, when it has a code of its own (`patch-does-not-apply`
+    /// is not a `write-failed`). Without it a failed step is reported as `write-failed`.
+    pub error: Option<dots_core::Diagnostic>,
     pub dur_ms: u64,
 }
 

@@ -429,7 +429,7 @@ pub static REGISTRY: &[ErrorDef] = &[
     def!(
         "adopt-followed",
         "`{dst}` belongs to `{package}`, which is followed from {source}: adopting would edit the pinned checkout",
-        "Keep the change on this machine with `dots adopt {dst} --machine`, or take the package over with `dots eject {package}`.",
+        "Keep the change as a patch over the upstream file with `dots adopt {dst} --as-patch`, only on this machine with `--machine`, or take the package over with `dots eject {package}`.",
         []
     ),
     def!(
@@ -579,7 +579,7 @@ pub static REGISTRY: &[ErrorDef] = &[
     def!(
         "patch-does-not-apply",
         "patch layer `{patch}` for `{dst}` no longer applies: hunk {hunk} (line {line}): {detail}",
-        "Re-create the patch against the current source, or delete `{patch}`.",
+        "Fix the hunk by hand, or delete `{patch}`, apply, repeat your edit and run `dots adopt {dst} --as-patch`.",
         ["file"]
     ),
     def!(

@@ -27,10 +27,12 @@
         },
         "method": {
           "enum": [
+            "none",
             "copy",
             "inject",
             "text-merge",
-            "structural"
+            "structural",
+            "patch"
           ]
         },
         "mode": {

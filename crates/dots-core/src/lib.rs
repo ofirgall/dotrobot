@@ -1,4 +1,5 @@
 //! Contract layer: report model, JSON envelope, error registry, paths and global options.
+#![recursion_limit = "256"]
 
 pub mod blocks;
 pub mod commands;

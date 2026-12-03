@@ -160,9 +160,23 @@ impl RepoFiles<'_> {
         }
     }
 
+    /// The override scopes of a file, lowest first: the repo's `overrides/`, the machine
+    /// profile's and this machine's own.
+    pub fn override_scopes(&self) -> Vec<std::path::PathBuf> {
+        let root = &self.rc.m.root;
+        let mut scopes = vec![root.join("overrides")];
+        if let Some(profile) = &self.rc.m.machine.profile {
+            scopes.push(root.join("machines").join(profile).join("overrides"));
+        }
+        scopes.push(self.dirs.config.join("overrides"));
+        scopes
+    }
+
     /// The repo-override, machine-profile and machine-override layers of one file, lowest
-    /// first, for those whose path exists. The path is `overrides/` +
-    /// [`dots_files::override_layer_rel`] of the resolved destination under each scope.
+    /// first, for those whose path exists, each followed by the `*.patch` over the file in the
+    /// same scope when there is one. The path is `overrides/` +
+    /// [`dots_files::override_layer_rel`] (or `override_patch_rel`) of the resolved destination
+    /// under each scope.
     pub fn extra_layers(
         &self,
         pkg: &str,
@@ -173,25 +187,25 @@ impl RepoFiles<'_> {
             return vec![];
         };
         let rel = dots_files::override_layer_rel(pkg, &dst, &ctx.home);
+        let patch_rel = dots_files::override_patch_rel(pkg, &dst, &ctx.home);
         let root = &self.rc.m.root;
-        let mut scopes = vec![root.join("overrides")];
-        if let Some(profile) = &self.rc.m.machine.profile {
-            scopes.push(root.join("machines").join(profile).join("overrides"));
+        let mut out = Vec::new();
+        for scope in self.override_scopes() {
+            for r in [&rel, &patch_rel] {
+                let path = scope.join(r);
+                if path.is_file() {
+                    out.push(dots_files::LayerSrc {
+                        label: path
+                            .strip_prefix(root)
+                            .unwrap_or(&path)
+                            .display()
+                            .to_string(),
+                        path,
+                    });
+                }
+            }
         }
-        scopes.push(self.dirs.config.join("overrides"));
-        scopes
-            .into_iter()
-            .map(|s| s.join(&rel))
-            .filter(|p| p.is_file())
-            .map(|path| dots_files::LayerSrc {
-                label: path
-                    .strip_prefix(root)
-                    .unwrap_or(&path)
-                    .display()
-                    .to_string(),
-                path,
-            })
-            .collect()
+        out
     }
 
     /// The errors rendering the files of `packages` raises (`patch-does-not-apply` and the like):
@@ -338,6 +352,7 @@ impl RepoFiles<'_> {
             }
             steps.push(unresolved_step(&name, &entry, d, ctx));
         }
+        hold_back_patch_failures(&mut steps, &mut unresolved);
         (steps, unresolved)
     }
 }
@@ -595,6 +610,28 @@ impl RepoFiles<'_> {
     }
 }
 
+/// The code of a patch layer that no longer applies to its source.
+const PATCH_FAILED: &str = "patch-does-not-apply";
+
+/// A package whose patch layers do not apply is all-or-nothing: of its file steps only the
+/// failed ones stay (they carry the error), so none of its other files is written or removed
+/// while the package is in that state.
+fn hold_back_patch_failures(
+    steps: &mut Vec<dots_files::FileStep>,
+    unresolved: &mut BTreeSet<String>,
+) {
+    let broken: BTreeSet<String> = steps
+        .iter()
+        .filter(|s| s.error.as_ref().is_some_and(|d| d.code == PATCH_FAILED))
+        .map(|s| s.package.clone())
+        .collect();
+    if broken.is_empty() {
+        return;
+    }
+    steps.retain(|s| !broken.contains(&s.package) || s.action == Action::Failed);
+    unresolved.extend(broken);
+}
+
 /// `path` is a symlink whose target does not exist.
 fn is_dangling_link(path: &std::path::Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
@@ -674,6 +711,8 @@ impl FilesPhase for RepoFiles<'_> {
         let ctx = self.ctx(req);
         for s in steps {
             let started = Instant::now();
+            // A patch that no longer applies is reported as itself, not as a failed write.
+            let mut error = None;
             let (ok, note) = match s.payload.get::<Planned>() {
                 None => (
                     false,
@@ -683,13 +722,18 @@ impl FilesPhase for RepoFiles<'_> {
                     Ok(()) => (true, None),
                     Err(e) => (false, Some(e)),
                 },
-                Some(Planned::File(fs)) => result_of(dots_files::apply(fs, &ctx)),
+                Some(Planned::File(fs)) => {
+                    let out = dots_files::apply(fs, &ctx);
+                    error = out.error.clone().filter(|d| d.code == PATCH_FAILED);
+                    result_of(out)
+                }
                 Some(Planned::Deferred(package)) => self.apply_deferred(package, &ctx),
             };
             done(FileStepResult {
                 step: s.clone(),
                 ok,
                 detail: note,
+                error,
                 dur_ms: started.elapsed().as_millis() as u64,
             });
         }
