@@ -549,6 +549,42 @@ question, or fails with `confirmation-required`. `--commit` commits `dots.toml` 
 include `add-wrong-kind`, `add-item-not-found`, `name-collision`, `add-copy-blocked`,
 `add-option-unavailable`, `upstream-cycle`, `review-required`, `review-declined`.
 
+## Patch layers and `dots adopt --as-patch`
+
+A followed file is the upstream's: dots never edits its checkout. To change it anyway, keep a
+**patch** in your own repo. A patch is a unified diff in
+`overrides/packages/<pkg>/files/home/<path below home>.patch` (`files/root/<absolute path>.patch`
+outside home), the override layer's path plus `.patch`. The same file under
+`machines/<profile>/overrides/` or the machine-local `overrides/` (`~/.config/dots/overrides/`)
+works the same, applied in that order after the repo's.
+
+- A patch applies to the text of the layer before it, **exactly**: every context and removed line
+  must be where the hunk says (no fuzz, no line offset). It works on `link`, `copy` and `render`
+  files. A `link` or `copy` entry with a patch becomes a render of its source and the patches:
+  the destination is a generated file (with the generated header where the format allows
+  comments), no longer a link into the checkout.
+- It is **all or nothing**. A patch that does not apply fails with `patch-does-not-apply`, naming
+  the patch, the file and the first hunk that failed; nothing of that package is written by
+  `apply` (its other files are left as they are), and the file on disk is never half patched.
+- `dots pull` resolves the new rev first: a patch the new content breaks stops the pull
+  (`pull-stopped`, naming the patch and hunk) and `dots.lock` stays as it was. Re-make the patch
+  against the new text (or fix the hunk by hand) and pull again.
+- **Where you see them.** `plan` and `apply` carry `patched: [{ package, dst, patches[] }]` and a
+  "Patched" section; `status` items of a patched file have `patches[]` and `✎ patched (...)` in
+  the detail; `why <pkg>` has `patches[]` and a `patched: <dst> by <patch>` line.
+
+`dots adopt <dst> --as-patch [--machine]` turns an edit made to the file on disk into such a patch
+instead of changing the source (which, for a followed file, plain `adopt` refuses with
+`adopt-followed`). The patch is the difference between the text of the layers below it and the
+edited file, so a second `--as-patch` replaces the patch with one against the source (and removes
+it when the file is back to the source's text). With `--machine` it goes to this machine's
+`overrides/` and does not travel with the repo. The patch is checked by rendering the file with
+it before anything stays: when it would not reproduce the edited file (a template, several merged
+layers or a structured format change the text), nothing is written and the error says to use
+`--layer` or `--machine`. `--as-patch` cannot be combined with `--layer`. `--json` reports
+`method: "patch"` with `target` the patch file. A `link` has no edit of its own to keep
+(`adopt-unsupported`): write its patch by hand, with `diff -u`.
+
 ## `dots sources` and `dots pull`
 
 `dots sources [--refresh]` lists every `[[upstream]]` (alias, source, followed ref, pinned rev, how

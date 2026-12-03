@@ -515,16 +515,19 @@ dst = "{home}/.profile"
 }
 
 #[test]
-fn as_patch_is_not_implemented_yet() {
+fn as_patch_on_a_local_json_file_keeps_it_as_a_patch() {
     let (b, dst) = claude();
     app_writes(&dst, "{}\n");
     let o = run(
         &b,
         &["adopt", &dst.display().to_string(), "--as-patch", "--json"],
     );
-    assert_eq!(o.code, 1);
-    assert_eq!(json(&o)["errors"][0]["code"], "not-implemented");
-    assert_eq!(file_states(&b), ["modified"]);
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    let d = &json(&o)["data"];
+    assert_eq!(d["method"], "patch");
+    assert!(d["target"].as_str().unwrap().ends_with(".patch"));
+    assert!(std::path::Path::new(d["target"].as_str().unwrap()).is_file());
+    assert_eq!(file_states(&b), ["ok"]);
 }
 
 #[test]

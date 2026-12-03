@@ -91,6 +91,8 @@ pub struct Item {
     pub sudo: Option<String>,
     /// Override scopes that change this item (`repo`, `profile`, `machine`).
     pub overridden: Vec<String>,
+    /// The `*.patch` layers that change this file (files only).
+    pub patches: Vec<String>,
 }
 
 impl Item {
@@ -108,6 +110,7 @@ impl Item {
             hints: Vec::new(),
             sudo: None,
             overridden: Vec::new(),
+            patches: Vec::new(),
         }
     }
 
@@ -171,6 +174,9 @@ impl Item {
         // Only customized items carry the key, so plain output stays unchanged.
         if !self.overridden.is_empty() {
             v["overridden"] = json!(self.overridden);
+        }
+        if !self.patches.is_empty() {
+            v["patches"] = json!(self.patches);
         }
         v
     }
@@ -274,6 +280,22 @@ pub fn file_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
             }
         }
         it.hints = hints;
+        // Which patches change the file, whatever its state.
+        if let Some(f) = r
+            .files
+            .iter()
+            .find(|f| f.dst == fs.dst && f.package == fs.package)
+        {
+            it.patches = crate::patches::patch_labels(f);
+            if !it.patches.is_empty() {
+                let mark = format!("✎ patched ({})", it.patches.join(", "));
+                it.detail = if it.detail.is_empty() {
+                    mark
+                } else {
+                    format!("{} · {mark}", it.detail)
+                };
+            }
+        }
         items.push(it);
     }
     items

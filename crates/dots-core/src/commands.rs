@@ -292,6 +292,7 @@ fn why_data_schema() -> Value {
             "status": { "enum": ["active", "inert", "excluded", "replaced", "not-included"] },
             "condition": { "type": "string" },
             "replaced_by": { "type": "string" },
+            "patches": patched_schema(),
             "paths": { "type": "array", "items": path },
             "provider": provider,
             "constraints": {
@@ -306,6 +307,24 @@ fn why_data_schema() -> Value {
                         "file": { "type": "string" }
                     }
                 }
+            }
+        }
+    })
+}
+
+/// The files that `*.patch` layers change (`patched` on `plan` and `apply`, `patches` on `why`).
+/// Absent when no active file has a patch.
+fn patched_schema() -> Value {
+    json!({
+        "description": "Files that `*.patch` layers change: the package, the destination and the patches, lowest scope first. Absent when there are none.",
+        "type": "array",
+        "items": {
+            "type": "object",
+            "required": ["package", "dst", "patches"],
+            "properties": {
+                "package": { "type": "string" },
+                "dst": { "type": "string" },
+                "patches": { "type": "array", "items": { "type": "string" } }
             }
         }
     })
@@ -346,7 +365,7 @@ fn adopt_data_schema() -> Value {
             "package": { "type": "string" },
             "changed": { "type": "boolean" },
             "mode": { "enum": ["copy", "render", "inject"] },
-            "method": { "enum": ["copy", "inject", "text-merge", "structural", "patch"] },
+            "method": { "enum": ["none", "copy", "inject", "text-merge", "structural", "patch"] },
             "target": { "type": ["string", "null"] },
             "layer": { "type": ["string", "null"] },
             "created": { "type": "boolean" },
@@ -1240,6 +1259,7 @@ fn plan_data_schema() -> Value {
         "required": ["empty", "steps", "batches", "files", "settings", "services", "shims", "hooks", "unplanned", "summary"],
         "properties": {
             "empty": { "type": "boolean" },
+            "patched": patched_schema(),
             "steps": {
                 "type": "array",
                 "items": {
@@ -1455,6 +1475,7 @@ fn apply_data_schema() -> Value {
                          "confirmation-required", "declined", "plan-failed"]
             },
             "sudo": sudo_data_schema(),
+            "patched": patched_schema(),
             "run": { "type": "string" },
             "dry_run": { "type": "boolean" },
             "plan": plan_data_schema(),
@@ -1669,6 +1690,11 @@ fn status_data_schema() -> Value {
             "latest": nullable_str,
             "detail": { "type": "string" },
             "hints": { "type": "array", "items": { "type": "string" } },
+            "patches": {
+                "description": "On a file that `*.patch` layers change: the patches, lowest scope first (repo-relative paths where they are in the repo). Absent otherwise.",
+                "type": "array",
+                "items": { "type": "string" }
+            },
             "sudo": {
                 "description": "Present when a plain `dots apply` skips the item because applying it needs sudo: why (`requires_sudo`, `needs_root`, `root`).",
                 "type": "string"

@@ -42,6 +42,32 @@
         "package": {
           "type": "string"
         },
+        "patches": {
+          "description": "Files that `*.patch` layers change: the package, the destination and the patches, lowest scope first. Absent when there are none.",
+          "items": {
+            "properties": {
+              "dst": {
+                "type": "string"
+              },
+              "package": {
+                "type": "string"
+              },
+              "patches": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "package",
+              "dst",
+              "patches"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "paths": {
           "items": {
             "properties": {

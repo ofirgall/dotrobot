@@ -40,7 +40,11 @@ pub fn run(ctx: &Context, pkg: &str) -> Report {
             );
             let (installed, _, _) =
                 crate::inspect::installed_cached(&registry, &pctx, Some(&policy), None);
-            explain(&rc, &registry, &installed, pkg)
+            let mut report = explain(&rc, &registry, &installed, pkg);
+            let name = pkg.strip_prefix("pkg:").unwrap_or(pkg);
+            let name = rc.repo.followed_package(name).unwrap_or(name);
+            crate::patches::annotate_why(&mut report, ctx, &rc, name);
+            report
         }
     }
 }

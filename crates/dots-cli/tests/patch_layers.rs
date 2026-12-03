@@ -76,7 +76,10 @@ impl Sandbox {
     /// `--json` output, checked against the command's schema.
     fn json_valid(&self, args: &[&str]) -> (i32, Value) {
         let (code, doc) = self.json(args);
-        validate(args[0], &doc);
+        // A failure's envelope carries no data; its shape is the error registry's business.
+        if doc["ok"] == true {
+            validate(args[0], &doc);
+        }
         (code, doc)
     }
 
@@ -118,12 +121,19 @@ const PROFILE: &str = "export LANG=C\n";
 
 /// A friend's repo with a `shell` package of two linked files, followed through bundle `all`.
 fn followed(s: &Sandbox) -> GitRepo {
+    followed_as(s, "link")
+}
+
+/// The same, with `~/.zshrc` placed in `mode` (`link`, `copy` or `render`).
+fn followed_as(s: &Sandbox, mode: &str) -> GitRepo {
     let r = s.remote("friend");
     r.write_dots_repo();
     r.write("bundles/all.toml", "schema = 1\npackages = [\"shell\"]\n");
     r.write(
         "packages/shell/package.toml",
-        "schema = 1\nname = \"shell\"\n\n[[files]]\ndst = \"~/.zshrc\"\nsrc = \"rc\"\nmode = \"link\"\n\n[[files]]\ndst = \"~/.zprofile\"\nsrc = \"profile\"\nmode = \"link\"\n",
+        &format!(
+            "schema = 1\nname = \"shell\"\n\n[[files]]\ndst = \"~/.zshrc\"\nsrc = \"rc\"\nmode = \"{mode}\"\n\n[[files]]\ndst = \"~/.zprofile\"\nsrc = \"profile\"\nmode = \"link\"\n"
+        ),
     );
     r.write("packages/shell/rc", RC);
     r.write("packages/shell/profile", PROFILE);
@@ -231,5 +241,166 @@ fn a_pull_that_leaves_the_patched_lines_alone_goes_through() {
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(s.run(&["apply", "--yes"]).code, 0);
     let rc = s.home_read(".zshrc");
-    assert!(rc.contains("EDITOR=nvim") && rc.contains("export NEW=1"), "{rc}");
+    assert!(
+        rc.contains("EDITOR=nvim") && rc.contains("export NEW=1"),
+        "{rc}"
+    );
+}
+
+// ------------------------------------------------------------ adopt --as-patch
+
+fn adopt(s: &Sandbox, args: &[&str]) -> (i32, Value) {
+    let mut a = vec!["adopt", "~/.zshrc"];
+    a.extend_from_slice(args);
+    s.json_valid(&a)
+}
+
+fn edit_home(s: &Sandbox, from: &str, to: &str) {
+    let p = s.home.join(".zshrc");
+    let text = std::fs::read_to_string(&p).unwrap().replace(from, to);
+    std::fs::write(p, text).unwrap();
+}
+
+#[test]
+fn adopt_as_patch_keeps_an_edit_to_a_followed_file_as_a_patch() {
+    let s = sandbox();
+    let r = followed_as(&s, "copy");
+    assert_eq!(s.run(&["apply", "--yes"]).code, 0);
+    assert_eq!(s.home_read(".zshrc"), RC);
+    edit_home(&s, "EDITOR=vim", "EDITOR=nvim");
+
+    // A followed file's source is never edited: a plain adopt says so.
+    let (code, doc) = adopt(&s, &[]);
+    assert_ne!(code, 0);
+    assert_eq!(doc["errors"][0]["code"], "adopt-followed", "{doc:#}");
+
+    let (code, doc) = adopt(&s, &["--as-patch"]);
+    assert_eq!(code, 0, "{doc:#}");
+    let d = &doc["data"];
+    assert_eq!(d["method"], "patch");
+    assert_eq!(d["changed"], true);
+    assert_eq!(d["created"], true);
+    assert_eq!(d["package"], "shell");
+    assert!(d["target"].as_str().unwrap().ends_with(PATCH_REL), "{d}");
+    let patch = s.read(PATCH_REL);
+    assert!(
+        patch.contains("-export EDITOR=vim\n+export EDITOR=nvim\n"),
+        "{patch}"
+    );
+    // The edit is applied by the patch now, and the file is clean again.
+    assert!(s.home_read(".zshrc").contains("EDITOR=nvim"));
+    let (_, st) = s.json_valid(&["status", "--all"]);
+    let item = |name: &str| {
+        st["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["name"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("{st:#}"))
+    };
+    assert_eq!(item("~/.zshrc")["state"], "ok", "{st:#}");
+    // Nothing of the upstream was touched, and a later pull re-applies the patch.
+    r.write("packages/shell/rc", &format!("{RC}export NEW=1\n"));
+    r.commit("append");
+    let (code, doc) = pull(&s, &["--yes"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(s.run(&["apply", "--yes"]).code, 0);
+    let rc = s.home_read(".zshrc");
+    assert!(
+        rc.contains("EDITOR=nvim") && rc.contains("export NEW=1"),
+        "{rc}"
+    );
+}
+
+#[test]
+fn a_second_adopt_as_patch_replaces_the_patch_with_one_against_the_source() {
+    let s = sandbox();
+    followed_as(&s, "copy");
+    assert_eq!(s.run(&["apply", "--yes"]).code, 0);
+    edit_home(&s, "EDITOR=vim", "EDITOR=nvim");
+    assert_eq!(adopt(&s, &["--as-patch"]).0, 0);
+    edit_home(&s, "PAGER=less", "PAGER=bat");
+    let (code, doc) = adopt(&s, &["--as-patch"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["created"], false);
+    let patch = s.read(PATCH_REL);
+    assert!(patch.contains("+export EDITOR=nvim"), "{patch}");
+    assert!(patch.contains("+export PAGER=bat"), "{patch}");
+    let rc = s.home_read(".zshrc");
+    assert!(
+        rc.contains("EDITOR=nvim") && rc.contains("PAGER=bat"),
+        "{rc}"
+    );
+
+    // Putting the file back to the friend's text drops the patch.
+    edit_home(&s, "EDITOR=nvim", "EDITOR=vim");
+    edit_home(&s, "PAGER=bat", "PAGER=less");
+    let (code, doc) = adopt(&s, &["--as-patch"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert!(!s.repo.join(PATCH_REL).exists(), "{doc:#}");
+    assert!(s.home_read(".zshrc").contains("EDITOR=vim"));
+}
+
+#[test]
+fn adopt_as_patch_with_machine_keeps_the_patch_on_this_machine() {
+    let s = sandbox();
+    followed_as(&s, "copy");
+    assert_eq!(s.run(&["apply", "--yes"]).code, 0);
+    edit_home(&s, "EDITOR=vim", "EDITOR=nvim");
+    let (code, doc) = adopt(&s, &["--as-patch", "--machine"]);
+    assert_eq!(code, 0, "{doc:#}");
+    let target = doc["data"]["target"].as_str().unwrap();
+    assert!(
+        target.ends_with("overrides/packages/shell/files/home/.zshrc.patch")
+            && !target.starts_with(s.repo.to_str().unwrap()),
+        "{target}"
+    );
+    assert!(!s.repo.join(PATCH_REL).exists());
+    assert!(s.home_read(".zshrc").contains("EDITOR=nvim"));
+}
+
+#[test]
+fn adopt_as_patch_refuses_what_it_cannot_keep() {
+    let s = sandbox();
+    followed_as(&s, "copy");
+    assert_eq!(s.run(&["apply", "--yes"]).code, 0);
+    let (code, doc) = adopt(&s, &["--as-patch", "--layer", "x"]);
+    assert_eq!(code, 64, "{doc:#}");
+    // Nothing changed yet.
+    let (code, doc) = adopt(&s, &["--as-patch"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["changed"], false);
+    assert!(!s.repo.join(PATCH_REL).exists());
+    // A link is the source itself: there is no edit of its own to keep.
+    let (code, doc) = s.json_valid(&["adopt", "~/.zprofile", "--as-patch"]);
+    assert_ne!(code, 0);
+    assert_eq!(doc["errors"][0]["code"], "adopt-unsupported", "{doc:#}");
+}
+
+#[test]
+fn patches_show_in_plan_status_and_why() {
+    let s = sandbox();
+    followed(&s);
+    s.write(PATCH_REL, EDITOR_PATCH);
+    let (_, plan) = s.json_valid(&["plan"]);
+    let p = &plan["data"]["patched"][0];
+    assert_eq!(p["package"], "shell", "{plan:#}");
+    assert_eq!(p["dst"], "~/.zshrc");
+    assert_eq!(p["patches"][0], PATCH_REL);
+    assert_eq!(s.run(&["apply", "--yes"]).code, 0);
+    let (_, st) = s.json_valid(&["status", "--all"]);
+    let rc = st["data"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["name"] == "~/.zshrc")
+        .unwrap();
+    assert_eq!(rc["patches"][0], PATCH_REL, "{rc}");
+    assert!(rc["detail"].as_str().unwrap().contains("patched"), "{rc}");
+    let (_, why) = s.json_valid(&["why", "shell"]);
+    assert_eq!(why["data"]["patches"][0]["dst"], "~/.zshrc", "{why:#}");
+    assert!(why["data"]["followed"].is_object(), "{why:#}");
+    let text = s.run(&["why", "shell"]).stdout;
+    assert!(text.contains("patched: ~/.zshrc by"), "{text}");
 }

@@ -424,6 +424,13 @@
               "package": {
                 "type": "string"
               },
+              "patches": {
+                "description": "On a file that `*.patch` layers change: the patches, lowest scope first (repo-relative paths where they are in the repo). Absent otherwise.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "provider": {
                 "type": [
                   "string",
@@ -673,6 +680,13 @@
               "package": {
                 "type": "string"
               },
+              "patches": {
+                "description": "On a file that `*.patch` layers change: the patches, lowest scope first (repo-relative paths where they are in the repo). Absent otherwise.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "provider": {
                 "type": [
                   "string",
@@ -916,6 +930,13 @@
               },
               "package": {
                 "type": "string"
+              },
+              "patches": {
+                "description": "On a file that `*.patch` layers change: the patches, lowest scope first (repo-relative paths where they are in the repo). Absent otherwise.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "provider": {
                 "type": [
