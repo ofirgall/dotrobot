@@ -1,0 +1,85 @@
+{
+  "copies": [
+    {
+      "behind": 3,
+      "checked_at": "2026-06-01T11:00:00Z",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "key": "zsh",
+      "kind": "package",
+      "moved": true,
+      "name": "zsh",
+      "path": "packages/zsh",
+      "removed_upstream": false,
+      "rev": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "state": "ok",
+      "url": "/sandbox/other"
+    }
+  ],
+  "offline": false,
+  "refreshed": true,
+  "sources": [
+    {
+      "alias": "friend",
+      "behind": 14,
+      "changed": 1,
+      "checked_at": "2026-06-01T11:00:00Z",
+      "detail": null,
+      "follow": null,
+      "head": "cccccccccccccccccccccccccccccccccccccccc",
+      "imports": [
+        "pkg:ghostty"
+      ],
+      "items": [
+        {
+          "change": "changed",
+          "item": "friend:pkg:ghostty",
+          "kind": "package",
+          "name": "ghostty"
+        }
+      ],
+      "kind": "local",
+      "name": "friend",
+      "pull_blockers": [
+        {
+          "code": "stale-override",
+          "message": "override `pkg:ghostty/file:~/.config/ghostty/config` refers to something that no longer exists"
+        }
+      ],
+      "refreshed": true,
+      "rev": "dddddddddddddddddddddddddddddddddddddddd",
+      "scripts": null,
+      "state": "ok",
+      "trust": null,
+      "url": "/sandbox/friend"
+    },
+    {
+      "alias": "gone",
+      "behind": 0,
+      "changed": 0,
+      "checked_at": "2026-06-01T11:00:00Z",
+      "detail": "could not update /sandbox/gone (fatal: '/sandbox/gone' does not appear to be a git repository; fatal: Could not read from remote repository.; Please make sure you have the correct access rights); using the copy cached earlier",
+      "follow": null,
+      "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "imports": [
+        "pkg:tmux"
+      ],
+      "items": [
+        {
+          "change": "same",
+          "item": "gone:pkg:tmux",
+          "kind": "package",
+          "name": "tmux"
+        }
+      ],
+      "kind": "local",
+      "name": "gone",
+      "pull_blockers": [],
+      "refreshed": true,
+      "rev": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "scripts": null,
+      "state": "stale",
+      "trust": null,
+      "url": "/sandbox/gone"
+    }
+  ]
+}

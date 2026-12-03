@@ -472,7 +472,7 @@ fn readme_console_blocks_are_goldens_or_explicitly_skipped() {
     );
     assert_eq!(
         skipped,
-        ["add-bundle (v1.1)", "pull (v1.1)"],
+        ["add-bundle (v1.1)", "pull (v1.1)", "eject (v1.1)"],
         "the skipped blocks changed: update this test"
     );
 }

@@ -1,0 +1,24 @@
+ dots  Sources                                       ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ Views            │ Sources                                                   │ friend
+                  │                                                           │
+ 1  Home       6  │ Followed  2 sources                                       │ friend  /sandbox/friend
+ 2  Bundles       │›friend  HEAD @ ddddddd  14 behind      checked 1h ago     │ HEAD @ dddddddd -> ccccccc  ·  checked
+ 3  Packages   3  │ gone    HEAD @ eeeeeee  cached only    checked 1h ago     │ 1h ago
+ 4  Files      1  │                                                           │ 14 behind · 1 changed · pull would stop
+ 5  Todo       2  │ Copies  1 copy                                            │ dots pull friend --dry-run   shows what
+ 6  History    1  │ zsh  /sandbox/other @ bbbbbbb  source moved               │ a pull would change, scripts first
+›7  Sources    2  │                                                           │
+ 8  Machine       │                                                           │ A pull would stop
+ 9  Overrides     │                                                           │›override
+                  │                                                           │ `pkg:ghostty/file:~/.config/ghostty/con
+                  │                                                           │ fig` refers to something that no longer
+                  │                                                           │ exists
+                  │                                                           │
+                  │                                                           │ Items
+                  │                                                           │ ghostty  package  changed
+                  │                                                           │
+                  │                                                           │
+                  │                                                           │
+                  │                                                           │
+                                                                                                       checked just now
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

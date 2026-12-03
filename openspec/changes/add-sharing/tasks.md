@@ -19,4 +19,4 @@ Moved from `implement-dots-v1` group 9 on 2026-12-01 (old numbers noted).
 
 ## 3. Wrap-up
 
-- [ ] 3.1 Verify every scenario marked v1.1 in the v1 scenario audit, and the TUI's Sources panel and Home "bundle updates" line against real `sources --json`. Document the new commands in `docs/commands.md` and the README.
+- [x] 3.1 Verify every scenario marked v1.1 in the v1 scenario audit, and the TUI's Sources panel and Home "bundle updates" line against real `sources --json`. Document the new commands in `docs/commands.md` and the README.
