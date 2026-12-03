@@ -166,7 +166,7 @@ fn bare_dots_behaves_like_status() {
 #[test]
 fn quiet_still_shows_errors_and_color_never_has_no_escapes() {
     let out = golden().run(&["eject", "fd", "-q", "--color", "never"], &[]);
-    assert!(out.stderr.contains("error[not-implemented]"));
+    assert!(out.stderr.contains("error[not-initialized]"));
     assert!(!out.stderr.contains('\x1b'));
 }
 

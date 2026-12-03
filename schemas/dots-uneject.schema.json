@@ -3,6 +3,147 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "data": {
+      "properties": {
+        "action": {
+          "enum": [
+            "uneject"
+          ]
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "item": {
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "bundle",
+                "package"
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "key",
+            "name",
+            "address"
+          ],
+          "type": "object"
+        },
+        "override": {
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "keys": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "removed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "properties": {
+            "alias": {
+              "type": "string"
+            },
+            "new_entry": {
+              "type": "boolean"
+            },
+            "path": {
+              "type": "string"
+            },
+            "rev": {
+              "type": "string"
+            },
+            "tree": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "alias",
+            "url",
+            "rev",
+            "path",
+            "tree"
+          ],
+          "type": "object"
+        },
+        "unexpressible": {
+          "items": {
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "diff": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "file": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "changed",
+                  "added",
+                  "removed",
+                  "mode",
+                  "setting"
+                ]
+              }
+            },
+            "required": [
+              "file",
+              "kind",
+              "detail"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
       "type": "object"
     },
     "errors": {

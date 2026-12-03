@@ -11,6 +11,7 @@ mod cond_words;
 mod config_cmd;
 mod context;
 mod doctor;
+mod eject;
 mod elevation;
 mod files_phase;
 mod handlers;

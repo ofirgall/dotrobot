@@ -110,6 +110,30 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
                 commit: *commit,
             },
         ),
+        Some(Cmd::Eject {
+            address,
+            dry_run,
+            commit,
+        }) => crate::eject::eject(
+            ctx,
+            &crate::eject::Args {
+                address,
+                dry_run: *dry_run,
+                commit: *commit,
+            },
+        ),
+        Some(Cmd::Uneject {
+            address,
+            dry_run,
+            commit,
+        }) => crate::eject::uneject(
+            ctx,
+            &crate::eject::Args {
+                address,
+                dry_run: *dry_run,
+                commit: *commit,
+            },
+        ),
         Some(Cmd::Log { pkg, since, host }) => {
             crate::history::run(ctx, pkg.as_deref(), since.as_deref(), host.as_deref())
         }

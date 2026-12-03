@@ -40,9 +40,9 @@ Usage: dots sources [--refresh]
 
 Usage: dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--commit]
 
-Usage: dots eject <address> [--commit]
+Usage: dots eject <address> [--dry-run] [--commit]
 
-Usage: dots uneject <address> [--commit]
+Usage: dots uneject <address> [--dry-run] [--commit]
 
 Usage: dots todo [--refresh] [show <id>|done <id> [--note <text>]|skip <id>|check]
 

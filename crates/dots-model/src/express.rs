@@ -226,7 +226,10 @@ pub fn to_toml(value: &Map<String, Value>) -> Result<String, String> {
     spread(doc.as_table_mut());
     let body = doc.to_string();
     let body = body.trim_start_matches('\n');
-    let mut text = format!("schema = 1\n{}{body}", if body.is_empty() { "" } else { "\n" });
+    let mut text = format!(
+        "schema = 1\n{}{body}",
+        if body.is_empty() { "" } else { "\n" }
+    );
     if !text.ends_with('\n') {
         text.push('\n');
     }

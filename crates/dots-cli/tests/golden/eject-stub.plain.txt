@@ -1,5 +1,0 @@
-exit: 1
---- stdout ---
---- stderr ---
-error[not-implemented]: `eject` is not implemented yet.
-  -> This command is a placeholder in this build; see the roadmap in README.md.

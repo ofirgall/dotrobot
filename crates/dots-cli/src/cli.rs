@@ -303,16 +303,20 @@ pub enum Cmd {
         commit: bool,
     },
     /// Take ownership of a followed item
-    #[command(override_usage = "dots eject <address> [--commit]")]
+    #[command(override_usage = "dots eject <address> [--dry-run] [--commit]")]
     Eject {
         address: String,
+        #[arg(long)]
+        dry_run: bool,
         #[arg(long)]
         commit: bool,
     },
     /// Follow the source again
-    #[command(override_usage = "dots uneject <address> [--commit]")]
+    #[command(override_usage = "dots uneject <address> [--dry-run] [--commit]")]
     Uneject {
         address: String,
+        #[arg(long)]
+        dry_run: bool,
         #[arg(long)]
         commit: bool,
     },

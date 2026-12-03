@@ -92,6 +92,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "add",
     "sources",
     "pull",
+    "eject",
+    "uneject",
 ];
 
 /// Valid invocations of the commands that are still stubs.
