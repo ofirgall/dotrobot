@@ -483,6 +483,46 @@ fn add_commit_makes_one_commit_with_trailers() {
     assert_eq!(repo.git(&["status", "--porcelain"]), "");
 }
 
+#[test]
+fn add_without_commit_modifies_the_files_and_commits_nothing() {
+    let s = sandbox();
+    let r = friend(&s);
+    let repo = GitRepo::init(&s.repo);
+    let before = repo.commit("start");
+    let (code, doc) = s.add_json(&["add", "bundle", &format!("{}:cli", path_of(&r)), "--yes"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert!(doc["data"]["commit"].is_null(), "{doc:#}");
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), before, "no new commit");
+    let status = repo.git(&["status", "--porcelain"]);
+    assert!(status.contains("dots.toml"), "{status}");
+    assert!(status.contains("dots.lock"), "{status}");
+}
+
+#[test]
+fn a_hand_written_origin_is_reported_by_lint() {
+    let s = sandbox();
+    let r = friend(&s);
+    let src = format!("{}:ghostty", path_of(&r));
+    let (code, doc) = s.add_json(&["add", "pkg", &src, "--copy", "--yes"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(s.run(&["lint"]).code, 0, "a dots-written origin is fine");
+    // Someone edits the identity by hand: the rev is no longer an object id.
+    let path = "packages/ghostty/package.toml";
+    let toml = s.read(path);
+    let rev = toml
+        .lines()
+        .find_map(|l| l.strip_prefix("rev = \""))
+        .unwrap()
+        .trim_end_matches('"')
+        .to_string();
+    s.write(path, &toml.replace(&rev, "main"));
+    let lint = s.run(&["lint"]);
+    assert_ne!(lint.code, 0, "{}{}", lint.stdout, lint.stderr);
+    let out = format!("{}{}", lint.stdout, lint.stderr);
+    assert!(out.contains("origin-modified"), "{out}");
+    assert!(out.contains("pkg:ghostty"), "{out}");
+}
+
 // -------------------------------------------------------------------- copy
 
 #[test]

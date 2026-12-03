@@ -42,6 +42,7 @@ pub use repo::{LoadErrors, Loaded, Repo};
 pub use schema::escapes_package;
 pub use setting::DeclProblem;
 pub use spans::Spans;
+pub use types::Origin as CopyOrigin;
 pub use types::*;
 pub use version::check_requires_dots;
 

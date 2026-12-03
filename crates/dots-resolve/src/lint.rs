@@ -101,6 +101,7 @@ pub fn lint(inp: &LintInputs) -> LintReport {
     l.conditions();
     l.platforms();
     l.packages();
+    l.origins();
     l.fragments();
     l.machine();
     l.out
@@ -406,6 +407,43 @@ impl Linter<'_> {
                 let at = spans.get(&format!("platforms.{k}.parent")).copied();
                 self.unknown_platform(p, "dots.toml", "dots.toml", at);
             }
+        }
+    }
+
+    /// `[origin]` is written by dots only. A hand-written one is rarely complete: all four
+    /// keys must be there, and `rev` and `tree` must be git object ids.
+    fn origins(&mut self) {
+        let repo = self.inp.repo;
+        let hex =
+            |s: &str| s.len() >= 7 && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        let sound = |o: &dots_model::CopyOrigin| {
+            o.repo.as_deref().is_some_and(|r| !r.is_empty())
+                && o.path.as_deref().is_some_and(|r| !r.is_empty())
+                && o.rev.as_deref().is_some_and(hex)
+                && o.tree.as_deref().is_some_and(hex)
+        };
+        let bad = |kind: &str, name: &str, o: &Option<dots_model::CopyOrigin>| {
+            o.as_ref().filter(|o| !sound(o)).map(|_| {
+                let file = match kind {
+                    "bundle" => format!("bundles/{name}.toml"),
+                    _ => format!("packages/{name}/package.toml"),
+                };
+                Diagnostic::from_code(
+                    "origin-modified",
+                    &[("address", &format!("{kind}:{name}")), ("file", &file)],
+                )
+                .with_provenance(prov(&format!("{kind}:{name}"), &file, None))
+            })
+        };
+        let mut found = Vec::new();
+        for (n, p) in &repo.packages {
+            found.extend(bad("pkg", n, &p.origin));
+        }
+        for (n, b) in &repo.bundles {
+            found.extend(bad("bundle", n, &b.origin));
+        }
+        for d in found {
+            self.error(d);
         }
     }
 
