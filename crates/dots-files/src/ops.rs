@@ -244,7 +244,8 @@ fn write(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
             let (real, old) = if foreign_inject {
                 (step.dst.clone(), through_old.clone().ok_or(()))
             } else {
-                let real = fs::canonicalize(&step.dst).unwrap_or_else(|_| step.dst.clone());
+                let real =
+                    dots_core::paths::canonicalize(&step.dst).unwrap_or_else(|_| step.dst.clone());
                 let old = fs::read_to_string(&real).map_err(|_| ());
                 (real, old)
             };
@@ -367,7 +368,7 @@ fn remove(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
     let dst = &step.dst;
     let res: Result<bool, std::io::Error> = (|| match rec.mode {
         Mode::Inject => {
-            let real = fs::canonicalize(dst).unwrap_or_else(|_| dst.clone());
+            let real = dots_core::paths::canonicalize(dst).unwrap_or_else(|_| dst.clone());
             let Ok(text) = fs::read_to_string(&real) else {
                 return Ok(true);
             };

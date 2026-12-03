@@ -25,7 +25,7 @@ struct Env {
 /// would drop `marker`), a skill, a manual action with a check and a declarative provider.
 fn env() -> Env {
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = dots_testkit::canonical(tmp.path());
     let marker = root.join("MARKER");
     let remote = GitRepo::init(&root.join("remote"));
     let m = marker.display();

@@ -42,7 +42,7 @@ fn make_exe(_: &Path, _: &str) {}
 
 fn sandbox() -> Sandbox {
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = dots_testkit::canonical(tmp.path());
     let home = root.join("home");
     let repo = home.join("dotfiles");
     std::fs::create_dir_all(&repo).unwrap();

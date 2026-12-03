@@ -39,7 +39,7 @@ impl RootIdent {
 }
 
 pub fn canon(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+    dots_core::paths::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
 pub fn same(a: &Path, b: &Path) -> bool {

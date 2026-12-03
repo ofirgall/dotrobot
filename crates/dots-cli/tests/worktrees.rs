@@ -24,7 +24,7 @@ impl Sb {
         PathBuf::from(format!("{}.worktrees", self.root.display())).join(name)
     }
     fn active(&self) -> PathBuf {
-        std::fs::canonicalize(self.state().join("active")).unwrap()
+        dots_testkit::canonical(self.state().join("active"))
     }
     fn state_json(&self) -> Value {
         serde_json::from_str(&std::fs::read_to_string(self.state().join("state.json")).unwrap())
@@ -197,7 +197,7 @@ fn start_a_trial() {
     let branches = git(&b.root, &["branch", "--list", "try/zellij"]);
     assert!(branches.contains("try/zellij"), "{branches}");
     assert!(b.wt("zellij").join("dots.toml").is_file());
-    assert_eq!(b.active(), std::fs::canonicalize(b.wt("zellij")).unwrap());
+    assert_eq!(b.active(), dots_testkit::canonical(b.wt("zellij")));
     // The output says how to return.
     let text = format!("{}{}", o.stdout, o.stderr);
     assert!(text.contains("dots use main"), "{text}");
@@ -303,7 +303,7 @@ fn switch_back_removes_links_that_only_the_trial_had() {
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
     let doc = json(&o);
     assert_eq!(doc["data"]["to"]["name"], "main");
-    assert_eq!(b.active(), std::fs::canonicalize(&b.root).unwrap());
+    assert_eq!(b.active(), dots_testkit::canonical(&b.root));
     assert!(
         std::fs::symlink_metadata(&kdl).is_err(),
         "the trial-only link is gone"
@@ -361,7 +361,7 @@ fn use_without_a_previous_root_or_an_unknown_name_fails() {
     let doc = json(&o);
     assert_eq!(doc["errors"][0]["code"], "unknown-root");
     // The pointer did not move.
-    assert_eq!(b.active(), std::fs::canonicalize(&b.root).unwrap());
+    assert_eq!(b.active(), dots_testkit::canonical(&b.root));
 }
 
 #[test]
@@ -387,7 +387,7 @@ fn use_accepts_a_path_a_branch_and_the_try_alias() {
         assert_eq!(o.code, 0, "{spec}: {}{}", o.stdout, o.stderr);
         assert_eq!(
             b.active(),
-            std::fs::canonicalize(b.tmp.path().join("other")).unwrap()
+            dots_testkit::canonical(b.tmp.path().join("other"))
         );
         assert_eq!(run(&b, &["use", "main"]).code, 0);
     }
@@ -395,7 +395,7 @@ fn use_accepts_a_path_a_branch_and_the_try_alias() {
     assert_eq!(run(&b, &["try", "x"]).code, 0);
     assert_eq!(run(&b, &["use", "main"]).code, 0);
     assert_eq!(run(&b, &["use", "x"]).code, 0);
-    assert_eq!(b.active(), std::fs::canonicalize(b.wt("x")).unwrap());
+    assert_eq!(b.active(), dots_testkit::canonical(b.wt("x")));
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn a_broken_target_root_is_refused_before_anything_moves() {
     );
     let o = run(&b, &["use", "try-zellij", "--json"]);
     assert_eq!(o.code, 1, "{}{}", o.stdout, o.stderr);
-    assert_eq!(b.active(), std::fs::canonicalize(&b.root).unwrap());
+    assert_eq!(b.active(), dots_testkit::canonical(&b.root));
 }
 
 // ---- Requirement: Roots and diff ----------------------------------------------------------
@@ -787,7 +787,7 @@ fn try_a_package_from_a_source_follows_it_in_the_trial_only() {
     // It is committed on the trial's branch, and the trial is the active root.
     let log = git(&wt, &["log", "--format=%s", "-3"]);
     assert!(log.contains("lazygit"), "{log}");
-    assert_eq!(b.active(), std::fs::canonicalize(&wt).unwrap());
+    assert_eq!(b.active(), dots_testkit::canonical(&wt));
 
     // Its file is placed, and switching back takes it away again.
     assert!(
@@ -824,7 +824,7 @@ fn a_trial_from_a_source_needs_the_review_confirmed_and_leaves_nothing_behind() 
     assert!(!b.wt("lazygit").exists(), "the worktree was removed again");
     let branches = git(&b.root, &["branch", "--list", "try/lazygit"]);
     assert!(branches.is_empty(), "{branches}");
-    assert_eq!(b.active(), std::fs::canonicalize(&b.root).unwrap());
+    assert_eq!(b.active(), dots_testkit::canonical(&b.root));
 }
 
 #[test]

@@ -235,7 +235,7 @@ impl BrewProvider {
         // Paths are compared after symlink resolution, so include the resolved prefixes too.
         let resolved: Vec<PathBuf> = set
             .iter()
-            .filter_map(|p| std::fs::canonicalize(p).ok())
+            .filter_map(|p| dots_core::paths::canonicalize(p).ok())
             .collect();
         set.extend(resolved);
         set
@@ -792,7 +792,7 @@ impl Provider for BrewProvider {
         let prefixes = self.prefixes(ctx);
         let mut out = BTreeMap::new();
         for p in paths {
-            let real = std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+            let real = dots_core::paths::canonicalize(p).unwrap_or_else(|_| p.clone());
             for cand in [&real, p] {
                 if let Some(name) = owner_in(cand, &prefixes) {
                     out.insert(p.clone(), name);
