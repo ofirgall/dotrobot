@@ -197,6 +197,9 @@ pub struct Candidate {
     pub bundles: BTreeMap<String, dots_model::Bundle>,
     /// Bundles this machine would select (an own bundle being enabled, or a copied one).
     pub select: Vec<String>,
+    /// Own items the change would delete (`dots uneject` drops the copy that the followed item
+    /// takes the place of): `(is_bundle, key)`.
+    pub without: Vec<(bool, String)>,
 }
 
 /// [`load_repo`] for the repo as `candidate` would leave it.
@@ -223,6 +226,13 @@ pub fn load_repo_with(
         Ok(mut l) => {
             if let Some(u) = &candidate.upstream {
                 l.value.manifest.upstream = u.clone();
+            }
+            for (bundle, key) in &candidate.without {
+                if *bundle {
+                    l.value.bundles.remove(key);
+                } else {
+                    l.value.packages.remove(key);
+                }
             }
             l.value.packages.extend(candidate.packages.clone());
             l.value.bundles.extend(candidate.bundles.clone());

@@ -1491,17 +1491,17 @@ fn missing_refs(
 
 // ------------------------------------------------------------------ file edits
 
-struct ManifestEdit<'a> {
-    alias: &'a str,
-    url: &'a str,
-    follow: Option<&'a str>,
-    import: &'a str,
-    rename: Option<(&'a str, &'a str)>,
-    exclude: &'a [String],
+pub(crate) struct ManifestEdit<'a> {
+    pub alias: &'a str,
+    pub url: &'a str,
+    pub follow: Option<&'a str>,
+    pub import: &'a str,
+    pub rename: Option<(&'a str, &'a str)>,
+    pub exclude: &'a [String],
 }
 
 /// Add or extend the `[[upstream]]` entry in `dots.toml`, keeping the rest of the file as is.
-fn edit_manifest(path: &Path, e: &ManifestEdit<'_>) -> Result<(), String> {
+pub(crate) fn edit_manifest(path: &Path, e: &ManifestEdit<'_>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|x| x.to_string())?;
     let mut doc: DocumentMut = text
         .parse()
@@ -1567,16 +1567,16 @@ fn edit_manifest(path: &Path, e: &ManifestEdit<'_>) -> Result<(), String> {
     std::fs::write(path, doc.to_string()).map_err(|x| x.to_string())
 }
 
-struct Origin {
-    repo: String,
-    path: String,
-    rev: String,
-    tree: String,
+pub(crate) struct Origin {
+    pub repo: String,
+    pub path: String,
+    pub rev: String,
+    pub tree: String,
 }
 
 /// Write `[origin]` into a copied `package.toml` or bundle file (replacing one that came with
 /// the source), and `name` when the package was renamed.
-fn write_origin(path: &Path, o: &Origin, rename: Option<&str>) -> Result<(), String> {
+pub(crate) fn write_origin(path: &Path, o: &Origin, rename: Option<&str>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|x| x.to_string())?;
     let mut doc: DocumentMut = text
         .parse()
@@ -1595,7 +1595,7 @@ fn write_origin(path: &Path, o: &Origin, rename: Option<&str>) -> Result<(), Str
 }
 
 /// Recursive copy that keeps symlinks as links and permissions as they are.
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;

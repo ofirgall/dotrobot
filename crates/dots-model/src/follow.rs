@@ -536,6 +536,23 @@ fn rename_in(list: &mut Value, map: &BTreeMap<String, String>) {
     }
 }
 
+/// An upstream item's definition as it reads here: `name` set to `key`, and the references to
+/// renamed items (`requires`, `after`, `include`, `packages`, bundle `settings`) pointing at their
+/// new names. `pkgs` and `bundles` map names in the upstream to keys here. `dots eject` and
+/// `uneject` use it on the upstream's own file.
+pub fn rewrite_followed(
+    kind: ItemKind,
+    v: &mut Value,
+    key: &str,
+    pkgs: &BTreeMap<String, String>,
+    bundles: &BTreeMap<String, String>,
+) {
+    match kind {
+        ItemKind::Package => rewrite_package(v, key, pkgs),
+        ItemKind::Bundle => rewrite_bundle(v, pkgs, bundles),
+    }
+}
+
 fn rewrite_package(v: &mut Value, key: &str, pkgs: &BTreeMap<String, String>) {
     let Value::Object(m) = v else { return };
     m.insert("name".into(), Value::String(key.to_string()));

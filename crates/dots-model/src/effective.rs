@@ -1091,6 +1091,12 @@ impl EffectiveInfo {
     /// platform. `dots eject` writes this as the local item. `None` for an unknown object.
     pub fn folded(&self, address: &str, scopes: &[Scope]) -> Option<Value> {
         let obj = self.objects.get(address)?;
+        Some(self.fold_onto(address, &obj.definition, scopes))
+    }
+
+    /// [`Self::folded`] on a base of the caller's: the upstream's own file for a followed item,
+    /// whose recorded definition has the machine's platform tables merged in already.
+    pub fn fold_onto(&self, address: &str, base: &Value, scopes: &[Scope]) -> Value {
         let kind = if address.starts_with("bundle:") {
             Kind::Bundle
         } else {
@@ -1100,8 +1106,7 @@ impl EffectiveInfo {
             .overrides_of(address)
             .filter(|o| scopes.contains(&o.scope))
             .collect();
-        let run = run_object(kind, &obj.definition, "", &Spans::new(), &ovs, &[]);
-        Some(run.target)
+        run_object(kind, base, "", &Spans::new(), &ovs, &[]).target
     }
 }
 

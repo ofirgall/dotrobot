@@ -32,7 +32,9 @@ pub use effective::{
 pub use effective::merge_override;
 pub use express::{Expressed, express, to_toml};
 pub use explain::{Change, Origin, RenderLine, Rendered};
-pub use follow::{FollowedUpstream, Follows, ItemKind, UpstreamLayer, closure_of, parse_import};
+pub use follow::{
+    FollowedUpstream, Follows, ItemKind, UpstreamLayer, closure_of, parse_import, rewrite_followed,
+};
 pub use load::SUPPORTED_SCHEMA;
 pub use machine::MachineConfig;
 pub use manual::{After, ManualAction, NativeCheck, Requires};
