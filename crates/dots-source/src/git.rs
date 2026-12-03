@@ -63,7 +63,7 @@ impl Git {
             .env_remove("GIT_INDEX_FILE")
             .stdin(Stdio::null());
         if let Some(d) = git_dir {
-            c.arg("--git-dir").arg(d);
+            c.arg("--git-dir").arg(dots_core::paths::simplify(d));
         }
         c
     }
@@ -73,7 +73,10 @@ impl Git {
     pub fn run(&self, git_dir: Option<&Path>, args: &[&str]) -> Result<String, String> {
         let out = self
             .command(git_dir)
-            .args(args)
+            .args(
+                args.iter()
+                    .map(|a| dots_core::paths::simplify_str(a).into_owned()),
+            )
             .output()
             .map_err(|e| format!("could not run git: {e}"))?;
         if out.status.success() {
@@ -88,7 +91,10 @@ impl Git {
     pub fn run_bytes(&self, git_dir: Option<&Path>, args: &[&str]) -> Result<Vec<u8>, String> {
         let out = self
             .command(git_dir)
-            .args(args)
+            .args(
+                args.iter()
+                    .map(|a| dots_core::paths::simplify_str(a).into_owned()),
+            )
             .output()
             .map_err(|e| format!("could not run git: {e}"))?;
         if out.status.success() {
@@ -126,7 +132,7 @@ impl Git {
                 "-L",
                 "theirs",
             ])
-            .args(&paths)
+            .args(paths.iter().map(|p| dots_core::paths::simplify(p)))
             .output()
             .map_err(|e| format!("could not run git: {e}"))?;
         match out.status.code() {
@@ -138,7 +144,10 @@ impl Git {
     /// Does the command exit 0? (`cat-file -e`, `rev-parse --verify --quiet`.)
     pub fn succeeds(&self, git_dir: Option<&Path>, args: &[&str]) -> bool {
         self.command(git_dir)
-            .args(args)
+            .args(
+                args.iter()
+                    .map(|a| dots_core::paths::simplify_str(a).into_owned()),
+            )
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()

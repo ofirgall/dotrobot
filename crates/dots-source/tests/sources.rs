@@ -16,7 +16,7 @@ struct Env {
 
 fn env() -> Env {
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = dots_testkit::canonical(tmp.path());
     let remote = GitRepo::init(&root.join("remote"));
     remote.write_dots_repo();
     remote.commit("first");

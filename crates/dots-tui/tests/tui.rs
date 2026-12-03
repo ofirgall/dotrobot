@@ -1037,7 +1037,13 @@ fn e_edits_the_package_source_in_the_editor() {
             argv: vec![
                 "nvim".into(),
                 "-p".into(),
-                "/home/me/dotfiles/packages/fd/package.toml".into()
+                PathBuf::from("/home/me")
+                    .join("dotfiles")
+                    .join("packages")
+                    .join("fd")
+                    .join("package.toml")
+                    .to_string_lossy()
+                    .into_owned()
             ],
             stdin: None
         })

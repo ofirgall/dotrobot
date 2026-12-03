@@ -163,15 +163,27 @@ pub fn canonicalize(p: &Path) -> io::Result<PathBuf> {
 }
 
 fn strip_verbatim(c: PathBuf) -> PathBuf {
-    if cfg!(windows) {
-        let s = c.to_string_lossy();
-        if let Some(rest) = s.strip_prefix(r"\\?\")
-            && !rest.starts_with("UNC\\")
-        {
-            return PathBuf::from(rest.to_string());
-        }
+    match simplify_str(&c.to_string_lossy()) {
+        std::borrow::Cow::Owned(s) => PathBuf::from(s),
+        std::borrow::Cow::Borrowed(_) => c,
     }
-    c
+}
+
+/// `s` without a leading `\\?\` verbatim drive prefix (Windows only; a UNC path keeps its
+/// prefix). Use it on any path text handed to git or shown to a user.
+pub fn simplify_str(s: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows)
+        && let Some(rest) = s.strip_prefix(r"\\?\")
+        && !rest.starts_with("UNC\\")
+    {
+        return std::borrow::Cow::Owned(rest.to_string());
+    }
+    std::borrow::Cow::Borrowed(s)
+}
+
+/// [`simplify_str`] for a path.
+pub fn simplify(p: &Path) -> PathBuf {
+    strip_verbatim(p.to_path_buf())
 }
 
 fn absolute(v: Option<std::ffi::OsString>) -> Option<PathBuf> {

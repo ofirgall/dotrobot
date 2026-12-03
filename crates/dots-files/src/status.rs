@@ -431,7 +431,7 @@ pub fn deployed_hash(rec: &Record, stats: &crate::stamp::StatCache) -> Option<St
     match rec.mode {
         Mode::Copy | Mode::Render => stats.hash(&rec.dst),
         Mode::Inject => {
-            let real = fs::canonicalize(&rec.dst).unwrap_or_else(|_| rec.dst.clone());
+            let real = dots_core::paths::canonicalize(&rec.dst).unwrap_or_else(|_| rec.dst.clone());
             let text = fs::read_to_string(real).ok()?;
             let block = extract_block(
                 &text,

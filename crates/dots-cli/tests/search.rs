@@ -17,7 +17,7 @@ struct Box_ {
 
 fn setup() -> Box_ {
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = dots_testkit::canonical(tmp.path());
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let remote = GitRepo::init(&root.join("friend-dots"));

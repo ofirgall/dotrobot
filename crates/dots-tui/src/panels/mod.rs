@@ -150,9 +150,17 @@ impl<'a> Ctx<'a> {
 /// `path` (`~/…` or absolute) as an absolute path, when `~` is known.
 pub fn expand(path: &str, home: Option<&std::path::Path>) -> Option<String> {
     if let Some(rest) = path.strip_prefix("~/") {
-        return home.map(|h| h.join(rest).to_string_lossy().into_owned());
+        return home.map(|h| join_rel(h, rest).to_string_lossy().into_owned());
     }
-    path.starts_with('/').then(|| path.to_string())
+    (path.starts_with('/') || std::path::Path::new(path).is_absolute()).then(|| path.to_string())
+}
+
+/// `base` plus a `/`-separated relative path, one component at a time so the result uses the
+/// host's separator throughout.
+fn join_rel(base: &std::path::Path, rel: &str) -> std::path::PathBuf {
+    let mut p = base.to_path_buf();
+    p.extend(rel.split('/').filter(|c| !c.is_empty()));
+    p
 }
 
 /// `e` on a package or a file: its source in the repo (`rel` is relative to the repo root)
@@ -164,7 +172,7 @@ pub fn edit_action(cx: &Ctx, rel: &str, label: &str) -> Option<crate::model::Row
         _ => return None,
     };
     let root = expand(root, cx.home)?;
-    let path = std::path::Path::new(&root).join(rel);
+    let path = join_rel(std::path::Path::new(&root), rel);
     let mut argv = editor.to_vec();
     argv.push(path.to_string_lossy().into_owned());
     Some(crate::model::RowAction::program(

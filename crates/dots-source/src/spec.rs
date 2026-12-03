@@ -174,7 +174,7 @@ impl Source {
             Kind::Github { owner, repo } => format!("github:{owner}/{repo}"),
             Kind::Ssh { url } => format!("git+ssh://{url}"),
             Kind::Https { url } => format!("git+https://{url}"),
-            Kind::Local { path } => path.to_string_lossy().into_owned(),
+            Kind::Local { path } => dots_core::paths::slashed(path),
         }
     }
 

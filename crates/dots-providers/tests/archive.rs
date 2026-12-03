@@ -877,7 +877,7 @@ fn to_cfg(to: &str) -> ArchiveConfig {
 #[test]
 fn an_install_outside_dots_with_the_expected_bins_is_adopted_not_refused() {
     let e = Env::new();
-    let dest = e.home.join("tools/tool");
+    let dest = e.home.join("tools").join("tool");
     std::fs::create_dir_all(dest.join("bin")).unwrap();
     std::fs::write(dest.join("bin/tool"), "#!/bin/sh\n").unwrap();
     let p = e.provider("archive", to_cfg("{home}/tools/tool"));
@@ -892,7 +892,7 @@ fn an_install_outside_dots_with_the_expected_bins_is_adopted_not_refused() {
 #[test]
 fn a_target_that_is_not_the_package_is_a_conflict_in_the_plan_and_in_apply() {
     let e = Env::new();
-    let dest = e.home.join("tools/tool");
+    let dest = e.home.join("tools").join("tool");
     std::fs::create_dir_all(&dest).unwrap();
     std::fs::write(dest.join("README"), "somebody else\n").unwrap();
     let p = e.provider("archive", to_cfg("{home}/tools/tool"));
