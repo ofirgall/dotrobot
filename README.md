@@ -198,33 +198,42 @@ dots completions pwsh | Out-String | Invoke-Expression    # PowerShell, in $PROF
 
 They complete commands, flags, and your repo's packages, bundles, settings and todo ids.
 
-## Coming in v1.1: sharing
+## Sharing
 
-Adding someone else's bundle and keeping their updates is the next milestone, not part of v1. The commands are in `dots --help` (`add`, `search`, `sources`, `pull`, `eject`, `uneject`), but sharing is not usable yet, and the blocks below show the plan, not tested behavior.
+Take bundles and packages from someone else's dots repo, and keep their updates under your control. A source is `owner/repo` on GitHub, any git URL, or a local path.
 
-<!-- golden-skip: add-bundle | v1.1 | `dots search` and `dots add bundle` need sharing sources -->
+<!-- golden-skip: add-bundle | v1.1 | needs a remote source; covered by crates/dots-cli/tests/add.rs and add_preview.rs -->
 ```console
 $ dots search ofirgall/dotfiles          # list their bundles and packages
-$ dots add bundle ofirgall/dotfiles:cli
-
-  cli (bundle) from ofirgall/dotfiles @ f452241
-  ├─ + ripgrep    brew / apt / cargo
-  ├─ = bat        you already have it
-  └─ + jless      cargo         needs rust ≥1.80 → will also install rustup
-
-  Code that will run on your machine:  yazi/install-plugins.sh (12 lines)  [v]iew
-
-? Add and follow it? › Yes
+$ dots add bundle ofirgall/dotfiles:cli  # follow a bundle (the default)
+$ dots add pkg ofirgall/dotfiles:yazi --copy   # or take your own copy of one package
 ```
 
-<!-- golden-skip: pull | v1.1 | `dots pull` needs sharing sources -->
+`add` shows what would happen on this machine before it asks: which packages are new, which you already have (adopted, nothing is reinstalled), which would shadow a binary already on `PATH` (`--exclude <pkg>` leaves it out), and which files would replace one of yours (shown as a diff, and backed up first). It also lists every script, hook, check and skill that will run, with line counts and a `v` key to read each one. `--dry-run` stops after the preview.
+
+- **Follow** (default): their repo is pinned at a commit in your `dots.lock`, nothing is copied into your repo, and your changes live in small overrides (or patches) on top.
+- **Copy** (`--copy`): the files are copied into your repo with an `[origin]` note. The copy has no runtime dependency on the source.
+
+<!-- golden-skip: pull | v1.1 | needs a remote source; covered by crates/dots-cli/tests/pull.rs -->
 ```console
+$ dots sources                           # how far behind each source is, no network
+$ dots sources --refresh                 # fetch first
 $ dots pull                              # weeks later: bring in their changes
-  ofirgall/dotfiles  14 new commits · 3 items changed · 1 script changed  [v]iew
-  ✓ your 2 overrides still apply
+$ dots pull ofirgall --dry-run           # what would change, changed scripts first
+$ dots pull ofirgall --to 3f2a9c1        # pin to a specific commit (older is fine)
 ```
 
-The idea: their repo is pinned at a commit in your `dots.lock`, you keep only small overrides on top, and you pull their changes when you choose. `dots eject` turns a followed item into your own copy.
+A pull moves the pin only if your overrides and patches still apply to the new content; otherwise it stops and `dots.lock` stays as it was. Only code that changed since you last accepted it is shown for review. For a copy, `pull` merges their changes into your edits and leaves standard conflict markers where both changed the same lines.
+
+<!-- golden-skip: eject | v1.1 | needs a followed source; covered by crates/dots-cli/tests/eject.rs, patch_layers.rs and source_integrity.rs -->
+```console
+$ dots eject ofirgall:ghostty            # make a followed package your own copy
+$ dots uneject ghostty                   # go back to following, if your edits can be overrides
+$ dots adopt --as-patch ~/.config/ghostty/config   # keep a local edit of a followed file as a patch
+$ dots try ghostty --from ofirgall       # trial a package from a source in a worktree
+```
+
+Per source you can set `trust = "review"` (confirm changed code on every pull) and `scripts = "deny"` (no script packages, hooks or render-time commands from that source). `dots verify` checks that what a source brought in still matches `dots.lock`, and authors can pin a file or a tree to a hash. See [docs/commands.md](docs/commands.md) for the details.
 
 <details>
 <summary><b>FAQ</b>: existing files · uninstall · git · checksums · secrets</summary>
@@ -246,7 +255,7 @@ The idea: their repo is pinned at a commit in your `dots.lock`, you keep only sm
 - [x] **v0.1 to v0.4**: packages, bundles, providers, files, settings, overrides, lock, manual steps, worktrees, history, integrity, the migration skill, a first Windows implementation (unverified)
 - [ ] **v1.0**: macOS and Ubuntu/Debian, the `dots ui` TUI, release binaries and installer, this README, frozen file and JSON schemas, Windows as a preview
 - [ ] **Full Windows support** (`full-windows-support`): Windows CI, tests on a real machine with Developer Mode off and on, elevated shells, scoop, winget and fonts; then "preview" goes away
-- [ ] **v1.1**: sharing: `add`, `search`, `pull`, `eject`, patch layers, review of code before it runs
+- [ ] **v1.1**: sharing: `add`, `search`, `sources`, `pull`, `eject`/`uneject`, patch layers, review of code before it runs, content hashes and author pins (implemented, unreleased)
 
 Open an issue to challenge the design while it is still cheap to change.
 

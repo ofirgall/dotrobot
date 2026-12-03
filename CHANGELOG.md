@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.1.0 (unreleased)
+
+Sharing: take bundles and packages from someone else's dots repo and keep their updates under your control.
+
+- `dots add bundle|pkg <source>:<name>` follows an item from a source: an `[[upstream]]` entry in `dots.toml` and a pinned rev in `dots.lock`, no files copied. `--copy` copies the item into your repo with an `[origin]` instead. `--as` renames, `--exclude <pkg>` leaves a package out, `--no-deps` copies only a bundle's members.
+- A preview of what `add` would do on this machine (new, adopt, upgrade, shadow, conflict for packages; new, same, replace, edit, blocked for files) before it asks. Read-only, and `--dry-run` stops there.
+- A review of every script, hook, check command and skill that will run, with line counts and a `v` viewer; per-source `trust = "review"` and `scripts = "deny"` (shown as `blocked-by-policy`).
+- `dots search <source>` lists a source's bundles and packages. `dots sources` shows how far behind each source is, what changed and what would stop a pull, without touching the network unless `--refresh` is given.
+- `dots pull [<source|item>] [--dry-run] [--to <rev>]` moves followed pins (stopping, with the lock unchanged, when an override or patch no longer applies) and three-way merges copies into your edits.
+- `dots eject` turns a followed item into your own copy; `dots uneject` turns a copy back into a followed item when every edit can be an override.
+- Patch layers on followed files and `dots adopt --as-patch`, applied without fuzz and atomically (`patch-does-not-apply`).
+- Integrity: content hashes for followed items in `dots.lock`, author pins (`[integrity]`) that make a pull refuse a changed file, a `dots verify` that checks upstream content, and a warning when a source's history was rewritten.
+- `dots try <pkg> --from <source>` trials a package from a source in a worktree.
+- `dots ui`: a Sources panel and a "Bundle updates" line on Home, fed by `dots sources --json`; a source that could only be read from its cached copy says so.
+- `dots lint` reports a hand-written or malformed `[origin]` (`origin-modified`).
+- New JSON documents `dots/sources@1`, `dots/pull@1`, `dots/eject@1`, `dots/add@1` extended with `preview` and `review` (additive).
+
 ## v1.0.1
 
 - A package named in another package's `replaces` is now uninstalled when dots installed it. The plan installs the replacement first, then removes the old copy with the provider that installed it, and shows the removal with its reason (`replaced by neovim`). `--dry-run` shows it, apply confirms it like any other removal, and the journal records it. A copy dots did not install is left alone and the plan says so. This fixes the v1.0.0 known issue below.

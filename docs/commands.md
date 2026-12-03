@@ -7,6 +7,14 @@ exactly one document, described by `schemas/dots-<command>.schema.json`. Error c
 
 The repo is found from `root` in `machine.toml` (default `~/dotfiles`).
 
+Sharing (taking items from someone else's repo) is spread over these sections: [Sources and
+`dots search`](#sources-and-dots-search), [`dots add`: follow or copy](#dots-add-follow-or-copy)
+(preview, `--exclude`, `--copy`), [patch layers and `adopt --as-patch`](#patch-layers-and-dots-adopt---as-patch),
+[`dots sources` and `dots pull`](#dots-sources-and-dots-pull), [`eject` and
+`uneject`](#dots-eject-and-dots-uneject), [reviewing a source's code](#reviewing-a-sources-code)
+(`trust`, `scripts = "deny"`), [integrity and author pins](#integrity-of-followed-content-and-author-pins)
+(`dots verify`) and [`dots try <pkg> --from <source>`](#dots-try-pkg---from-source).
+
 ## `dots lint`
 
 Check the repo without changing anything.
