@@ -28,7 +28,7 @@ fn env() -> Env {
     let root = dots_testkit::canonical(tmp.path());
     let marker = root.join("MARKER");
     let remote = GitRepo::init(&root.join("remote"));
-    let m = marker.display();
+    let m = dots_core::paths::slashed(&marker);
     remote
         .write("dots.toml", "schema = 1\nname = \"fixture\"\n")
         .write(

@@ -37,7 +37,7 @@ impl Dirs {
             if let Some(p) = absolute(env.get(xdg_var)) {
                 return p.join("dots");
             }
-            home.join(default).join("dots")
+            join_slashed(&home, default).join("dots")
         };
         Dirs {
             config: pick("DOTS_CONFIG_DIR", "XDG_CONFIG_HOME", ".config"),
@@ -50,10 +50,10 @@ impl Dirs {
 
     fn under(home: PathBuf) -> Dirs {
         Dirs {
-            config: home.join(".config/dots"),
-            state: home.join(".local/state/dots"),
-            cache: home.join(".cache/dots"),
-            data: home.join(".local/share/dots"),
+            config: join_slashed(&home, ".config/dots"),
+            state: join_slashed(&home, ".local/state/dots"),
+            cache: join_slashed(&home, ".cache/dots"),
+            data: join_slashed(&home, ".local/share/dots"),
             home,
         }
     }
@@ -140,6 +140,14 @@ impl Dirs {
     pub fn probe_cache(&self) -> PathBuf {
         self.cache.join("probes")
     }
+}
+
+/// `base` plus a `/`-separated relative path, component by component, so the result has the
+/// host's separator throughout.
+pub fn join_slashed(base: &Path, rel: &str) -> PathBuf {
+    let mut p = base.to_path_buf();
+    p.extend(rel.split('/').filter(|c| !c.is_empty()));
+    p
 }
 
 /// `p` as text with `/` separators on every OS, for anything shown to the user or written

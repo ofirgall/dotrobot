@@ -138,7 +138,7 @@ fn friend(s: &Sandbox) -> GitRepo {
 }
 
 fn path_of(r: &GitRepo) -> String {
-    r.dir.to_string_lossy().into_owned()
+    dots_core::paths::slashed(&r.dir)
 }
 
 /// `ghostty` of `friend`, followed and pinned at its first commit.
@@ -169,6 +169,10 @@ fn check<'a>(doc: &'a Value, kind: &str) -> Vec<&'a Value> {
 // ------------------------------------------------------------ upstream content hashes
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows has no exec bit on disk, so an unpacked tree cannot be hashed (add-sharing design: such a row is `unverified`)"
+)]
 fn verify_checks_the_unpacked_upstream_against_the_lock() {
     let s = sandbox();
     let r = followed(&s);
@@ -185,6 +189,10 @@ fn verify_checks_the_unpacked_upstream_against_the_lock() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows has no exec bit on disk, so an unpacked tree cannot be hashed (add-sharing design: such a row is `unverified`)"
+)]
 fn a_changed_checkout_is_an_integrity_mismatch_naming_the_item_and_both_hashes() {
     let s = sandbox();
     let r = followed(&s);
@@ -224,6 +232,10 @@ fn a_changed_checkout_is_an_integrity_mismatch_naming_the_item_and_both_hashes()
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows has no exec bit on disk, so an unpacked tree cannot be hashed (add-sharing design: such a row is `unverified`)"
+)]
 fn rewritten_history_in_the_lock_is_detected() {
     // The lock claims another tree for the pinned rev than that rev's content (a rewritten or
     // hand-edited lock): the checkout built from the mirror does not match it.
@@ -241,6 +253,10 @@ fn rewritten_history_in_the_lock_is_detected() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows has no exec bit on disk, so an unpacked tree cannot be hashed (add-sharing design: such a row is `unverified`)"
+)]
 fn a_missing_checkout_is_unpacked_again_and_still_verified() {
     let s = sandbox();
     let _r = followed(&s);
@@ -324,25 +340,7 @@ fn a_normal_pull_does_not_warn_about_history() {
 // ----------------------------------------------------------------------- author pins
 
 fn sha256_of(text: &str) -> String {
-    use std::io::Write;
-    let mut child = Command::new("shasum")
-        .args(["-a", "256"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(text.as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .next()
-        .unwrap()
-        .to_string()
+    dots_files::sha256_hex(text.as_bytes())
 }
 
 #[test]

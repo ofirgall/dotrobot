@@ -61,7 +61,7 @@ impl Box_ {
     }
 
     fn remote_arg(&self) -> String {
-        self.remote.dir.to_string_lossy().into_owned()
+        dots_core::paths::slashed(&self.remote.dir)
     }
 }
 

@@ -281,7 +281,14 @@ fn adopt_as_patch_keeps_an_edit_to_a_followed_file_as_a_patch() {
     assert_eq!(d["changed"], true);
     assert_eq!(d["created"], true);
     assert_eq!(d["package"], "shell");
-    assert!(d["target"].as_str().unwrap().ends_with(PATCH_REL), "{d}");
+    assert!(
+        d["target"]
+            .as_str()
+            .unwrap()
+            .replace('\\', "/")
+            .ends_with(PATCH_REL),
+        "{d}"
+    );
     let patch = s.read(PATCH_REL);
     assert!(
         patch.contains("-export EDITOR=vim\n+export EDITOR=nvim\n"),
@@ -350,10 +357,11 @@ fn adopt_as_patch_with_machine_keeps_the_patch_on_this_machine() {
     edit_home(&s, "EDITOR=vim", "EDITOR=nvim");
     let (code, doc) = adopt(&s, &["--as-patch", "--machine"]);
     assert_eq!(code, 0, "{doc:#}");
-    let target = doc["data"]["target"].as_str().unwrap();
+    let target = doc["data"]["target"].as_str().unwrap().replace('\\', "/");
+    let repo = s.repo.to_str().unwrap().replace('\\', "/");
     assert!(
         target.ends_with("overrides/packages/shell/files/home/.zshrc.patch")
-            && !target.starts_with(s.repo.to_str().unwrap()),
+            && !target.starts_with(&repo),
         "{target}"
     );
     assert!(!s.repo.join(PATCH_REL).exists());
