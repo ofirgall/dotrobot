@@ -425,6 +425,8 @@ fn stable(v: &mut Value, root: &str, revs: &mut Vec<String>) {
             if t.starts_with("/sandbox") {
                 *t = t.replace('\\', "/");
             }
+            // git quotes a Windows path with a backslash after the root.
+            *t = t.replace("/sandbox\\", "/sandbox/");
             let is_rev = |w: &str| w.len() == 40 && w.bytes().all(|b| b.is_ascii_hexdigit());
             let mapped: Vec<String> = t
                 .split(' ')
