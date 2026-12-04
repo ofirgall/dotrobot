@@ -418,7 +418,13 @@ fn stale_override_stops_the_pull() {
 fn stable(v: &mut Value, root: &str, revs: &mut Vec<String>) {
     match v {
         Value::String(t) => {
-            *t = t.replace(root, "/sandbox");
+            let slashed_root = root.replace('\\', "/");
+            *t = t
+                .replace(root, "/sandbox")
+                .replace(&slashed_root, "/sandbox");
+            if t.starts_with("/sandbox") {
+                *t = t.replace('\\', "/");
+            }
             let is_rev = |w: &str| w.len() == 40 && w.bytes().all(|b| b.is_ascii_hexdigit());
             let mapped: Vec<String> = t
                 .split(' ')
