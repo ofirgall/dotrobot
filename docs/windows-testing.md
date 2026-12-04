@@ -43,3 +43,21 @@ Developer Mode decides whether a normal account can create symlinks.
 `.gitattributes` forces LF so golden files compare byte for byte. If a golden test fails on a
 checkout made before that file existed, run `git rm --cached -r . && git reset --hard` (this
 rewrites the working tree).
+
+## Tests gated on Windows (CI)
+
+- `crates/dots-cli/tests/source_integrity.rs`: `verify_checks_the_unpacked_upstream_against_the_lock`,
+  `a_changed_checkout_is_an_integrity_mismatch_naming_the_item_and_both_hashes`,
+  `rewritten_history_in_the_lock_is_detected`, `a_missing_checkout_is_unpacked_again_and_still_verified`.
+  Windows has no exec bit on disk, so an unpacked upstream tree cannot be hashed against the
+  lock; `verify` reports such a row as `unverified` (add-sharing design, "Hashing a checkout").
+  Run on unix.
+
+## Windows conventions the tests rely on
+
+- Paths shown to users or written to `dots.toml` / `dots.lock` use `/` (`dots_core::paths::slashed`),
+  including a local source address; native paths are only used to touch the disk.
+- Never hand git a `\\?\` verbatim path: `dots_core::paths::canonicalize` and the `dots-source`
+  git wrapper strip it. Tests canonicalize with `dots_testkit::canonical`.
+- Sandboxed processes get `dots_testkit::system_path()` / `system_env()`; shell fixtures use
+  `bash_on_windows` or `shell = "bash"`.

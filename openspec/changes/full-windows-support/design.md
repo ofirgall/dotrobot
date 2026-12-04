@@ -26,6 +26,12 @@
 ### D2. Release wording
 - `v1.0.0` publishes the Windows binary and installer, and the README calls Windows a preview. Archiving this change removes "preview".
 
+### D3. Windows CI findings (task 1.1)
+- **No verbatim paths.** `\\?\C:\...` is never given to git or shown to users: `dots_core::paths::{canonicalize, simplify, simplify_str}` strip it, the `dots-source` git wrapper simplifies every argument and `--git-dir`, and tests canonicalize with `dots_testkit::canonical`.
+- **Text for users and files is `/`-separated.** A local source address is stored as `slashed(path)` (it travels between machines); plan lines, layer labels and `--json` paths use `/`. Native separators are used only for disk access. Default dirs are joined component by component, so no `C:\x/.config`.
+- **`dots-source` cannot hash an unpacked tree on Windows** (no exec bit on disk), so `verify` says `unverified`. Four tests of that are `#[ignore]`d on Windows; a fix would need the exec bits recorded at unpack time (left for later).
+- Product fixes found: the TUI editor argv rejected drive-letter repo roots; brew cask `.app` paths were only accepted when they began with `/`.
+
 ## Risks / Trade-offs
 
 - [CI runner differs from a home machine (elevated, Developer Mode on)] → The real-machine acceptance requirement covers the other configuration.

@@ -2,7 +2,7 @@
 
 ## 1. CI
 
-- [ ] 1.1 Add a `windows-latest` job to `.github/workflows/ci.yml` (build, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`). Gate the tests that need a non-elevated account or Developer Mode off with an `#[ignore = "…"]` reason. Fix what fails. Verify with the windows-only-break scenario (a deliberate break fails the job).
+- [x] 1.1 Add a `windows-latest` job to `.github/workflows/ci.yml` (build, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`). Gate the tests that need a non-elevated account or Developer Mode off with an `#[ignore = "…"]` reason. Fix what fails. Verify with the windows-only-break scenario (a deliberate break fails the job).
 
 ## 2. On the PC
 
