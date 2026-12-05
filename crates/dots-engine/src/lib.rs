@@ -38,8 +38,9 @@ pub use phases::{
     ServicesPhase, ServicesRequest, SettingStep, SettingStepResult, SettingsPhase, SettingsRequest,
 };
 pub use plan::{
-    Batch, Inputs, PkgStep, Plan, Scope, StepKind, SudoItem, Switch, decide_package,
-    latest_unknowable, plan, select, sudo_reason,
+    Batch, Inputs, PkgStep, Plan, Scope, StepKind, SudoItem, Switch, branch_outdated,
+    decide_package, follows_branch, installed_commit, latest_unknowable, plan, select, sudo_reason,
+    tracks_branch, tracks_cargo_branch,
 };
 pub use render::{plan_json, plan_text};
 pub use shims::{OwnedShim, ShimDecl, ShimState, ShimStep, ShimStepResult};

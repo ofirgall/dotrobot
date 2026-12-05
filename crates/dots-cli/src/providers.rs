@@ -15,7 +15,7 @@ use dots_providers::archive::ArchiveProvider;
 use dots_providers::brew::BrewProvider;
 use dots_providers::cargo::CargoProvider;
 use dots_providers::custom::{CustomDef, CustomProvider};
-use dots_providers::git::GitProvider;
+use dots_providers::git::{GitOpts, GitProvider};
 use dots_providers::mas::MasProvider;
 use dots_providers::npm::NpmProvider;
 use dots_providers::script::{ScriptConfig, ScriptEnv, ScriptProvider};
@@ -573,10 +573,39 @@ pub fn registry_with_handles(
                 ProviderConfig::Git(g) if enabled(ctx, "git") => {
                     let native = g.name.clone().unwrap_or_else(|| name.clone());
                     if let Some(url) = &g.url {
-                        let dest = dirs.data.join("git").join(&native);
+                        // `dst` (inside home, `~` expanded) is the user's own folder; without
+                        // it the clone is dots' (`<data>/git/<name>`).
+                        let dest = match g.dst.as_deref() {
+                            Some(d) => expand_dst(d, &dirs.home),
+                            None => dirs.data.join("git").join(&native),
+                        };
+                        let env = ScriptEnv {
+                            home: dirs.home.clone(),
+                            pkg_dir: pkg.dir.clone(),
+                            root: root.to_path_buf(),
+                            state: dirs.state.clone(),
+                            bin_dir: dirs.home.join(".local/bin"),
+                            lib_dir: root.join("lib"),
+                            tags: inputs.tags.to_vec(),
+                            settings: script_settings(inputs.settings, name),
+                            path_prefix: Vec::new(),
+                        };
+                        let opts = GitOpts {
+                            branch: g.branch.clone(),
+                            build: g.build.clone(),
+                            check: g.check.clone(),
+                            uninstall: g.uninstall.clone(),
+                            shell: g.shell.clone(),
+                            timeout: g.timeout.clone(),
+                        };
                         reg.register_for(
                             name,
-                            Box::new(GitProvider::for_ctx(ctx).repo(&native, url, dest)),
+                            Box::new(
+                                GitProvider::for_ctx(ctx)
+                                    .repo(&native, url, dest)
+                                    .working_copy(&native, opts)
+                                    .with_script_env(env, facts),
+                            ),
                         );
                     }
                 }
@@ -585,6 +614,15 @@ pub fn registry_with_handles(
         }
     }
     (reg, handles)
+}
+
+/// `~` and `~/...` of a package's `dst`, against the effective home.
+fn expand_dst(dst: &str, home: &Path) -> std::path::PathBuf {
+    match dst.strip_prefix("~/").or_else(|| dst.strip_prefix("~\\")) {
+        Some(rest) => home.join(rest),
+        None if dst == "~" => home.to_path_buf(),
+        None => std::path::PathBuf::from(dst),
+    }
 }
 
 /// One declarative provider instance shared by every package of its scope. Each package

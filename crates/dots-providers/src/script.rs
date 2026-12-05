@@ -250,7 +250,7 @@ pub fn platform_shell() -> (PathBuf, &'static [&'static str]) {
 }
 
 /// Quote `p` for the script's shell when it needs it.
-fn shell_quote(p: &str, pwsh: bool) -> String {
+pub(crate) fn shell_quote(p: &str, pwsh: bool) -> String {
     if p.chars()
         .all(|c| c.is_ascii_alphanumeric() || "/._-+:@".contains(c))
     {
@@ -423,6 +423,9 @@ pub struct ScriptProvider {
     lock_pin: Option<String>,
     /// The hash of the last verified download (for the lock to record on first use).
     fetched: Arc<Mutex<Option<String>>>,
+    /// Working directory of the commands when it exists (a git package's clone); default the
+    /// package directory.
+    cwd: Option<PathBuf>,
 }
 
 impl ScriptProvider {
@@ -436,6 +439,36 @@ impl ScriptProvider {
             facts: facts.clone(),
             lock_pin: None,
             fetched: Arc::default(),
+            cwd: None,
+        })
+    }
+
+    /// The runner of a git package's `build`: the same shell choice, `DOTS_*` environment,
+    /// timeout, log and `check` as a script install, without the script-only keys. `check`
+    /// may be absent (nothing is verified after the build); `cwd` is the clone.
+    pub fn for_build(
+        pkg: &str,
+        cfg: ScriptConfig,
+        env: ScriptEnv,
+        facts: &Facts,
+        cwd: PathBuf,
+    ) -> Result<Self> {
+        if let Some(s) = &cfg.shell
+            && !matches!(s.as_str(), "bash" | "sh" | "pwsh")
+        {
+            return Err(ProviderError::Other(format!(
+                "unknown shell `{s}` (want bash, sh or pwsh)"
+            )));
+        }
+        cfg.timeout()?;
+        Ok(ScriptProvider {
+            pkg: pkg.to_string(),
+            cfg,
+            env,
+            facts: facts.clone(),
+            lock_pin: None,
+            fetched: Arc::default(),
+            cwd: Some(cwd),
         })
     }
 
@@ -624,7 +657,7 @@ impl ScriptProvider {
         Ok(dir)
     }
 
-    fn shell_kind(&self) -> &str {
+    pub(crate) fn shell_kind(&self) -> &str {
         match self.cfg.shell.as_deref() {
             Some(s) => s,
             None if self.facts.os == "windows" => "pwsh",
@@ -633,7 +666,7 @@ impl ScriptProvider {
     }
 
     /// Absolute path of the shell, from known locations (never via `PATH`).
-    fn shell_path(&self) -> Option<PathBuf> {
+    pub(crate) fn shell_path(&self) -> Option<PathBuf> {
         shell_for(self.shell_kind()).map(|(p, _)| p)
     }
 
@@ -641,7 +674,7 @@ impl ScriptProvider {
     /// "install.sh"`) runs that file with the script's shell; anything else is shell text, as
     /// written. Applies to `check`, `version`, `latest`, `install`, `upgrade`, `uninstall` and
     /// the package hooks.
-    fn resolve_text(&self, text: &str) -> String {
+    pub(crate) fn resolve_text(&self, text: &str) -> String {
         let t = text.trim();
         let single = !t.is_empty()
             && !t
@@ -663,7 +696,7 @@ impl ScriptProvider {
         }
     }
 
-    fn shell_argv(&self, shell: &Path, text: &str) -> Vec<String> {
+    pub(crate) fn shell_argv(&self, shell: &Path, text: &str) -> Vec<String> {
         let (flag, pre) = match self.shell_kind() {
             "pwsh" => (
                 vec!["-NoProfile", "-NonInteractive", "-Command"],
@@ -682,7 +715,12 @@ impl ScriptProvider {
         let mut c =
             Cmd::from_argv(argv).ok_or_else(|| ProviderError::Other("empty argv".into()))?;
         c.env = self.script_env(ctx, version_wanted);
-        c.cwd = Some(self.env.pkg_dir.clone());
+        c.cwd = Some(
+            self.cwd
+                .clone()
+                .filter(|d| d.is_dir())
+                .unwrap_or_else(|| self.env.pkg_dir.clone()),
+        );
         c.stdin = if self.cfg.interactive {
             Stdin::Inherit
         } else {
@@ -1029,54 +1067,17 @@ impl Provider for ScriptProvider {
             None
         };
         let action = &action;
-        let cmd = self.cmd(ctx, &action.argv, wanted)?;
-        let out = ctx.runner.run(&cmd)?;
-        append_log(&log, &short(&action.argv), &out);
-        if out.timed_out {
-            return Err(self.timeout_error(ctx, action.kind));
-        }
-        if !out.success() {
-            return Ok(Outcome {
-                success: false,
-                log: Some(log),
-            });
-        }
-        if matches!(action.kind, OpKind::Install | OpKind::Upgrade) {
-            // The check always runs unprivileged, through this provider's own shell. It must
-            // not take the shell from `argv[0]`: the engine prefixes a `needs_root` action with
-            // `sudo -n`, which made this run `sudo -c <text>` (sudo's usage error, so the
-            // check of every root script failed). `installed()` checks unprivileged too.
-            let shell = self
-                .shell_path()
-                .ok_or_else(|| ProviderError::Unavailable {
-                    provider: "script".into(),
-                    reason: format!("no `{}` found", self.shell_kind()),
-                })?;
-            let check = self.run_check(ctx, &shell, wanted)?;
-            append_log(
-                &log,
-                &format!("check: {}", self.cfg.check.as_deref().unwrap_or("")),
-                &check,
-            );
-            if check.timed_out {
-                return Err(self.check_timeout_error(ctx));
-            }
-            if !check.success() {
-                return Err(ProviderError::Coded {
-                    code: "check-failed-after-install",
-                    message: format!(
-                        "install of `{}` succeeded but its check fails (log: {})",
-                        self.pkg,
-                        log.display()
-                    ),
-                    log: Some(log),
-                });
-            }
-        }
-        Ok(Outcome {
-            success: true,
-            log: Some(log),
-        })
+        self.run_logged(
+            ctx,
+            &Run {
+                argv: &action.argv,
+                log: &log,
+                label: action_label(action.kind),
+                wanted,
+                check: matches!(action.kind, OpKind::Install | OpKind::Upgrade),
+                extra_env: &[],
+            },
+        )
     }
 
     fn bins(&self, _ctx: &Ctx, installed: &BTreeMap<String, Installed>) -> Result<Vec<BinEntry>> {
@@ -1096,22 +1097,126 @@ impl Provider for ScriptProvider {
     }
 }
 
+/// What [`ScriptProvider::run_logged`] runs.
+pub(crate) struct Run<'a> {
+    pub argv: &'a [String],
+    pub log: &'a Path,
+    /// Names the action in a timeout message (`install`, `build`).
+    pub label: &'a str,
+    pub wanted: Option<&'a str>,
+    /// Require `check` to pass afterwards (when one is declared).
+    pub check: bool,
+    pub extra_env: &'a [(&'a str, &'a str)],
+}
+
+/// The word a log and a timeout message use for an action.
+fn action_label(kind: OpKind) -> &'static str {
+    match kind {
+        OpKind::Remove => "uninstall",
+        OpKind::Upgrade => "upgrade",
+        _ => "install",
+    }
+}
+
 impl ScriptProvider {
-    fn timeout_error(&self, ctx: &Ctx, kind: OpKind) -> ProviderError {
+    /// The one execution path of a script-like command: run `argv` with this provider's runtime
+    /// contract (shell environment, timeout, working directory), append its output to `log`
+    /// and, when `check` is set and a `check` is declared, require it to pass afterwards
+    /// (`check-failed-after-install`). The script provider's actions and a git package's build
+    /// both run through here. `label` names the action in a timeout message (`install`,
+    /// `build`). `Ok` with `success: false` is a non-zero exit; the log is then linked.
+    pub(crate) fn run_logged(&self, ctx: &Ctx, run: &Run<'_>) -> Result<Outcome> {
+        let Run {
+            argv,
+            log,
+            label,
+            wanted,
+            check,
+            extra_env,
+        } = *run;
+        let mut cmd = self.cmd(ctx, argv, wanted)?;
+        for (k, v) in extra_env {
+            cmd = cmd.env(*k, *v);
+        }
+        let out = ctx.runner.run(&cmd)?;
+        append_log(log, &short(argv), &out);
+        if out.timed_out {
+            return Err(self.timeout_error(label, log));
+        }
+        if !out.success() {
+            return Ok(Outcome {
+                success: false,
+                log: Some(log.to_path_buf()),
+            });
+        }
+        if check && self.cfg.check.is_some() {
+            // The check always runs unprivileged, through this provider's own shell. It must
+            // not take the shell from `argv[0]`: the engine prefixes a `needs_root` action with
+            // `sudo -n`, which made this run `sudo -c <text>` (sudo's usage error, so the
+            // check of every root script failed). `installed()` checks unprivileged too.
+            let shell = self
+                .shell_path()
+                .ok_or_else(|| ProviderError::Unavailable {
+                    provider: "script".into(),
+                    reason: format!("no `{}` found", self.shell_kind()),
+                })?;
+            let checked = self.run_check(ctx, &shell, wanted)?;
+            append_log(
+                log,
+                &format!("check: {}", self.cfg.check.as_deref().unwrap_or("")),
+                &checked,
+            );
+            if checked.timed_out {
+                return Err(self.check_timeout_error(ctx));
+            }
+            if !checked.success() {
+                return Err(ProviderError::Coded {
+                    code: "check-failed-after-install",
+                    message: format!(
+                        "install of `{}` succeeded but its check fails (log: {})",
+                        self.pkg,
+                        log.display()
+                    ),
+                    log: Some(log.to_path_buf()),
+                });
+            }
+        }
+        Ok(Outcome {
+            success: true,
+            log: Some(log.to_path_buf()),
+        })
+    }
+
+    /// Run `check` alone (a git package's `installed`): `Ok(true)` when it passes or none is
+    /// declared.
+    pub(crate) fn check_passes(&self, ctx: &Ctx) -> Result<bool> {
+        if self.cfg.check.is_none() {
+            return Ok(true);
+        }
+        let shell = self
+            .shell_path()
+            .ok_or_else(|| ProviderError::Unavailable {
+                provider: "script".into(),
+                reason: format!("no `{}` found", self.shell_kind()),
+            })?;
+        let out = self.run_check(ctx, &shell, None)?;
+        if out.timed_out {
+            return Err(self.check_timeout_error(ctx));
+        }
+        Ok(out.success())
+    }
+
+    /// The command text of an install, upgrade or uninstall as declared, resolved like a script.
+    pub(crate) fn text_for(&self, kind: OpKind) -> Option<String> {
+        self.command_for(kind)
+    }
+
+    fn timeout_error(&self, label: &str, log: &Path) -> ProviderError {
         let t = self.cfg.timeout.clone().unwrap_or_else(|| "20m".into());
-        let log = self.log_path(ctx, kind);
         ProviderError::Coded {
             code: "timeout",
-            message: format!(
-                "`{}` {} exceeded its timeout of {t}",
-                self.pkg,
-                match kind {
-                    OpKind::Remove => "uninstall",
-                    OpKind::Upgrade => "upgrade",
-                    _ => "install",
-                }
-            ),
-            log: log.is_file().then_some(log),
+            message: format!("`{}` {label} exceeded its timeout of {t}", self.pkg),
+            log: log.is_file().then(|| log.to_path_buf()),
         }
     }
 }

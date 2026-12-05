@@ -69,6 +69,9 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
             if let Some(r) = &c.rev {
                 s = s.opt("rev", r);
             }
+            if let Some(br) = &c.branch {
+                s = s.opt("branch", br);
+            }
             if !c.features.is_empty() {
                 s = s.opt("features", &c.features.join(","));
             }
@@ -184,6 +187,19 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
             }
             if let Some(r) = &c.rev {
                 s = s.opt("rev", r);
+            }
+            // The working-copy keys: a clone the user edits, built after each update.
+            for (k, v) in [
+                ("branch", &c.branch),
+                ("build", &c.build),
+                ("check", &c.check),
+                ("uninstall", &c.uninstall),
+                ("shell", &c.shell),
+                ("timeout", &c.timeout),
+            ] {
+                if let Some(v) = v {
+                    s = s.opt(k, v);
+                }
             }
         }
         // A user-defined provider: its block's own keys (`source`, ...) are options the

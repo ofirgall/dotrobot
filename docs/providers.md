@@ -160,8 +160,51 @@ packages along. Without `--from`, migrating to the provider a package already us
 "Nothing to migrate" instead of pretending to move anything. If the new install fails, the old copy is untouched. Plan JSON carries a
 `replaces` object on the step; apply JSON lists `removals`.
 
+## The `git` provider: forks you build from source
+
+Without the keys below, `[providers.git]` clones `url` to `<data>/git/<name>` and keeps it at a
+`rev` or the remote `HEAD`. For a fork you edit and build yourself (an app, a tool), declare
+where the clone lives, the branch it follows and how to build it:
+
+```toml
+[providers.git]
+url    = "git@github.com:me/app.git"
+dst    = "~/workspace/app"       # must start with ~/
+branch = "master"
+build  = "make install"          # runs in dst after every clone or update
+check  = "test -d /Applications/App.app"
+```
+
+- **The clone is a working copy, and dots never damages it.** dots clones it when `dst` is
+  missing. When `dst` already holds a clone whose `origin` is `url`, dots adopts it and only
+  builds. Anything else in `dst` is refused, untouched. On an update dots pulls (`pull --ff-only`)
+  only when the clone has no uncommitted changes to tracked files and `branch` is checked out.
+  Otherwise it builds the clone as it is, and the plan says why (`local changes, not pulled`,
+  `on <other>, not pulled`). It never resets, stashes, switches branches or deletes the clone.
+  A branch that diverged from the remote fails the action and leaves the clone as it was.
+  Untracked files (build output) never count as changes.
+- **The build runs like a script install.** It runs with the same environment, `shell` and
+  `timeout` (20 minutes by default), and its output goes to `<state>/logs/<run>/<pkg>.build.log`.
+  `check`, when declared, must pass afterwards. `uninstall` runs on `dots remove`; the clone
+  stays. `check`, `uninstall` and `shell` need `build`.
+- **The version is the commit that was built.** After the build and `check` succeed, dots
+  records `<sha7>` (or `<sha7>-dirty` when built with uncommitted changes) in
+  `<state>/git-builds.json`, and that is the `dots.lock` row. A failed build keeps the previous
+  record. The package is outdated when the remote `branch` moved past the built commit and the
+  clone would be pulled, and it is rebuilt without a pull when you committed or edited in the
+  clone since the build.
+- **A branch is not a pin.** On a fresh machine the branch tip is built, and the plan shows the
+  lock row moving. A locked commit is never checked out into your clone. For a fixed version,
+  declare `rev` instead of `branch` (they cannot be combined).
+- **Shared packages.** A package from someone else's repo lists `build`, `check` and `uninstall`
+  in the code review, and a source with `scripts = "deny"` refuses it.
+
 ## Provider options worth knowing
 
+- **cargo `branch`.** `[providers.cargo] git = "…", branch = "fork-v0.9.x"` installs with
+  `cargo install --git … --branch …` and follows the branch: `dots outdated` lists the crate when
+  the remote branch tip is not the commit cargo recorded at install, and the upgrade reinstalls
+  with `--force`. Use `rev` instead for a fixed commit; `branch` and `rev` cannot be combined.
 - **cargo `locked`.** `cargo install` runs with `--locked` by default. Set `[providers.cargo] locked = false` for an old crate whose lockfile no longer builds with the current rustc. If a `--locked` install fails with a compile error, the failure message suggests it.
 - **uv `kind = "lib", python = "system"`.** On an externally managed python (PEP 668, e.g. Ubuntu 24.04, detected by the `EXTERNALLY-MANAGED` marker in the stdlib dir) the install fails with a message suggesting `kind = "venv"`. To install into the system python anyway, opt in with `break_system_packages = true`: `dots` passes `--break-system-packages` and uses sudo only when the target directory is not writable.
 

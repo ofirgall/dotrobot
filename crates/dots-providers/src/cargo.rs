@@ -5,7 +5,7 @@
 //!   `cargo install --list` call. [`Provider::bins`] reads the same file.
 //! - `exec()` resolves a bare `cargo` in `argv[0]` (from [`CargoProvider::new`]) through the
 //!   same known-locations lookup, never `PATH`.
-//! - Per-package options are `Spec::opts` keys: `git=<url>`, `rev=<sha>`, `features=a,b`,
+//! - Per-package options are `Spec::opts` keys: `git=<url>`, `rev=<sha>` or `branch=<name>`, `features=a,b`,
 //!   `locked=false`. `locked` defaults to true.
 //! - Because `plan` is pure and has no `Ctx`, the provider carries the cargo binary it plans
 //!   for: build it with [`CargoProvider::for_ctx`]. [`CargoProvider::new`] plans a bare `cargo`.
@@ -275,6 +275,16 @@ impl Provider for CargoProvider {
                 map.insert(s.name.clone(), Latest { version });
             }
         }
+        // A git crate tracking a branch: its "latest" is the branch tip (unknown offline).
+        for s in specs {
+            if let (Some(url), Some(branch)) = (s.get("git"), s.get("branch"))
+                && !s.opts.contains_key("path")
+                && !s.opts.contains_key("rev")
+                && let Some(tip) = branch_tip(ctx, url, branch)
+            {
+                map.insert(s.name.clone(), Latest { version: tip });
+            }
+        }
         let Some(bin) = resolve_bin(&ctx.home, &ctx.env) else {
             return Ok(map);
         };
@@ -365,6 +375,8 @@ impl Provider for CargoProvider {
                             a.extend(["--git".into(), git.clone()]);
                             if let Some(rev) = o.get("rev") {
                                 a.extend(["--rev".into(), rev.clone()]);
+                            } else if let Some(branch) = o.get("branch") {
+                                a.extend(["--branch".into(), branch.clone()]);
                             }
                             name.clone()
                         } else {
@@ -530,9 +542,29 @@ fn installed_source(cargo_home: &Path, name: &str) -> Option<String> {
     })
 }
 
+/// The sha `refs/heads/<branch>` points at on the remote `url`, or `None` when it cannot be
+/// known: offline, no git, or an unreachable remote or missing branch. Never prompts.
+fn branch_tip(ctx: &Ctx, url: &str, branch: &str) -> Option<String> {
+    if ctx.offline {
+        return None;
+    }
+    let git = crate::git::resolve_bin(&ctx.home)?;
+    let mut cmd = Cmd::new(&git)
+        .args(["ls-remote", url, &format!("refs/heads/{branch}")])
+        .envs(&command_env(ctx, git.parent()));
+    cmd.env.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
+    let out = ctx.runner.run(&cmd).ok().filter(|o| o.success())?;
+    let sha = out.stdout.lines().next()?.split_whitespace().next()?;
+    (sha.len() >= 7 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sha.to_string())
+}
+
 /// What a spec declares about where its crate comes from (`git` or `path`).
 enum Wanted {
-    Git { url: String, rev: Option<String> },
+    Git {
+        url: String,
+        rev: Option<String>,
+        branch: Option<String>,
+    },
     Path(PathBuf),
 }
 
@@ -544,17 +576,19 @@ impl Wanted {
         Some(Wanted::Git {
             url: spec.get("git")?.to_string(),
             rev: spec.get("rev").map(str::to_string),
+            branch: spec.get("branch").map(str::to_string),
         })
     }
 
     fn describe(&self) -> String {
         match self {
-            Wanted::Git { url, rev } => {
+            Wanted::Git { url, rev, branch } => {
                 let n = normalize_git_url(url);
                 let short = n.strip_prefix("github.com/").unwrap_or(&n);
-                match rev {
-                    Some(r) => format!("git {short}@{}", &r[..r.len().min(7)]),
-                    None => format!("git {short}"),
+                match (rev, branch) {
+                    (Some(r), _) => format!("git {short}@{}", &r[..r.len().min(7)]),
+                    (None, Some(b)) => format!("git {short} branch {b}"),
+                    (None, None) => format!("git {short}"),
                 }
             }
             Wanted::Path(p) => format!("path {}", p.display()),
@@ -568,7 +602,7 @@ impl Wanted {
                 Some(_) => !same_dir(Path::new(&file_url_path(raw)), dir),
                 None => true,
             },
-            Wanted::Git { url, rev } => match raw.strip_prefix("git+") {
+            Wanted::Git { url, rev, branch } => match raw.strip_prefix("git+") {
                 None => true,
                 Some(g) => {
                     let (before, sha) = g.split_once('#').unwrap_or((g, ""));
@@ -577,7 +611,12 @@ impl Wanted {
                         .split('&')
                         .find_map(|kv| kv.strip_prefix("rev="))
                         .unwrap_or("");
+                    let inst_branch = query
+                        .split('&')
+                        .find_map(|kv| kv.strip_prefix("branch="))
+                        .unwrap_or("");
                     normalize_git_url(inst_url) != normalize_git_url(url)
+                        || branch.as_ref().is_some_and(|b| inst_branch != b)
                         || rev.as_ref().is_some_and(|r| {
                             let matches = |s: &str| {
                                 !s.is_empty() && (s.starts_with(r.as_str()) || r.starts_with(s))

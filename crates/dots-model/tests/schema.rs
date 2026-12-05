@@ -309,3 +309,94 @@ fn list_edit_semantics() {
     };
     assert_eq!(edit.apply(&base), ["b", "c"]);
 }
+
+/// Load a repo whose only package is `herdr` with the given provider tables.
+fn load_provider(body: &str) -> Result<dots_model::Loaded<Repo>, LoadErrors> {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("dots.toml"), "schema = 1\nname = \"x\"\n").unwrap();
+    let pkg = dir.path().join("packages/herdr");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(
+        pkg.join("package.toml"),
+        format!("schema = 1\nname = \"herdr\"\n\n{body}"),
+    )
+    .unwrap();
+    Repo::load(dir.path())
+}
+
+fn provider_error(body: &str) -> String {
+    let e = load_provider(body).expect_err("should fail to load");
+    assert_eq!(e.codes(), ["schema-invalid-value"], "{:#?}", e.errors);
+    e.errors[0].message.clone()
+}
+
+#[test]
+fn git_provider_accepts_working_copy_and_build_keys() {
+    let loaded = load_provider(
+        "[providers.git]\nurl = \"git@github.com:ofirgall/herdr-app.git\"\n\
+         dst = \"~/workspace/personal/herdr-app\"\nbranch = \"master\"\n\
+         build = \"make install\"\ncheck = \"test -d /Applications/Herdr.app\"\n\
+         uninstall = \"make uninstall\"\nshell = \"bash\"\ntimeout = \"20m\"\n",
+    )
+    .unwrap_or_else(|e| panic!("{:#?}", e.errors));
+    let ProviderConfig::Git(ref g) = loaded.value.packages["herdr"].providers["git"] else {
+        panic!("not a git provider");
+    };
+    assert_eq!(g.dst.as_deref(), Some("~/workspace/personal/herdr-app"));
+    assert_eq!(g.branch.as_deref(), Some("master"));
+    assert_eq!(g.build.as_deref(), Some("make install"));
+    assert_eq!(g.check.as_deref(), Some("test -d /Applications/Herdr.app"));
+    assert_eq!(g.uninstall.as_deref(), Some("make uninstall"));
+    assert_eq!(g.shell.as_deref(), Some("bash"));
+    assert_eq!(g.timeout.as_deref(), Some("20m"));
+}
+
+#[test]
+fn cargo_provider_accepts_branch() {
+    let loaded = load_provider(
+        "[providers.cargo]\ngit = \"https://github.com/me/herdr\"\nbranch = \"fork-v0.9.x\"\n",
+    )
+    .unwrap_or_else(|e| panic!("{:#?}", e.errors));
+    let ProviderConfig::Cargo(ref c) = loaded.value.packages["herdr"].providers["cargo"] else {
+        panic!("not a cargo provider");
+    };
+    assert_eq!(c.branch.as_deref(), Some("fork-v0.9.x"));
+}
+
+#[test]
+fn git_branch_and_rev_together_is_rejected() {
+    let m = provider_error("[providers.git]\nurl = \"u\"\nbranch = \"master\"\nrev = \"abc\"\n");
+    assert!(m.contains("`branch`") && m.contains("`rev`"), "{m}");
+}
+
+#[test]
+fn cargo_branch_and_rev_together_is_rejected() {
+    let m = provider_error("[providers.cargo]\ngit = \"u\"\nbranch = \"master\"\nrev = \"abc\"\n");
+    assert!(m.contains("`branch`") && m.contains("`rev`"), "{m}");
+}
+
+#[test]
+fn git_destination_outside_home_is_rejected() {
+    for dst in ["/opt/app", "relative/app", "~/../etc", "~other/app"] {
+        let m = provider_error(&format!("[providers.git]\nurl = \"u\"\ndst = \"{dst}\"\n"));
+        assert!(m.contains("`dst") && m.contains("outside the home"), "{m}");
+    }
+    for dst in ["~", "~/app", "~/a/b"] {
+        load_provider(&format!("[providers.git]\nurl = \"u\"\ndst = \"{dst}\"\n"))
+            .unwrap_or_else(|e| panic!("{dst}: {:#?}", e.errors));
+    }
+}
+
+#[test]
+fn git_check_uninstall_shell_need_build() {
+    for key in ["check", "uninstall", "shell"] {
+        let value = if key == "shell" { "sh" } else { "true" };
+        let m = provider_error(&format!(
+            "[providers.git]\nurl = \"u\"\n{key} = \"{value}\"\n"
+        ));
+        assert!(
+            m.contains(&format!("`{key}`")) && m.contains("`build`"),
+            "{m}"
+        );
+    }
+}

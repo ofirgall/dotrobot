@@ -12,13 +12,27 @@
 //! A single `Action` is a single command, so checkouts of a commit hash use `/bin/sh -c` with
 //! positional arguments (shown verbatim in the plan); tags, branches and "latest" are direct.
 //! `exec()` resolves a bare `git` (from [`GitProvider::new`]) through the known locations.
+//!
+//! A package with `branch` or `build` is a *working copy* (spec `provider-contract`, "Git
+//! working copies" and "Git build step"): the clone is the user's, dots only fast-forwards it
+//! when it is clean and on the branch, and never resets, stashes, switches or deletes it. Its
+//! install and upgrade are ONE action (a shell script that decides at run time, shown verbatim
+//! in the plan) that syncs the clone and then runs `build` through the same execution path as
+//! a script install ([`crate::script::ScriptProvider::run_logged`]: shell, `DOTS_*`
+//! environment, timeout, `<pkg>.build.log`, then `check`). A package with `build` records what
+//! it built in `<state>/git-builds.json` (only after the build and `check` succeed), and
+//! `installed()` reports that commit.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use dots_facts::Facts;
+use serde_json::{Value, json};
 
 use crate::cargo::{command_env, exec_action, first_file, resolve_bare};
+use crate::script::{Run, ScriptConfig, ScriptEnv, ScriptProvider, shell_quote};
+use crate::verify::hex_sha256;
 use crate::{
     Action, Availability, BinEntry, Caps, Cmd, Ctx, Installed, Latest, Op, OpKind, Outcome,
     Provider, ProviderError, Result, Spec, Support,
@@ -60,11 +74,83 @@ pub struct GitRepo {
     pub dest: PathBuf,
 }
 
+/// The working-copy keys of a git package (`[providers.git]`): `branch` and the build keys.
+/// `Spec::opts` carries the same keys under the same names and overrides what was registered.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GitOpts {
+    pub branch: Option<String>,
+    pub build: Option<String>,
+    pub check: Option<String>,
+    pub uninstall: Option<String>,
+    pub shell: Option<String>,
+    pub timeout: Option<String>,
+}
+
+impl GitOpts {
+    fn from_spec(spec: &Spec, base: &GitOpts) -> GitOpts {
+        let pick = |k: &str, b: &Option<String>| spec.get(k).map(str::to_string).or(b.clone());
+        GitOpts {
+            branch: pick("branch", &base.branch),
+            build: pick("build", &base.build),
+            check: pick("check", &base.check),
+            uninstall: pick("uninstall", &base.uninstall),
+            shell: pick("shell", &base.shell),
+            timeout: pick("timeout", &base.timeout),
+        }
+    }
+
+    /// A working copy: the user's clone, updated by fast-forward only.
+    fn working_copy(&self) -> bool {
+        self.branch.is_some() || self.build.is_some()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct GitProvider {
     bin: PathBuf,
     repos: BTreeMap<String, GitRepo>,
+    opts: BTreeMap<String, GitOpts>,
+    /// The runtime environment of a `build` (the `DOTS_*` variables), set by the CLI.
+    script_env: ScriptEnv,
+    facts: Facts,
 }
+
+/// What a package's clone looks like to an upgrade.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Pull {
+    /// Clean and on its branch: the upgrade fast-forwards it.
+    Yes,
+    /// Uncommitted changes (to tracked files).
+    LocalChanges,
+    /// Another branch (or a detached HEAD) is checked out.
+    Other(String),
+}
+
+impl Pull {
+    /// The plan label of a clone that will not be pulled.
+    fn label(&self) -> Option<String> {
+        match self {
+            Pull::Yes => None,
+            Pull::LocalChanges => Some("local changes, not pulled".into()),
+            Pull::Other(b) => Some(format!("on {b}, not pulled")),
+        }
+    }
+}
+
+/// What one successful build recorded (`<state>/git-builds.json`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Receipt {
+    commit: String,
+    /// The clone had uncommitted changes when the build started.
+    dirty: bool,
+    dst: String,
+    built_at: u64,
+    /// Fingerprint of the uncommitted state after the build: a later change is "new local
+    /// changes since the build" even when the clone was already dirty.
+    state: String,
+}
+
+static RECEIPT_LOCK: Mutex<()> = Mutex::new(());
 
 impl Default for GitProvider {
     fn default() -> Self {
@@ -79,17 +165,30 @@ fn is_sha(rev: &str) -> bool {
 impl GitProvider {
     /// Plans a bare `git` (not absolute): fine for previews, not for `exec`.
     pub fn new() -> Self {
-        GitProvider {
-            bin: PathBuf::from("git"),
-            repos: BTreeMap::new(),
-        }
+        Self::with_bin("git")
     }
 
     pub fn with_bin(bin: impl Into<PathBuf>) -> Self {
         GitProvider {
             bin: bin.into(),
             repos: BTreeMap::new(),
+            opts: BTreeMap::new(),
+            script_env: ScriptEnv::default(),
+            facts: Facts::default(),
         }
+    }
+
+    /// The environment a `build` runs in (the `DOTS_*` variables) and the machine facts.
+    pub fn with_script_env(mut self, env: ScriptEnv, facts: &Facts) -> Self {
+        self.script_env = env;
+        self.facts = facts.clone();
+        self
+    }
+
+    /// Register the working-copy keys of a package (see [`GitOpts`]).
+    pub fn working_copy(mut self, name: &str, opts: GitOpts) -> Self {
+        self.opts.insert(name.to_string(), opts);
+        self
     }
 
     /// Resolve git from the context (never `PATH`); falls back to a bare `git`.
@@ -110,6 +209,13 @@ impl GitProvider {
             },
         );
         self
+    }
+
+    fn opts_for(&self, spec: &Spec) -> GitOpts {
+        GitOpts::from_spec(
+            spec,
+            &self.opts.get(&spec.name).cloned().unwrap_or_default(),
+        )
     }
 
     fn resolve(&self, spec: &Spec) -> Result<GitRepo> {
@@ -141,7 +247,10 @@ impl Provider for GitProvider {
             exact_version: Support::Yes,
             pin: false,
             needs_root: false,
-            uninstall: false,
+            uninstall: self
+                .opts
+                .values()
+                .any(|o| o.build.is_some() && o.uninstall.is_some()),
             exclusive_lock: false,
         }
     }
@@ -154,9 +263,32 @@ impl Provider for GitProvider {
         availability(&ctx.home)
     }
 
-    fn installed(&self, _ctx: &Ctx) -> Result<BTreeMap<String, Installed>> {
+    fn installed(&self, ctx: &Ctx) -> Result<BTreeMap<String, Installed>> {
         let mut map = BTreeMap::new();
+        let receipts = read_receipts(ctx);
         for (name, repo) in &self.repos {
+            let o = self.opts.get(name).cloned().unwrap_or_default();
+            if o.build.is_some() {
+                // What counts is what was last built, not what is checked out.
+                let Some(r) = receipts.get(name) else {
+                    continue;
+                };
+                if Path::new(&r.dst) != repo.dest || !repo.dest.join(".git").exists() {
+                    continue;
+                }
+                if !self.runner(name, &repo.dest, &o)?.check_passes(ctx)? {
+                    continue;
+                }
+                map.insert(
+                    name.clone(),
+                    Installed {
+                        version: version_label(&r.commit, r.dirty),
+                        pinned: false,
+                        source: Some(r.commit.clone()),
+                    },
+                );
+                continue;
+            }
             if let Some((sha, tag)) = read_head(&repo.dest.join(".git")) {
                 map.insert(
                     name.clone(),
@@ -173,7 +305,7 @@ impl Provider for GitProvider {
 
     fn latest(&self, ctx: &Ctx, specs: &[Spec]) -> Result<BTreeMap<String, Latest>> {
         let mut map = BTreeMap::new();
-        let Some(bin) = resolve_bin(&ctx.home) else {
+        let Some(bin) = self.bin_for(ctx) else {
             return Ok(map);
         };
         if ctx.offline {
@@ -181,8 +313,20 @@ impl Provider for GitProvider {
         }
         for s in specs {
             let Ok(repo) = self.resolve(s) else { continue };
+            let o = self.opts_for(s);
+            // A working copy that would not be pulled is not outdated because of the remote.
+            if o.working_copy()
+                && repo.dest.join(".git").exists()
+                && self.pull_state(ctx, &bin, &repo.dest, &o) != Pull::Yes
+            {
+                continue;
+            }
+            let want = o
+                .branch
+                .as_deref()
+                .map_or_else(|| "HEAD".to_string(), |b| format!("refs/heads/{b}"));
             let cmd = Cmd::new(&bin)
-                .args(["ls-remote", &repo.url, "HEAD"])
+                .args(["ls-remote", &repo.url, &want])
                 .envs(&command_env(ctx, bin.parent()))
                 .env("GIT_TERMINAL_PROMPT", "0");
             let out = ctx.runner.run(&cmd)?;
@@ -204,7 +348,11 @@ impl Provider for GitProvider {
         let git = self.bin.to_string_lossy().into_owned();
         ops.iter()
             .map(|op| {
+                let o = self.opts_for(&op.spec);
                 if matches!(op.kind, OpKind::Remove) {
+                    if o.build.is_some() && o.uninstall.is_some() {
+                        return self.uninstall_action(op, &o);
+                    }
                     return Err(ProviderError::Other(
                         "git cannot uninstall: delete the clone by hand".into(),
                     ));
@@ -213,6 +361,9 @@ impl Provider for GitProvider {
                     return Err(ProviderError::Other("git cannot pin; set a rev".into()));
                 }
                 let repo = self.resolve(&op.spec)?;
+                if o.working_copy() {
+                    return self.working_copy_action(op, &repo, &o);
+                }
                 let dest = repo.dest.to_string_lossy().into_owned();
                 let git = git.clone();
                 let s = |x: &str| x.to_string();
@@ -282,6 +433,26 @@ impl Provider for GitProvider {
     }
 
     fn exec(&self, ctx: &Ctx, action: &Action) -> Result<Outcome> {
+        if let [op] = action.ops.as_slice() {
+            let o = self.opts_for(&op.spec);
+            if matches!(op.kind, OpKind::Remove) && o.build.is_some() && o.uninstall.is_some() {
+                return self.exec_uninstall(ctx, op, &o);
+            }
+            if o.working_copy() && matches!(op.kind, OpKind::Install | OpKind::Upgrade) {
+                return self.exec_working_copy(ctx, action, op, &o);
+            }
+            // Any other install into a folder that is already there: adopt it or refuse it.
+            if matches!(op.kind, OpKind::Install)
+                && !ctx.dry_run
+                && let Ok(repo) = self.resolve(&op.spec)
+                && self.adopt_check(ctx, &repo)?
+            {
+                return Ok(Outcome {
+                    success: true,
+                    log: None,
+                });
+            }
+        }
         let git = resolve_bin(&ctx.home);
         let mut fixed = resolve_bare(action, 0, "git", git.clone())?;
         // `/bin/sh -c <script> git ...`: `$0` is the git binary.
@@ -300,6 +471,47 @@ impl Provider for GitProvider {
         }
         let action = &fixed;
         exec_action(ctx, action, None, &[("GIT_TERMINAL_PROMPT", "0")])
+    }
+
+    fn stale_reason(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
+        let o = self.opts_for(spec);
+        o.build.as_ref()?;
+        let repo = self.resolve(spec).ok()?;
+        let r = read_receipts(ctx).remove(&spec.name)?;
+        let bin = resolve_bin(&ctx.home)?;
+        let head = read_head(&repo.dest.join(".git"))?.0;
+        let reason = if head != r.commit {
+            format!(
+                "HEAD {} differs from built {}",
+                &head[..7.min(head.len())],
+                &r.commit[..7.min(r.commit.len())]
+            )
+        } else if !r.state.is_empty()
+            && self
+                .fingerprint(ctx, &bin, &repo.dest)
+                .is_some_and(|f| f != r.state)
+        {
+            "uncommitted changes since the build".to_string()
+        } else {
+            return None;
+        };
+        Some(match self.pull_state(ctx, &bin, &repo.dest, &o).label() {
+            Some(l) => format!("{reason}; {l}"),
+            None => reason,
+        })
+    }
+
+    fn step_note(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
+        let o = self.opts_for(spec);
+        if !o.working_copy() {
+            return None;
+        }
+        let repo = self.resolve(spec).ok()?;
+        if !repo.dest.join(".git").exists() {
+            return None;
+        }
+        let bin = resolve_bin(&ctx.home)?;
+        self.pull_state(ctx, &bin, &repo.dest, &o).label()
     }
 
     fn bins(&self, _ctx: &Ctx, _installed: &BTreeMap<String, Installed>) -> Result<Vec<BinEntry>> {
@@ -376,4 +588,480 @@ fn read_head(gitdir: &Path) -> Option<(String, Option<String>)> {
     }
     tags.sort();
     Some((sha, tags.into_iter().next()))
+}
+
+// ------------------------------------------------------------------ working copies and builds
+
+fn version_label(commit: &str, dirty: bool) -> String {
+    let short = &commit[..7.min(commit.len())];
+    if dirty {
+        format!("{short}-dirty")
+    } else {
+        short.to_string()
+    }
+}
+
+/// `host/owner/repo` of a clone url (scheme, user, `.git` and case dropped), so
+/// `git@github.com:o/r.git` and `https://github.com/o/r` name the same repository.
+fn normalize_git_url(url: &str) -> String {
+    let u = url.trim().trim_start_matches("git+");
+    let u = match u.split_once("://") {
+        Some((_, rest)) => rest.to_string(),
+        // scp-like `git@github.com:owner/repo`
+        None => u.replacen(':', "/", 1),
+    };
+    let u = u.rsplit_once('@').map_or(u.as_str(), |(_, rest)| rest);
+    u.trim_end_matches('/')
+        .trim_end_matches(".git")
+        .trim_end_matches('/')
+        .to_lowercase()
+}
+
+/// Do two clone urls name the same repository (or the same local directory)?
+fn same_remote(a: &str, b: &str) -> bool {
+    if normalize_git_url(a) == normalize_git_url(b) {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+fn receipts_state_dir(ctx: &Ctx) -> PathBuf {
+    if ctx.state_dir.as_os_str().is_empty() {
+        ctx.home.join(".local/state/dots")
+    } else {
+        ctx.state_dir.clone()
+    }
+}
+
+fn receipts_path(ctx: &Ctx) -> PathBuf {
+    receipts_state_dir(ctx).join("git-builds.json")
+}
+
+fn read_receipts(ctx: &Ctx) -> BTreeMap<String, Receipt> {
+    let Some(v) = std::fs::read_to_string(receipts_path(ctx))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return BTreeMap::new();
+    };
+    v.as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, e)| {
+            Some((
+                k.clone(),
+                Receipt {
+                    commit: e.get("commit")?.as_str()?.to_string(),
+                    dirty: e.get("dirty")?.as_bool()?,
+                    dst: e.get("dst")?.as_str()?.to_string(),
+                    built_at: e.get("built_at").and_then(Value::as_u64).unwrap_or(0),
+                    state: e
+                        .get("state")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Set (or, with `None`, drop) one package's receipt. Written to a temporary file and renamed,
+/// under a lock: packages of different batches may finish at the same time.
+fn write_receipt(ctx: &Ctx, name: &str, receipt: Option<Receipt>) -> Result<()> {
+    let _g = RECEIPT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = read_receipts(ctx);
+    match receipt {
+        Some(r) => {
+            all.insert(name.to_string(), r);
+        }
+        None => {
+            all.remove(name);
+        }
+    }
+    let obj: serde_json::Map<String, Value> = all
+        .into_iter()
+        .map(|(k, r)| {
+            (
+                k,
+                json!({
+                    "commit": r.commit,
+                    "dirty": r.dirty,
+                    "dst": r.dst,
+                    "built_at": r.built_at,
+                    "state": r.state,
+                }),
+            )
+        })
+        .collect();
+    let path = receipts_path(ctx);
+    let io =
+        |e: std::io::Error| ProviderError::Other(format!("cannot write {}: {e}", path.display()));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(io)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let text = serde_json::to_string_pretty(&Value::Object(obj)).unwrap_or_default();
+    std::fs::write(&tmp, format!("{text}\n")).map_err(io)?;
+    std::fs::rename(&tmp, &path).map_err(io)
+}
+
+impl GitProvider {
+    /// An absolute git: the one this provider was built with, else the one found for `ctx`.
+    fn bin_for(&self, ctx: &Ctx) -> Option<PathBuf> {
+        if self.bin.is_absolute() {
+            Some(self.bin.clone())
+        } else {
+            resolve_bin(&ctx.home)
+        }
+    }
+
+    /// The runner of a package's `build`, `check` and `uninstall`: the script machinery.
+    fn runner(&self, name: &str, dest: &Path, o: &GitOpts) -> Result<ScriptProvider> {
+        ScriptProvider::for_build(
+            name,
+            ScriptConfig {
+                check: o.check.clone(),
+                install: o.build.clone(),
+                uninstall: o.uninstall.clone(),
+                shell: o.shell.clone(),
+                timeout: o.timeout.clone(),
+                versionless: true,
+                ..ScriptConfig::default()
+            },
+            self.script_env.clone(),
+            &self.facts,
+            dest.to_path_buf(),
+        )
+    }
+
+    /// stdout of a read-only `git -C <dest> <args>`; `None` when it fails.
+    fn git_out(&self, ctx: &Ctx, bin: &Path, dest: &Path, args: &[&str]) -> Option<String> {
+        let cmd = Cmd::new(bin)
+            .arg("-C")
+            .arg(dest.to_string_lossy())
+            .args(args.iter().copied())
+            .envs(&command_env(ctx, bin.parent()))
+            .env("GIT_TERMINAL_PROMPT", "0");
+        let out = ctx.runner.run(&cmd).ok()?;
+        out.success().then_some(out.stdout)
+    }
+
+    /// Tracked files changed? (Untracked files, such as build output, do not count.)
+    fn is_dirty(&self, ctx: &Ctx, bin: &Path, dest: &Path) -> Option<bool> {
+        self.git_out(ctx, bin, dest, &["status", "--porcelain", "-uno"])
+            .map(|s| !s.trim().is_empty())
+    }
+
+    /// Would an upgrade fast-forward this clone?
+    fn pull_state(&self, ctx: &Ctx, bin: &Path, dest: &Path, o: &GitOpts) -> Pull {
+        if self.is_dirty(ctx, bin, dest) != Some(false) {
+            return Pull::LocalChanges;
+        }
+        let cur = current_branch(&dest.join(".git"));
+        match (&cur, &o.branch) {
+            (Some(c), Some(b)) if c == b => Pull::Yes,
+            (Some(_), None) => Pull::Yes,
+            (Some(c), Some(_)) => Pull::Other(format!("branch {c}")),
+            (None, _) => Pull::Other("a detached HEAD".into()),
+        }
+    }
+
+    /// A hash of the uncommitted state of tracked files.
+    fn fingerprint(&self, ctx: &Ctx, bin: &Path, dest: &Path) -> Option<String> {
+        let status = self.git_out(ctx, bin, dest, &["status", "--porcelain", "-uno"])?;
+        let diff = self
+            .git_out(ctx, bin, dest, &["diff", "HEAD"])
+            .unwrap_or_default();
+        Some(hex_sha256(format!("{status}\0{diff}").as_bytes()))
+    }
+
+    /// `dst` already exists: `Ok(true)` when it is a clone of `url` (adopt it), `Ok(false)`
+    /// when there is nothing yet (or an empty folder), and an error naming the folder and the
+    /// `origin` found when it is something else. Never changes the folder.
+    fn adopt_check(&self, ctx: &Ctx, repo: &GitRepo) -> Result<bool> {
+        let dest = &repo.dest;
+        if !dest.join(".git").exists() {
+            let busy = std::fs::read_dir(dest).is_ok_and(|mut d| d.next().is_some());
+            if dest.exists() && (busy || dest.is_file()) {
+                return Err(ProviderError::Other(format!(
+                    "{} exists and is not a git clone of {}; it is left as it is",
+                    dest.display(),
+                    repo.url
+                )));
+            }
+            return Ok(false);
+        }
+        let bin = self
+            .bin_for(ctx)
+            .ok_or_else(|| ProviderError::Unavailable {
+                provider: "git".into(),
+                reason: "git not found in its known locations".into(),
+            })?;
+        let found = self
+            .git_out(ctx, &bin, dest, &["remote", "get-url", "origin"])
+            .map(|s| s.trim().to_string());
+        match found {
+            Some(f) if same_remote(&f, &repo.url) => Ok(true),
+            Some(f) => Err(ProviderError::Other(format!(
+                "{} is a clone of {f}, not {}; it is left as it is",
+                dest.display(),
+                repo.url
+            ))),
+            None => Err(ProviderError::Other(format!(
+                "{} is a git folder with no `origin` remote (want {}); it is left as it is",
+                dest.display(),
+                repo.url
+            ))),
+        }
+    }
+
+    /// The install or upgrade of a working copy: one script, in the package's shell.
+    fn working_copy_action(&self, op: &Op, repo: &GitRepo, o: &GitOpts) -> Result<Action> {
+        let argv = self.script_argv(&self.bin.to_string_lossy(), op, repo, o)?;
+        Ok(Action {
+            kind: op.kind,
+            ops: vec![op.clone()],
+            argv,
+            needs_root: false,
+        })
+    }
+
+    /// The script argv with `git` as the given program (`exec` plans again with the resolved
+    /// binary, so the run is the plan with an absolute path).
+    fn script_argv(&self, git: &str, op: &Op, repo: &GitRepo, o: &GitOpts) -> Result<Vec<String>> {
+        let runner = self.runner(&op.spec.name, &repo.dest, o)?;
+        let shell = runner
+            .shell_path()
+            .ok_or_else(|| ProviderError::Unavailable {
+                provider: "git".into(),
+                reason: format!("no `{}` found to run the build", runner.shell_kind()),
+            })?;
+        let build = o.build.as_deref().map(|b| runner.resolve_text(b));
+        let text = working_copy_script(
+            runner.shell_kind() == "pwsh",
+            git,
+            &repo.url,
+            &repo.dest.to_string_lossy(),
+            o.branch.as_deref(),
+            // Only a declared `rev` is ever checked out: a locked rev is never put into a
+            // working copy (it would detach the user's branch).
+            op.spec.get("rev"),
+            op.kind,
+            build.as_deref(),
+        );
+        Ok(runner.shell_argv(&shell, &text))
+    }
+
+    fn uninstall_action(&self, op: &Op, o: &GitOpts) -> Result<Action> {
+        let repo = self.resolve(&op.spec)?;
+        let runner = self.runner(&op.spec.name, &repo.dest, o)?;
+        let shell = runner
+            .shell_path()
+            .ok_or_else(|| ProviderError::Unavailable {
+                provider: "git".into(),
+                reason: format!("no `{}` found to run the uninstall", runner.shell_kind()),
+            })?;
+        let text = runner.text_for(OpKind::Remove).unwrap_or_default();
+        Ok(Action {
+            kind: OpKind::Remove,
+            ops: vec![op.clone()],
+            argv: runner.shell_argv(&shell, &text),
+            needs_root: false,
+        })
+    }
+
+    fn exec_working_copy(
+        &self,
+        ctx: &Ctx,
+        action: &Action,
+        op: &Op,
+        o: &GitOpts,
+    ) -> Result<Outcome> {
+        if ctx.dry_run {
+            return Ok(Outcome {
+                success: true,
+                log: None,
+            });
+        }
+        let _ = action;
+        let repo = self.resolve(&op.spec)?;
+        let git = self
+            .bin_for(ctx)
+            .ok_or_else(|| ProviderError::Unavailable {
+                provider: "git".into(),
+                reason: "git not found in its known locations".into(),
+            })?;
+        if matches!(op.kind, OpKind::Install) {
+            self.adopt_check(ctx, &repo)?;
+        }
+        let argv = self.script_argv(&git.to_string_lossy(), op, &repo, o)?;
+        let runner = self.runner(&op.spec.name, &repo.dest, o)?;
+        // Whether the user's edits are in the build, read before anything moves.
+        let dirty = repo.dest.join(".git").exists()
+            && self.is_dirty(ctx, &git, &repo.dest).unwrap_or(false);
+        let stem = op.spec.name.replace(['/', '\\'], "_");
+        let log = ctx.log_dir.join(format!("{stem}.build.log"));
+        std::fs::create_dir_all(&ctx.log_dir)
+            .map_err(|e| ProviderError::Other(format!("cannot create log dir: {e}")))?;
+        let _ = std::fs::write(&log, "");
+        let out = runner.run_logged(
+            ctx,
+            &Run {
+                argv: &argv,
+                log: &log,
+                label: "build",
+                wanted: None,
+                check: true,
+                extra_env: &[("GIT_TERMINAL_PROMPT", "0")],
+            },
+        )?;
+        if out.success && o.build.is_some() {
+            let commit = read_head(&repo.dest.join(".git"))
+                .map(|(sha, _)| sha)
+                .ok_or_else(|| {
+                    ProviderError::Other(format!("cannot read HEAD of {}", repo.dest.display()))
+                })?;
+            write_receipt(
+                ctx,
+                &op.spec.name,
+                Some(Receipt {
+                    commit,
+                    dirty,
+                    dst: repo.dest.to_string_lossy().into_owned(),
+                    built_at: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs()),
+                    state: self.fingerprint(ctx, &git, &repo.dest).unwrap_or_default(),
+                }),
+            )?;
+        }
+        Ok(out)
+    }
+
+    fn exec_uninstall(&self, ctx: &Ctx, op: &Op, o: &GitOpts) -> Result<Outcome> {
+        if ctx.dry_run {
+            return Ok(Outcome {
+                success: true,
+                log: None,
+            });
+        }
+        let repo = self.resolve(&op.spec)?;
+        let runner = self.runner(&op.spec.name, &repo.dest, o)?;
+        let action = self.uninstall_action(op, o)?;
+        let stem = op.spec.name.replace(['/', '\\'], "_");
+        let log = ctx.log_dir.join(format!("{stem}.uninstall.log"));
+        std::fs::create_dir_all(&ctx.log_dir)
+            .map_err(|e| ProviderError::Other(format!("cannot create log dir: {e}")))?;
+        let _ = std::fs::write(&log, "");
+        let out = runner.run_logged(
+            ctx,
+            &Run {
+                argv: &action.argv,
+                log: &log,
+                label: "uninstall",
+                wanted: None,
+                check: false,
+                extra_env: &[],
+            },
+        )?;
+        if out.success {
+            // The clone stays; only the record of what was built goes.
+            write_receipt(ctx, &op.spec.name, None)?;
+        }
+        Ok(out)
+    }
+}
+
+/// `refs/heads/<b>` that `HEAD` names, read without a process.
+fn current_branch(gitdir: &Path) -> Option<String> {
+    read_trim(&gitdir.join("HEAD"))?
+        .strip_prefix("ref: refs/heads/")
+        .map(str::to_string)
+}
+
+/// The text of the one action that installs or upgrades a working copy, then builds it. It
+/// decides at run time (the user edits the clone between plan and apply): a clean clone on its
+/// branch is fast-forwarded, anything else is built as it is. `git` is the program as written
+/// in the plan.
+#[allow(clippy::too_many_arguments)]
+fn working_copy_script(
+    pwsh: bool,
+    git: &str,
+    url: &str,
+    dst: &str,
+    branch: Option<&str>,
+    rev: Option<&str>,
+    kind: OpKind,
+    build: Option<&str>,
+) -> String {
+    let mut t = String::new();
+    if pwsh {
+        let q = |x: &str| format!("'{}'", x.replace('\'', "''"));
+        let (g, d, u) = (q(git), q(dst), q(url));
+        if matches!(kind, OpKind::Install) {
+            let branch_arg = branch
+                .map(|b| format!(" --branch {}", q(b)))
+                .unwrap_or_default();
+            let co = rev.map_or(String::new(), |r| {
+                format!(
+                    "\n  & {g} -C {d} checkout --detach {r}\n  if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}",
+                    r = q(r)
+                )
+            });
+            t.push_str(&format!(
+                "if (Test-Path -LiteralPath ({d} + '\\.git')) {{\n  Write-Output ('dots: ' + {d} + ' is already a clone; building it as is')\n}} else {{\n  & {g} clone{branch_arg} {u} {d}\n  if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}{co}\n}}\n"
+            ));
+        } else if let (None, Some(r)) = (branch, rev) {
+            let r = q(r);
+            t.push_str(&format!(
+                "& {g} -C {d} fetch --tags --force origin\nif ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n& {g} -C {d} checkout --detach ('origin/' + {r}) 2>$null\nif ($LASTEXITCODE -ne 0) {{ & {g} -C {d} checkout --detach {r}\n  if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }} }}\n"
+            ));
+        } else {
+            let want = branch.map_or("$true".to_string(), |b| format!("($cur -eq {})", q(b)));
+            t.push_str(&format!(
+                "$cur = & {g} -C {d} symbolic-ref -q --short HEAD\n$dirty = & {g} -C {d} status --porcelain -uno\nif (-not $dirty -and $cur -and {want}) {{\n  & {g} -C {d} pull --ff-only origin $cur\n  if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n}} else {{\n  $where = if ($cur) {{ $cur }} else {{ 'a detached HEAD' }}\n  Write-Output ('dots: ' + {d} + ' has local changes (or is on ' + $where + '); building it as is')\n}}\n"
+            ));
+        }
+        t.push_str(&format!("Set-Location -LiteralPath {d}\n"));
+        match build {
+            Some(b) => t.push_str(b),
+            None => t.push_str("exit 0"),
+        }
+        return t;
+    }
+    let q = |x: &str| shell_quote(x, false);
+    let (g, d, u) = (q(git), q(dst), q(url));
+    if matches!(kind, OpKind::Install) {
+        let branch_arg = branch
+            .map(|b| format!(" --branch {}", q(b)))
+            .unwrap_or_default();
+        let co = rev.map_or(String::new(), |r| {
+            format!("\n  {g} -C {d} checkout --detach {}", q(r))
+        });
+        t.push_str(&format!(
+            "if [ -e {d}/.git ]; then\n  echo \"dots: \"{d}\" is already a clone; building it as is\"\nelse\n  {g} clone{branch_arg} {u} {d}{co}\nfi\n"
+        ));
+    } else if let (None, Some(r)) = (branch, rev) {
+        let r = q(r);
+        t.push_str(&format!(
+            "{g} -C {d} fetch --tags --force origin\n{{ {g} -C {d} checkout --detach origin/{r} 2>/dev/null || {g} -C {d} checkout --detach {r}; }}\n"
+        ));
+    } else {
+        let (on_branch, pull_ref) = match branch {
+            Some(b) => (format!("[ \"$cur\" = {} ]", q(b)), q(b)),
+            None => ("[ -n \"$cur\" ]".to_string(), "\"$cur\"".to_string()),
+        };
+        t.push_str(&format!(
+            "cur=$({g} -C {d} symbolic-ref -q --short HEAD || true)\nif [ -z \"$({g} -C {d} status --porcelain -uno)\" ] && {on_branch}; then\n  {g} -C {d} pull --ff-only origin {pull_ref}\nelse\n  echo \"dots: \"{d}\" has local changes (or is on ${{cur:-a detached HEAD}}); building it as is\"\nfi\n"
+        ));
+    }
+    t.push_str(&format!("cd {d}\n"));
+    if let Some(b) = build {
+        t.push_str(b);
+    }
+    t
 }

@@ -616,11 +616,64 @@ fn plan_hooks(inp: &Inputs<'_>, plan: &Plan) -> Vec<HookStep> {
 /// never outdated on that account (a moved `rev` pin is caught by `stale_reason`). A local
 /// `path` source reports its own working-tree version instead.
 pub fn latest_unknowable(spec: &dots_providers::Spec) -> bool {
-    spec.opts.contains_key("git") && !spec.opts.contains_key("path")
+    spec.opts.contains_key("git") && !spec.opts.contains_key("path") && !tracks_cargo_branch(spec)
+}
+
+/// A cargo crate installed from a git `branch` (no pinned `rev`, no local `path`): its latest is
+/// the remote branch tip, compared by identity with the commit cargo recorded for the install.
+pub fn tracks_cargo_branch(spec: &dots_providers::Spec) -> bool {
+    let o = &spec.opts;
+    o.contains_key("git")
+        && o.contains_key("branch")
+        && !o.contains_key("rev")
+        && !o.contains_key("path")
+}
+
+/// Does this package's "latest" name a commit (a branch tip) rather than a version?
+pub fn follows_branch(spec: &dots_providers::Spec) -> bool {
+    tracks_branch(spec) || tracks_cargo_branch(spec)
+}
+
+/// The commit an install was built from, for [`branch_outdated`]: a git working copy reports it
+/// as its version; a cargo crate records it as the `#<sha>` of its install source.
+pub fn installed_commit<'a>(
+    spec: &dots_providers::Spec,
+    version: &'a str,
+    source: Option<&'a str>,
+) -> Option<&'a str> {
+    if tracks_branch(spec) {
+        Some(version)
+    } else if tracks_cargo_branch(spec) {
+        source
+            .and_then(|s| s.rsplit_once('#'))
+            .map(|(_, sha)| sha)
+            .filter(|sha| !sha.is_empty())
+    } else {
+        None
+    }
+}
+
+/// A git working copy (`branch` or `build`, no pinned `rev`): the user's clone follows its
+/// branch, so the lock cannot restore it to an older commit. The row is the built commit and
+/// moves with each build; a fresh machine builds the branch tip.
+pub fn tracks_branch(spec: &dots_providers::Spec) -> bool {
+    let o = &spec.opts;
+    o.contains_key("url")
+        && !o.contains_key("rev")
+        && !o.contains_key("git")
+        && (o.contains_key("branch") || o.contains_key("build"))
 }
 
 fn is_source_bound(spec: &dots_providers::Spec) -> bool {
-    spec.opts.contains_key("git") || spec.opts.contains_key("path")
+    spec.opts.contains_key("git") || spec.opts.contains_key("path") || tracks_branch(spec)
+}
+
+/// Is a working copy built from `have` (`<sha7>` or `<sha7>-dirty`) behind `latest` (the remote
+/// branch tip)? Commits are not versions: any other commit than the built one counts.
+pub fn branch_outdated(have: &str, latest: &str) -> bool {
+    let have = have.strip_suffix("-dirty").unwrap_or(have);
+    let n = have.len().min(latest.len());
+    n >= 7 && !latest[..n].eq_ignore_ascii_case(&have[..n])
 }
 
 /// Does a row's rev (the install source, `https://...?rev=<full>#<short>`, or a bare sha) name
@@ -667,6 +720,29 @@ pub fn decide_package(f: &Facts<'_>, spec: &dots_providers::Spec) -> rules::Deci
                 exact: f.exact,
             };
             &unpinned
+        }
+        _ => f,
+    };
+    // A working copy never goes back to a locked commit (and never checks one out): the row
+    // pins nothing unless it is what is installed, and is rewritten to what ends up built.
+    let detached;
+    let f = match f.locked.as_ref() {
+        Some(l)
+            if tracks_branch(spec)
+                && !f
+                    .installed
+                    .is_some_and(|i| rules::matches_lock(l, i, f.installed_rev)) =>
+        {
+            detached = Facts {
+                spec: f.spec,
+                locked: None,
+                installed: f.installed,
+                installed_rev: f.installed_rev,
+                owned: f.owned,
+                offered: f.offered,
+                exact: f.exact,
+            };
+            &detached
         }
         _ => f,
     };
@@ -842,10 +918,41 @@ fn plan_packages(
                 }),
             None => None,
         };
+        // A cargo crate on a git branch: outdated when the remote tip is not the commit cargo
+        // built (no tip, offline or unknown, is no claim). The install runs `--force`.
+        let decided = decided.or_else(|| {
+            let inst = installed?;
+            if !tracks_cargo_branch(&spec) {
+                return None;
+            }
+            let have = installed_commit(&spec, &inst.version, inst.source.as_deref())?;
+            let tip = inp
+                .locks?
+                .offers
+                .offered(&choice.id, name, &choice.native_name, &spec)?;
+            branch_outdated(have, &tip).then(|| {
+                note = Some(format!(
+                    "branch moved: installed {}, remote {}",
+                    &have[..have.len().min(7)],
+                    &tip[..tip.len().min(7)]
+                ));
+                rules::Step {
+                    kind: Kind::Upgrade,
+                    version: None,
+                }
+            })
+        });
         // A stale-reason step moves the install, so the row must follow what ends up installed
         // (a rebuilt git crate otherwise keeps the old rev in its row).
         if note.is_some() {
             decision.rewrite = true;
+        } else if decided.is_some() && installed.is_some() {
+            // An upgrade the version rules decided: the provider may still say how it will run
+            // (a git working copy with local edits is built as it is, not pulled).
+            note = inp
+                .registry
+                .get_for(&choice.id, name)
+                .and_then(|p| p.step_note(inp.ctx, &spec));
         }
         if decision.rewrite || decision.adopt || decision.drift.is_some() {
             plan.lock.push(LockStep {
@@ -1243,7 +1350,7 @@ pub(crate) fn relative(base: &Path, p: &Path) -> String {
 
 #[cfg(test)]
 mod latest_tests {
-    use super::latest_unknowable;
+    use super::{installed_commit, latest_unknowable, tracks_cargo_branch};
     use dots_providers::Spec;
 
     fn with(k: &str, v: &str) -> Spec {
@@ -1262,5 +1369,111 @@ mod latest_tests {
         )));
         assert!(!latest_unknowable(&Spec::new("herdr")));
         assert!(!latest_unknowable(&with("path", "crate")));
+    }
+
+    #[test]
+    fn a_cargo_git_branch_has_a_latest_but_a_rev_or_path_does_not() {
+        let branch = with("git", "https://github.com/o/herdr").opt("branch", "fork");
+        assert!(tracks_cargo_branch(&branch));
+        assert!(!latest_unknowable(&branch));
+        assert!(latest_unknowable(&branch.clone().opt("rev", "abc1234")));
+        assert!(!tracks_cargo_branch(&branch.clone().opt("path", "x")));
+        assert!(!tracks_cargo_branch(&with("git", "u")));
+    }
+
+    #[test]
+    fn the_installed_commit_is_the_sha_of_the_cargo_source() {
+        let branch = with("git", "u").opt("branch", "fork");
+        let src = Some("https://x/herdr?branch=fork#abc1234def");
+        assert_eq!(installed_commit(&branch, "0.9.0", src), Some("abc1234def"));
+        assert_eq!(installed_commit(&branch, "0.9.0", None), None);
+        assert_eq!(installed_commit(&Spec::new("a"), "1.0", src), None);
+    }
+}
+
+#[cfg(test)]
+mod working_copy_tests {
+    use super::{branch_outdated, decide_package, tracks_branch};
+    use dots_lock::rules::{Exact, Facts, Locked};
+    use dots_model::vspec::Spec as Wanted;
+    use dots_providers::Spec;
+
+    fn wc() -> Spec {
+        Spec::new("app")
+            .opt("url", "git@github.com:me/app.git")
+            .opt("branch", "main")
+    }
+
+    #[test]
+    fn a_branch_or_build_without_a_rev_is_a_working_copy() {
+        assert!(tracks_branch(&wc()));
+        assert!(tracks_branch(
+            &Spec::new("a").opt("url", "u").opt("build", "make")
+        ));
+        assert!(!tracks_branch(&wc().opt("rev", "abc1234")));
+        assert!(!tracks_branch(&Spec::new("a").opt("url", "u")));
+        // A cargo `branch` is its own thing.
+        assert!(!tracks_branch(
+            &Spec::new("a").opt("git", "u").opt("branch", "b")
+        ));
+    }
+
+    #[test]
+    fn commits_compare_by_identity_not_by_version() {
+        assert!(branch_outdated(
+            "4f67db6",
+            "7b6249b0000000000000000000000000000000aa"
+        ));
+        assert!(!branch_outdated(
+            "7b6249b",
+            "7b6249b0000000000000000000000000000000aa"
+        ));
+        assert!(!branch_outdated(
+            "7b6249b-dirty",
+            "7b6249b0000000000000000000000000000000aa"
+        ));
+    }
+
+    #[test]
+    fn an_older_lock_never_downgrades_or_pins_a_working_copy() {
+        let latest = Wanted::Latest;
+        let locked = Locked {
+            version: None,
+            rev: Some("4f67db6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            git_ref: None,
+        };
+        let facts = |installed: Option<&'static str>, rev: Option<&'static str>| Facts {
+            spec: &latest,
+            locked: Some(locked),
+            installed,
+            installed_rev: rev,
+            owned: true,
+            offered: None,
+            exact: Exact::Yes,
+        };
+        // Fresh machine: install without asking for the locked commit; the row is rewritten.
+        let d = decide_package(&facts(None, None), &wc());
+        let step = d.step.unwrap();
+        assert_eq!(step.version, None);
+        assert!(d.rewrite);
+        // Built since: installed is newer than the row, no downgrade, the row follows.
+        let d = decide_package(
+            &facts(
+                Some("7b6249b"),
+                Some("7b6249baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            ),
+            &wc(),
+        );
+        assert!(d.step.is_none());
+        assert!(d.rewrite);
+        // Installed is what the row names: nothing to do.
+        let d = decide_package(
+            &facts(
+                Some("4f67db6"),
+                Some("4f67db6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            ),
+            &wc(),
+        );
+        assert!(d.step.is_none() && !d.rewrite);
     }
 }

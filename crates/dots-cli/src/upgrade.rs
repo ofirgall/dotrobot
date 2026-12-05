@@ -111,6 +111,24 @@ fn verdict(p: &Prepared, offers: &LiveOffers<'_>, name: &str, into_spec: bool) -
         })
     };
 
+    if dots_engine::follows_branch(&spec) {
+        // A working copy follows its branch: any other commit than the built one is newer.
+        let have = if dots_engine::tracks_branch(&spec) {
+            inst.source.as_deref()
+        } else {
+            dots_engine::installed_commit(&spec, &inst.version, inst.source.as_deref())
+        };
+        return match (&offered, have) {
+            (Some(o), Some(s)) if !dots_engine::branch_outdated(s, o) => {
+                Verdict::Skip("already at the newest commit".into())
+            }
+            (Some(o), _) => mv(None, Some(o.clone())),
+            (None, _) => Verdict::Skip(
+                "no newer commit to pull (local changes, another branch checked out, or offline)"
+                    .into(),
+            ),
+        };
+    }
     if let Spec::Git(r) = wanted {
         // A branch moves; a tag or a sha is a fixed point.
         let fixed = r

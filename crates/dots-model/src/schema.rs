@@ -366,6 +366,9 @@ fn check(env: &Env, st: &mut State, ty: &Ty, key: &str, item: &Item, plat: bool)
             for (id, v) in t.iter() {
                 let pty = (env.provider_ty)(id).unwrap_or(&Ty::Open);
                 check(env, st, pty, id, v, plat);
+                if !plat {
+                    check_provider_rules(env, st, id, v);
+                }
             }
         }
         Ty::Alt(alts) => {
@@ -397,6 +400,72 @@ fn check(env: &Env, st: &mut State, ty: &Ty, key: &str, item: &Item, plat: bool)
             }
         }
     }
+}
+
+/// Rules that relate several keys of one built-in provider, which the per-key schema cannot
+/// state. Each error names the offending keys so the author knows what to remove.
+fn check_provider_rules(env: &Env, st: &mut State, id: &str, item: &Item) {
+    if id != "git" && id != "cargo" {
+        return;
+    }
+    let Some(t) = item.as_table_like() else {
+        return;
+    };
+    let get = |k: &str| t.get(k);
+    // A branch is a moving ref and a rev is a fixed one: declaring both has no meaning.
+    if let (Some(b), Some(_)) = (get("branch"), get("rev")) {
+        invalid(
+            env,
+            st,
+            "branch",
+            b,
+            &format!("`branch` and `rev` cannot both be set in `[providers.{id}]`"),
+            "Keep `branch` to follow a branch, or `rev` to pin a commit, and remove the other."
+                .into(),
+        );
+    }
+    if id != "git" {
+        return;
+    }
+    if let Some(d) = get("dst")
+        && let Some(s) = d.as_str()
+        && !under_home(s)
+    {
+        invalid(
+            env,
+            st,
+            "dst",
+            d,
+            &format!("`dst = \"{s}\"` is outside the home directory"),
+            "Start `dst` with `~/` so the clone stays in your home directory.".into(),
+        );
+    }
+    // These only describe the build; without one they would never run.
+    if get("build").is_none() {
+        for k in ["check", "uninstall", "shell"] {
+            if let Some(v) = get(k) {
+                invalid(
+                    env,
+                    st,
+                    k,
+                    v,
+                    &format!("`{k}` needs `build` in `[providers.git]`"),
+                    format!("Add `build`, or remove `{k}`."),
+                );
+            }
+        }
+    }
+}
+
+/// Is `p` the home directory or a path below it? Lexical: only `~`-prefixed paths qualify,
+/// because the model does not know the home directory, and `..` may not climb out of it.
+fn under_home(p: &str) -> bool {
+    let rest = match p.strip_prefix('~') {
+        Some("") => return true,
+        Some(r) if r.starts_with('/') || r.starts_with('\\') => r,
+        _ => return false,
+    };
+    !rest.split(['/', '\\']).any(|c| c == "..")
 }
 
 /// `[platform."<key>"]`: each entry is a partial copy of the enclosing object.

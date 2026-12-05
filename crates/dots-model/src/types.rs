@@ -415,10 +415,22 @@ macro_rules! provider_struct {
 
 provider_struct!(Brew { cask: bool, tap: Option<String> });
 provider_struct!(Apt { ppa: Option<String>, repo: Option<AptRepo>, pin: Option<AptPin> });
-provider_struct!(Cargo { locked: Option<bool>, git: Option<String>, rev: Option<String>, features: Vec<String>, path: Option<String>, git_fetch_with_cli: bool });
+provider_struct!(Cargo { locked: Option<bool>, git: Option<String>, rev: Option<String>, branch: Option<String>, features: Vec<String>, path: Option<String>, git_fetch_with_cli: bool });
 provider_struct!(Uv { kind: Option<String>, python: Option<String>, requirements: Option<String>, path: Option<String>, git: Option<String>, rev: Option<String>, git_fetch_with_cli: bool, break_system_packages: bool });
 provider_struct!(Npm {});
-provider_struct!(GitProvider { url: Option<String>, rev: Option<String> });
+// `dst` is the clone folder (default `<data>/git/<name>`); `branch` makes the clone a working
+// copy; `build` and the keys after it run a build in the clone, like the `script` provider.
+provider_struct!(GitProvider {
+    url: Option<String>,
+    rev: Option<String>,
+    dst: Option<String>,
+    branch: Option<String>,
+    build: Option<String>,
+    check: Option<String>,
+    uninstall: Option<String>,
+    shell: Option<String>,
+    timeout: Option<String>,
+});
 // `archive` and its alias `github-release`. `source = "github:owner/repo"` (or the older `repo`)
 // picks a GitHub release; `asset` is a regex or a table keyed `<os>-<arch>`; `sha256` a hash
 // or `{ url, parse }`; `latest` is `{ url, parse }`; `extract` is `{ strip, to }`; `kind`

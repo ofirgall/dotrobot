@@ -173,6 +173,8 @@ const SCRIPT_FIELDS: [&str; 6] = [
     "upgrade",
     "uninstall",
 ];
+/// The commands of a `git` provider that builds in its clone.
+const GIT_FIELDS: [&str; 3] = ["build", "check", "uninstall"];
 const HOOK_EVENTS: [&str; 4] = ["pre_install", "post_install", "pre_files", "post_files"];
 const PROVIDER_FIELDS: [&str; 7] = [
     "available",
@@ -374,6 +376,14 @@ impl Collector<'_> {
         if let Some(Value::Object(sc)) = v.get("providers").and_then(|p| p.get("script")) {
             self.script_fields(site, &dot("providers.script"), sc);
         }
+        if let Some(Value::Object(g)) = v.get("providers").and_then(|p| p.get("git")) {
+            for f in GIT_FIELDS {
+                if let Some(Value::String(s)) = g.get(f) {
+                    let label = dot(&format!("providers.git.{f}"));
+                    self.shell_text(site, CodeKind::Script, &label, s);
+                }
+            }
+        }
         if let Some(Value::Array(src)) = v.get("env").and_then(|e| e.get("source")) {
             for (i, s) in src.iter().enumerate() {
                 if let Value::String(s) = s {
@@ -543,6 +553,18 @@ pub fn collect(
                     for (k, v) in &s.platform {
                         if let Value::Object(o) = v {
                             c.script_fields(&site, &format!("providers.script.platform.{k}"), o);
+                        }
+                    }
+                }
+                ProviderConfig::Git(g) => {
+                    let fields = [
+                        ("build", &g.build),
+                        ("check", &g.check),
+                        ("uninstall", &g.uninstall),
+                    ];
+                    for (f, v) in fields {
+                        if let Some(t) = v {
+                            c.shell_text(&site, CodeKind::Script, &format!("providers.git.{f}"), t);
                         }
                     }
                 }

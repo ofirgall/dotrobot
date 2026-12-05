@@ -275,3 +275,532 @@ fn exec_resolves_bare_program() {
     #[cfg(windows)]
     assert!(!c.args.last().unwrap().contains("& 'git'"), "{:?}", c.args);
 }
+
+// ---------------------------------------------------------------- working copies and builds
+
+mod working_copy {
+    use super::*;
+    use dots_providers::git::GitOpts;
+    use dots_providers::script::ScriptEnv;
+    use dots_providers::{Outcome, ProviderError};
+
+    struct Fx {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+        bare: PathBuf,
+        dst: PathBuf,
+        marker: PathBuf,
+        ctx: Ctx,
+        second: String,
+    }
+
+    impl Fx {
+        fn new() -> Fx {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = std::fs::canonicalize(tmp.path()).unwrap();
+            let (bare, _, second) = bare_repo(&root);
+            let ctx = Ctx {
+                runner: Arc::new(RealRunner),
+                home: root.join("home"),
+                state_dir: root.join("state"),
+                log_dir: root.join("state/logs/r1"),
+                ..Ctx::default()
+            };
+            Fx {
+                dst: root.join("clone"),
+                marker: root.join("marker"),
+                _tmp: tmp,
+                root,
+                bare,
+                ctx,
+                second,
+            }
+        }
+
+        fn url(&self) -> &str {
+            self.bare.to_str().unwrap()
+        }
+
+        /// `build` appends a line to the marker; `check` needs the marker.
+        fn opts(&self) -> GitOpts {
+            GitOpts {
+                branch: Some("main".into()),
+                build: Some(format!("echo built >> '{}'", self.marker.display())),
+                check: Some(format!("test -f '{}'", self.marker.display())),
+                shell: Some("sh".into()),
+                ..GitOpts::default()
+            }
+        }
+
+        fn provider(&self, o: GitOpts) -> GitProvider {
+            GitProvider::for_ctx(&self.ctx)
+                .repo("app", self.url(), &self.dst)
+                .working_copy("app", o)
+                .with_script_env(
+                    ScriptEnv {
+                        pkg_dir: self.root.clone(),
+                        ..ScriptEnv::default()
+                    },
+                    &Default::default(),
+                )
+        }
+
+        fn spec(&self, o: &GitOpts) -> Spec {
+            let mut s = Spec::new("app");
+            for (k, v) in [
+                ("branch", &o.branch),
+                ("build", &o.build),
+                ("check", &o.check),
+                ("shell", &o.shell),
+            ] {
+                if let Some(v) = v {
+                    s = s.opt(k, v);
+                }
+            }
+            s
+        }
+
+        fn run(
+            &self,
+            p: &GitProvider,
+            kind: OpKind,
+            o: &GitOpts,
+        ) -> Result<Outcome, ProviderError> {
+            let op = Op {
+                kind,
+                spec: self.spec(o),
+                version: None,
+            };
+            let a = p.plan(&[op]).unwrap().remove(0);
+            p.exec(&self.ctx, &a)
+        }
+
+        fn builds(&self) -> usize {
+            std::fs::read_to_string(&self.marker).map_or(0, |t| t.lines().count())
+        }
+
+        fn head(&self) -> String {
+            git(&self.dst, &["rev-parse", "HEAD"])
+        }
+
+        /// Push a new commit to the remote `main`.
+        fn remote_moves(&self) -> String {
+            let work = self.root.join("work");
+            std::fs::write(work.join("g"), "remote").unwrap();
+            git(&work, &["add", "g"]);
+            git(&work, &["commit", "-q", "-m", "three"]);
+            git(&work, &["push", "-q", self.url(), "main"]);
+            git(&work, &["rev-parse", "HEAD"])
+        }
+
+        fn log_text(&self) -> String {
+            std::fs::read_to_string(self.ctx.log_dir.join("app.build.log")).unwrap_or_default()
+        }
+
+        fn receipt(&self) -> String {
+            std::fs::read_to_string(self.root.join("state/git-builds.json")).unwrap_or_default()
+        }
+    }
+
+    #[test]
+    fn app_built_after_clone_and_recorded() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(p.installed(&f.ctx).unwrap().is_empty());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        assert_eq!(f.builds(), 1);
+        let i = &p.installed(&f.ctx).unwrap()["app"];
+        assert_eq!(i.version, f.second[..7]);
+        assert_eq!(i.source.as_deref(), Some(f.second.as_str()));
+        assert!(f.receipt().contains(&f.second));
+        assert!(f.ctx.log_dir.join("app.build.log").is_file());
+    }
+
+    #[test]
+    fn plan_shows_the_clone_and_the_build_in_one_action() {
+        let f = Fx::new();
+        let o = f.opts();
+        let p = GitProvider::with_bin("/g/git")
+            .repo("app", "git@github.com:me/app.git", "/home/me/workspace/app")
+            .working_copy("app", o.clone());
+        let mut spec = f.spec(&o);
+        spec.opts.remove("check");
+        let plan = |kind| {
+            p.plan(&[Op {
+                kind,
+                spec: spec.clone(),
+                version: None,
+            }])
+            .unwrap()
+        };
+        let install = plan(OpKind::Install);
+        assert_eq!(install.len(), 1);
+        let text = install[0].argv.join(" ");
+        assert!(
+            text.contains(
+                "/g/git clone --branch main git@github.com:me/app.git /home/me/workspace/app"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("echo built"), "{text}");
+        let up = plan(OpKind::Upgrade);
+        let text = up[0].argv.join(" ");
+        assert!(text.contains("pull --ff-only origin main"), "{text}");
+        assert!(text.contains("building it as is"), "{text}");
+        assert!(text.contains("echo built"), "{text}");
+    }
+
+    #[test]
+    fn clean_clone_follows_its_branch() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        let third = f.remote_moves();
+        assert!(f.run(&p, OpKind::Upgrade, &o).unwrap().success);
+        assert_eq!(f.head(), third);
+        assert_eq!(f.builds(), 2);
+        assert_eq!(p.installed(&f.ctx).unwrap()["app"].version, third[..7]);
+    }
+
+    #[test]
+    fn local_edits_are_kept_and_built_as_they_are() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        std::fs::write(f.dst.join("f"), "my edit").unwrap();
+        f.remote_moves();
+        let out = f.run(&p, OpKind::Upgrade, &o).unwrap();
+        assert!(out.success);
+        assert_eq!(f.head(), f.second);
+        assert_eq!(std::fs::read_to_string(f.dst.join("f")).unwrap(), "my edit");
+        assert!(
+            f.log_text().contains(&format!(
+                "dots: {} has local changes (or is on main); building it as is",
+                f.dst.display()
+            )),
+            "{}",
+            f.log_text()
+        );
+        assert_eq!(f.builds(), 2);
+        let v = &p.installed(&f.ctx).unwrap()["app"].version;
+        assert_eq!(v, &format!("{}-dirty", &f.second[..7]));
+        // The label a plan shows before confirming, and no remote-outdated answer.
+        let spec = f.spec(&o);
+        assert_eq!(
+            p.step_note(&f.ctx, &spec).as_deref(),
+            Some("local changes, not pulled")
+        );
+        let lat = p.latest(&f.ctx, std::slice::from_ref(&spec)).unwrap();
+        assert!(lat.is_empty(), "{lat:?}");
+        // Built as it is: nothing new since the build, so nothing stale.
+        assert_eq!(p.stale_reason(&f.ctx, &spec), None);
+        // More edits since the build make it stale.
+        std::fs::write(f.dst.join("f"), "my edit again").unwrap();
+        assert!(
+            p.stale_reason(&f.ctx, &spec)
+                .unwrap()
+                .starts_with("uncommitted changes since the build")
+        );
+    }
+
+    #[test]
+    fn a_clone_on_another_branch_is_built_as_it_is() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        git(&f.dst, &["checkout", "-q", "-b", "feature"]);
+        f.remote_moves();
+        assert!(f.run(&p, OpKind::Upgrade, &o).unwrap().success);
+        assert_eq!(git(&f.dst, &["branch", "--show-current"]), "feature");
+        assert_eq!(f.head(), f.second);
+        assert!(f.log_text().contains("is on feature"), "{}", f.log_text());
+        assert_eq!(
+            p.step_note(&f.ctx, &f.spec(&o)).as_deref(),
+            Some("on branch feature, not pulled")
+        );
+    }
+
+    #[test]
+    fn diverged_branch_fails_and_leaves_the_clone_unchanged() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        std::fs::write(f.dst.join("local"), "x").unwrap();
+        git(&f.dst, &["add", "local"]);
+        git(&f.dst, &["commit", "-q", "-m", "mine"]);
+        let mine = f.head();
+        f.remote_moves();
+        let receipt = f.receipt();
+        let out = f.run(&p, OpKind::Upgrade, &o).unwrap();
+        assert!(!out.success);
+        assert!(out.log.is_some());
+        assert_eq!(f.head(), mine);
+        assert_eq!(f.builds(), 1);
+        assert_eq!(f.receipt(), receipt);
+        assert!(f.log_text().contains("ff"), "{}", f.log_text());
+    }
+
+    #[test]
+    fn local_commit_makes_it_stale_and_rebuilds_without_pulling() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        let spec = f.spec(&o);
+        assert_eq!(p.stale_reason(&f.ctx, &spec), None);
+        std::fs::write(f.dst.join("local"), "x").unwrap();
+        git(&f.dst, &["add", "local"]);
+        git(&f.dst, &["commit", "-q", "-m", "mine"]);
+        let mine = f.head();
+        let why = p.stale_reason(&f.ctx, &spec).unwrap();
+        assert_eq!(
+            why,
+            format!("HEAD {} differs from built {}", &mine[..7], &f.second[..7])
+        );
+        // Remote moved too: the clone is clean on its branch, so it would be pulled (and the
+        // diverged pull fails); with only the local commit the rebuild records the new HEAD.
+        assert!(f.run(&p, OpKind::Upgrade, &o).unwrap().success);
+        assert_eq!(p.installed(&f.ctx).unwrap()["app"].version, mine[..7]);
+        assert_eq!(p.stale_reason(&f.ctx, &spec), None);
+    }
+
+    #[test]
+    fn remote_moved_is_outdated_only_when_the_clone_would_be_pulled() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        let third = f.remote_moves();
+        let lat = p.latest(&f.ctx, std::slice::from_ref(&f.spec(&o))).unwrap();
+        assert_eq!(lat["app"].version, third);
+        let offline = Ctx {
+            offline: true,
+            ..f.ctx.clone()
+        };
+        assert!(p.latest(&offline, &[f.spec(&o)]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn latest_asks_ls_remote_for_the_branch_head() {
+        let rec = Arc::new(RecordingRunner::new());
+        rec.on(
+            &["/g/git", "ls-remote"],
+            dots_providers::Output::ok(
+                "7b6249b0000000000000000000000000000000aa\trefs/heads/master\n",
+            ),
+        );
+        let ctx = Ctx {
+            runner: rec.clone(),
+            ..Ctx::default()
+        };
+        let p = GitProvider::with_bin("/g/git")
+            .repo("app", "https://x/app.git", "/nowhere")
+            .working_copy(
+                "app",
+                GitOpts {
+                    branch: Some("master".into()),
+                    ..GitOpts::default()
+                },
+            );
+        let lat = p.latest(&ctx, &[Spec::new("app")]).unwrap();
+        assert!(lat["app"].version.starts_with("7b6249b"));
+        assert_eq!(
+            rec.lines(),
+            ["/g/git ls-remote https://x/app.git refs/heads/master"]
+        );
+    }
+
+    #[test]
+    fn build_failure_links_the_log_and_keeps_the_receipt() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        let receipt = f.receipt();
+        f.remote_moves();
+        let broken = GitOpts {
+            build: Some("echo nope >&2; exit 3".into()),
+            ..o.clone()
+        };
+        let p2 = f.provider(broken.clone());
+        let out = f.run(&p2, OpKind::Upgrade, &broken).unwrap();
+        assert!(!out.success);
+        assert!(out.log.unwrap().ends_with("app.build.log"));
+        assert!(f.log_text().contains("nope"));
+        assert_eq!(f.receipt(), receipt);
+        assert_eq!(p.installed(&f.ctx).unwrap()["app"].version, f.second[..7]);
+    }
+
+    #[test]
+    fn failed_check_leaves_no_receipt() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = GitOpts {
+            check: Some("false".into()),
+            ..f.opts()
+        };
+        let p = f.provider(o.clone());
+        let err = f.run(&p, OpKind::Install, &o).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                ProviderError::Coded {
+                    code: "check-failed-after-install",
+                    ..
+                }
+            ),
+            "{err}"
+        );
+        assert_eq!(f.receipt(), "");
+        assert!(p.installed(&f.ctx).unwrap().is_empty());
+    }
+
+    #[test]
+    fn existing_clone_of_the_url_is_adopted_and_only_built() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        git(&f.root, &["clone", "-q", f.url(), f.dst.to_str().unwrap()]);
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        assert_eq!(f.builds(), 1);
+        assert_eq!(f.head(), f.second);
+        assert!(f.log_text().contains("already a clone"));
+        assert_eq!(p.installed(&f.ctx).unwrap()["app"].version, f.second[..7]);
+    }
+
+    #[test]
+    fn folder_holding_something_else_is_refused_untouched() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        // A clone of another repository.
+        let other = f.root.join("other.git");
+        git(&f.root, &["init", "--bare", "-q", other.to_str().unwrap()]);
+        git(
+            &f.root,
+            &[
+                "clone",
+                "-q",
+                other.to_str().unwrap(),
+                f.dst.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(f.dst.join("mine"), "keep").unwrap();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        let err = f.run(&p, OpKind::Install, &o).unwrap_err().to_string();
+        assert!(err.contains(f.dst.to_str().unwrap()), "{err}");
+        assert!(err.contains("other.git"), "{err}");
+        assert_eq!(f.builds(), 0);
+        assert_eq!(std::fs::read_to_string(f.dst.join("mine")).unwrap(), "keep");
+        // A plain folder is refused the same way; the plain clone path too.
+        let plain = f.root.join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::write(plain.join("x"), "x").unwrap();
+        let q = GitProvider::for_ctx(&f.ctx).repo("app", f.url(), &plain);
+        let op = Op {
+            kind: OpKind::Install,
+            spec: Spec::new("app"),
+            version: None,
+        };
+        let a = q.plan(&[op]).unwrap().remove(0);
+        let err = q.exec(&f.ctx, &a).unwrap_err().to_string();
+        assert!(err.contains(plain.to_str().unwrap()), "{err}");
+        assert!(plain.join("x").is_file());
+    }
+
+    #[test]
+    fn uninstall_runs_the_declared_command_and_keeps_the_clone() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = GitOpts {
+            uninstall: Some(format!("rm -f '{}'", f.marker.display())),
+            ..f.opts()
+        };
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        assert!(f.marker.is_file());
+        let mut spec = f.spec(&o);
+        spec = spec.opt("uninstall", o.uninstall.as_deref().unwrap());
+        let a = p
+            .plan(&[Op {
+                kind: OpKind::Remove,
+                spec,
+                version: None,
+            }])
+            .unwrap()
+            .remove(0);
+        assert!(p.exec(&f.ctx, &a).unwrap().success);
+        assert!(!f.marker.exists());
+        assert!(f.dst.join(".git").exists(), "the clone stays");
+        assert!(p.installed(&f.ctx).unwrap().is_empty());
+        // Without `uninstall` the old error stays.
+        let q = f.provider(f.opts());
+        let err = q
+            .plan(&[Op {
+                kind: OpKind::Remove,
+                spec: f.spec(&f.opts()),
+                version: None,
+            }])
+            .unwrap_err();
+        assert!(err.to_string().contains("cannot uninstall"));
+    }
+
+    #[test]
+    fn a_locked_rev_is_never_checked_out_into_a_working_copy() {
+        let f = Fx::new();
+        let o = f.opts();
+        let p = GitProvider::with_bin("/g/git")
+            .repo("app", "https://x/app.git", "/d")
+            .working_copy("app", o.clone());
+        let a = p
+            .plan(&[Op {
+                kind: OpKind::Install,
+                spec: f.spec(&o),
+                version: Some("4f67db6".into()),
+            }])
+            .unwrap();
+        let text = a[0].argv.join(" ");
+        assert!(
+            !text.contains("4f67db6") && !text.contains("detach"),
+            "{text}"
+        );
+    }
+}

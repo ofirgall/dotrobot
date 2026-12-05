@@ -697,3 +697,53 @@ fn the_blocks_number_every_viewable_row() {
             .any(|b| matches!(b, dots_core::Block::Callout(c) if c.contains("not sandboxed")))
     );
 }
+
+/// Scenario "Build in the review": a git provider's `build`, `check` and `uninstall` are listed,
+/// and `scripts = "deny"` refuses the package; a git package without them adds nothing.
+#[test]
+fn git_build_commands_are_review_items_and_denied() {
+    let e = env();
+    e.remote.write(
+        "bundles/cli.toml",
+        "schema = 1\npackages = [\"tool\", \"plain\"]\n",
+    );
+    e.remote.write(
+        "packages/tool/package.toml",
+        "schema = 1\nname = \"tool\"\n[providers.git]\nurl = \"https://example.com/tool.git\"\n\
+         build = \"make install\"\ncheck = \"command -v tool\"\nuninstall = \"make uninstall\"\n\
+         [platform.macos.providers.git]\nbuild = \"gmake install\"\n",
+    );
+    e.remote.write(
+        "packages/plain/package.toml",
+        "schema = 1\nname = \"plain\"\n[providers.git]\nurl = \"https://example.com/plain.git\"\n",
+    );
+    e.remote.commit("git build");
+
+    let r = e.review(Policy::default(), None);
+    e.assert_nothing_ran();
+    let build = item(&r, "pkg:tool/providers.git.build");
+    assert_eq!(build.item.kind, CodeKind::Script);
+    assert_eq!(build.item.path, "packages/tool/package.toml");
+    assert!(build.item.text.contains("make install"));
+    item(&r, "pkg:tool/providers.git.check");
+    item(&r, "pkg:tool/providers.git.uninstall");
+    item(&r, "pkg:tool/platform.macos.providers.git.build");
+    assert!(
+        r.items
+            .iter()
+            .all(|i| !i.item.key.starts_with("pkg:plain/"))
+    );
+
+    let d = e.review(
+        Policy {
+            trust: Trust::Review,
+            scripts: Scripts::Deny,
+        },
+        None,
+    );
+    assert_eq!(
+        d.blocked_package_names().into_iter().collect::<Vec<_>>(),
+        ["tool"]
+    );
+    assert!(item(&d, "pkg:tool/providers.git.build").blocked);
+}

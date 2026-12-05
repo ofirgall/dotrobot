@@ -56,6 +56,7 @@ const CARGO: Ty = provider!(
     ("locked", Ty::Bool),
     ("git", Ty::Str),
     ("rev", Ty::Str),
+    ("branch", Ty::Str),
     ("features", STRS),
     ("path", Ty::Path),
     ("git_fetch_with_cli", Ty::Bool)
@@ -71,7 +72,17 @@ const UV: Ty = provider!(
     ("break_system_packages", Ty::Bool)
 );
 const NPM: Ty = provider!();
-const GIT: Ty = provider!(("url", Ty::Str), ("rev", Ty::Str));
+const GIT: Ty = provider!(
+    ("url", Ty::Str),
+    ("rev", Ty::Str),
+    ("dst", Ty::Str),
+    ("branch", Ty::Str),
+    ("build", Ty::Cmd),
+    ("check", Ty::Cmd),
+    ("uninstall", Ty::Cmd),
+    ("shell", Ty::Enum(&["bash", "sh", "pwsh"])),
+    ("timeout", Ty::Str)
+);
 const REMOTE_VALUE: Ty = Ty::Table(&[("url", Ty::Str), ("parse", Ty::Str)]);
 const ARCHIVE: Ty = provider!(
     ("url", Ty::Str),

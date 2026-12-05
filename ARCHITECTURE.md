@@ -409,10 +409,10 @@ Why it is shaped this way:
 |----|-----------------|--------------|---------|-----------------|------|
 | `brew` | `brew info --json=v2 --installed` | `brew outdated --json=v2` (+ `brew update` gated by TTL) | `brew install a b c` / `--cask` | Limited: `name@ver` formulae, `brew pin` | no |
 | `apt` | `dpkg-query -W -f='${Package}\t${Version}\t${Status}\n'` | `apt-cache policy` / `apt list --upgradable` | `sudo apt-get install -y a b c` (one call) | Limited: `pkg=ver` if in repo, `apt-mark hold` | yes |
-| `cargo` | `~/.cargo/.crates2.json` (parse it; it is exact, and faster than `cargo install --list`) | crates.io sparse index, `git ls-remote` for git crates | `cargo install [--locked] [--git url --rev sha] name@ver` | Yes | no |
+| `cargo` | `~/.cargo/.crates2.json` (parse it; it is exact, and faster than `cargo install --list`) | crates.io sparse index, `git ls-remote` for git crates that follow a `branch` | `cargo install [--locked] [--git url --rev sha \| --branch b] name@ver` | Yes | no |
 | `uv` | `uv tool list --show-version-specifiers` | PyPI JSON API | `uv tool install pkg==ver` | Yes | no |
 | `npm` | `npm ls -g --json --depth=0` (prefix is managed by dots, see §10) | `npm outdated -g --json` | `npm i -g a@v b@v` | Yes | no |
-| `git` | `git -C dst rev-parse HEAD`, `status --porcelain`, ahead/behind | `git ls-remote` | clone / fetch+checkout rev | Yes (rev) | no |
+| `git` | `.git/HEAD` of the clone; with `build`, the built commit in `<state>/git-builds.json` | `git ls-remote` (`refs/heads/<branch>` with `branch`) | clone / fetch+checkout rev; a working copy (`dst`, `branch`, `build`) is pulled only when clean and on its branch, then built (docs/providers.md) | Yes (rev) | no |
 | `archive` (alias `github-release`) | version recorded in state + a `version` cmd | GitHub API `/releases/latest`, or a `latest` URL/cmd for other hosts | download by URL template or GitHub `asset = "regex"`, **verify checksum**, then by asset type: extract and place bins, `dpkg -i` a `.deb`, hand a `.vsix` to `vscode-ext` (§5.2.5) | Yes (tag) | only for `.deb` |
 | `font` | the font dirs (`~/Library/Fonts`, `~/.local/share/fonts`, HKCU Fonts) | via its source (`archive`, brew cask) | download/extract the font files, place them, `fc-cache` (Linux) or register (Windows) (§5.2.4) | Yes | no |
 | `vscode-ext` | `code --list-extensions --show-versions` (one call; `bin = "cursor"`/`"codium"` for forks) | Marketplace / Open VSX API | `code --install-extension id@ver` | Yes | no |

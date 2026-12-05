@@ -177,7 +177,19 @@ pub fn run(ctx: &Context, pkgs: &[String], force: bool) -> Report {
                 unknown.push(r.package.clone());
                 None
             }
-            Some(n) if is_outdated(wanted.as_deref(), &inst.version, n, inst.pinned) => {
+            Some(n)
+                if if dots_engine::follows_branch(&r.spec) {
+                    !inst.pinned
+                        && dots_engine::installed_commit(
+                            &r.spec,
+                            &inst.version,
+                            inst.source.as_deref(),
+                        )
+                        .is_some_and(|have| dots_engine::branch_outdated(have, n))
+                } else {
+                    is_outdated(wanted.as_deref(), &inst.version, n, inst.pinned)
+                } =>
+            {
                 outdated.push((
                     r.package.clone(),
                     r.provider.clone(),

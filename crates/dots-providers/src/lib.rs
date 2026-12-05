@@ -333,6 +333,15 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// A note for the plan about a step this package already has (an upgrade the version rules
+    /// decided), when something about how it will run is worth saying before the user confirms
+    /// (a git working copy that will be built as it is, not pulled). Must read local state only.
+    /// Default: none.
+    fn step_note(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
+        let _ = (ctx, spec);
+        None
+    }
+
     /// `spec` is installed but does not show up yet: the program it lives in has to be
     /// restarted first (a browser extension is picked up on the browser's next launch). The
     /// reason is shown in `status` (`restart chrome`). Must read local state only. Default:

@@ -562,7 +562,13 @@ fn package_items(l: &Loaded, dirs: &Dirs, all: bool) -> Vec<Item> {
             it.state = State::Drift;
             it.detail = why.clone();
         } else if let Some(latest) = latest
-            && crate::inspect::is_outdated(wanted.as_deref(), &inst.version, latest, inst.pinned)
+            && if dots_engine::follows_branch(&spec) {
+                !inst.pinned
+                    && dots_engine::installed_commit(&spec, &inst.version, inst.source.as_deref())
+                        .is_some_and(|have| dots_engine::branch_outdated(have, latest))
+            } else {
+                crate::inspect::is_outdated(wanted.as_deref(), &inst.version, latest, inst.pinned)
+            }
         {
             it.state = State::Outdated;
             it.hints = vec![format!("dots upgrade {name}")];
@@ -672,11 +678,31 @@ fn git_dirty(l: &Loaded, dirs: &Dirs, items: &mut [Item]) {
         let Some(c) = res.chosen_provider() else {
             continue;
         };
-        let dest = dirs.data.join("git").join(&c.native_name);
+        let dst =
+            l.rc.repo
+                .packages
+                .get(&it.package)
+                .and_then(|p| p.providers.get("git"))
+                .and_then(|cfg| match cfg {
+                    dots_model::ProviderConfig::Git(g) => Some(g),
+                    _ => None,
+                });
+        // A working copy has build output the clone does not track: only edits count.
+        let working_copy = dst.is_some_and(|g| g.branch.is_some() || g.build.is_some());
+        let dst = dst.and_then(|g| g.dst.clone());
+        let dest = match dst.as_deref() {
+            Some("~") => dirs.home.clone(),
+            Some(d) => match d.strip_prefix("~/") {
+                Some(rest) => dirs.home.join(rest),
+                None => std::path::PathBuf::from(d),
+            },
+            None => dirs.data.join("git").join(&c.native_name),
+        };
         let out = std::process::Command::new("git")
             .arg("-C")
             .arg(&dest)
             .args(["status", "--porcelain"])
+            .args(working_copy.then_some("-uno"))
             .output();
         if let Ok(o) = out
             && o.status.success()

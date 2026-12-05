@@ -748,3 +748,105 @@ fn cargo_commands_fetch_git_with_the_cli_unless_the_user_says_otherwise() {
         "{install:?}"
     );
 }
+
+// ------------------------------------------------------------- git + branch
+
+#[test]
+fn a_branch_upgrade_passes_branch_and_forces() {
+    let p = CargoProvider::with_bin("/c/cargo");
+    let spec = "git=https://github.com/me/herdr;branch=fork-v0.9.x";
+    let up = argv(&p, op(OpKind::Upgrade, "herdr", Some(spec), None));
+    assert_eq!(
+        up.join(" "),
+        "/c/cargo install --locked --force --git https://github.com/me/herdr --branch fork-v0.9.x herdr"
+    );
+    let first = argv(&p, op(OpKind::Install, "herdr", Some(spec), None));
+    assert!(first.contains(&"--branch".to_string()) && !first.contains(&"--rev".to_string()));
+}
+
+/// A tip lookup answered by `tip`; records the commands it ran.
+#[derive(Debug)]
+struct FakeRemote(String, Mutex<Vec<Cmd>>);
+impl Runner for FakeRemote {
+    fn run(&self, cmd: &Cmd) -> Result<Output> {
+        self.1.lock().unwrap().push(cmd.clone());
+        Ok(Output::ok(&format!("{}\trefs/heads/fork-v0.9.x\n", self.0)))
+    }
+}
+
+fn branch_ctx(installed_sha: &str, tip: &str, offline: bool) -> (tempfile::TempDir, Ctx, Spec) {
+    let url = "https://github.com/me/herdr";
+    let (tmp, mut ctx) =
+        home_with_install(&format!("git+{url}?branch=fork-v0.9.x#{installed_sha}"));
+    let git = tmp.path().join(".nix-profile/bin/git");
+    std::fs::create_dir_all(git.parent().unwrap()).unwrap();
+    std::fs::write(&git, "").unwrap();
+    ctx.runner = Arc::new(FakeRemote(tip.into(), Mutex::default()));
+    ctx.offline = offline;
+    let spec = Spec::new("herdr")
+        .opt("git", url)
+        .opt("branch", "fork-v0.9.x");
+    (tmp, ctx, spec)
+}
+
+const OLD: &str = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const NEW: &str = "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+#[test]
+fn a_moved_branch_has_the_tip_as_latest_and_stale_reason_stays_local() {
+    let (_t, ctx, spec) = branch_ctx(OLD, NEW, false);
+    let p = CargoProvider::with_bin("/c/cargo");
+    assert_eq!(
+        p.latest(&ctx, std::slice::from_ref(&spec)).unwrap()["herdr"].version,
+        NEW
+    );
+    // The comparison with the installed commit is the engine's; stale_reason asks no remote.
+    let rec = Arc::new(FakeRemote(NEW.into(), Mutex::default()));
+    let mut ctx = ctx;
+    ctx.runner = rec.clone();
+    assert_eq!(stale(&ctx, &spec), None);
+    assert!(rec.1.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_unknown_branch_tip_is_no_latest() {
+    // Offline: no tip, so no claim.
+    let (_t, ctx, spec) = branch_ctx(OLD, NEW, true);
+    let p = CargoProvider::with_bin("/c/cargo");
+    assert!(!p.latest(&ctx, &[spec]).unwrap().contains_key("herdr"));
+}
+
+#[test]
+fn a_rev_pinned_git_crate_has_no_latest() {
+    let (_t, ctx, spec) = branch_ctx(OLD, NEW, false);
+    let p = CargoProvider::with_bin("/c/cargo");
+    let spec = spec.opt("rev", "1111111");
+    assert!(!p.latest(&ctx, &[spec]).unwrap().contains_key("herdr"));
+}
+
+#[test]
+fn a_branch_install_on_another_branch_is_stale_and_ls_remote_never_prompts() {
+    let (_t, ctx, _) = branch_ctx(OLD, OLD, false);
+    let other = Spec::new("herdr")
+        .opt("git", "https://github.com/me/herdr")
+        .opt("branch", "main");
+    assert!(stale(&ctx, &other).unwrap().contains("branch main"));
+    let spec = Spec::new("herdr")
+        .opt("git", "https://github.com/me/herdr")
+        .opt("branch", "fork-v0.9.x");
+    let rec = Arc::new(FakeRemote(OLD.into(), Mutex::default()));
+    let mut ctx = ctx;
+    ctx.runner = rec.clone();
+    p_latest(&ctx, &spec);
+    let c = rec.1.lock().unwrap()[0].clone();
+    assert_eq!(c.args[0], "ls-remote");
+    assert_eq!(c.args[2], "refs/heads/fork-v0.9.x");
+    assert_eq!(
+        c.env.get("GIT_TERMINAL_PROMPT").map(String::as_str),
+        Some("0")
+    );
+}
+
+fn p_latest(ctx: &Ctx, spec: &Spec) {
+    let _ = CargoProvider::with_bin("/c/cargo").latest(ctx, std::slice::from_ref(spec));
+}
