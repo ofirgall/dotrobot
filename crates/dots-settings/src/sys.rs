@@ -555,6 +555,13 @@ pub fn exec(sys: &Sys, argv: &[String], root: bool) -> Result<(), String> {
     let out = run(sys, &full)?;
     if out.success() {
         Ok(())
+    } else if let Some(domain) = (!root).then(|| tcc_blocked(argv, &out.stderr)).flatten() {
+        Err(format!(
+            "`{}` failed: macOS blocked the change to {domain}, a protected domain. Give the \
+             terminal running dots Full Disk Access (System Settings > Privacy & Security > \
+             Full Disk Access), restart it and run dots again",
+            argv.join(" ")
+        ))
     } else {
         Err(format!(
             "`{}` failed: {}",
@@ -562,4 +569,24 @@ pub fn exec(sys: &Sys, argv: &[String], root: bool) -> Result<(), String> {
             out.stderr.trim()
         ))
     }
+}
+
+/// The domain of a `defaults write`/`delete` that macOS privacy protection (TCC) refused.
+///
+/// Some domains (`com.apple.universalaccess`, ...) can be read by any app but written only by
+/// one with Full Disk Access. `defaults` does not say so: a write prints "Could not write
+/// domain", and a delete prints "Domain (...) not found" although the domain exists (the plan
+/// read it moments before, so a delete is only planned for a key it saw).
+fn tcc_blocked(argv: &[String], stderr: &str) -> Option<String> {
+    let prog = argv.first()?.rsplit(['/', '\\']).next()?;
+    let (verb, domain) = (argv.get(1)?.as_str(), argv.get(2)?);
+    if prog != "defaults" {
+        return None;
+    }
+    let blocked = match verb {
+        "write" => stderr.contains("Could not write domain"),
+        "delete" => stderr.contains(&format!("Domain ({domain}) not found")),
+        _ => false,
+    };
+    blocked.then(|| domain.clone())
 }

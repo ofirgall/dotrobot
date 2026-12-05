@@ -27,6 +27,9 @@ struct Machine {
     /// `defaults export` of a domain nobody wrote fails ("Domain ... does not exist") instead of
     /// printing an empty dict (older macOS, `defaults read` wording).
     strict_domains: bool,
+    /// Domains macOS lets anyone read but only an app with Full Disk Access write
+    /// (`com.apple.universalaccess`): writes and deletes fail with the real `defaults` wording.
+    protected: Vec<String>,
 }
 
 #[derive(Default)]
@@ -116,6 +119,22 @@ impl Runner for Fake {
                     "<?xml version=\"1.0\"?>\n<plist version=\"1.0\">{}</plist>",
                     plist::fragment(&Value::Object(d))
                 ))
+            }
+            ("defaults", Some("write")) if !root && m.protected.contains(&args[1]) => Output::fail(
+                1,
+                &format!(
+                    "2026-12-05 13:51:45.380 defaults[21900:2073747] Could not write domain {}; exiting",
+                    args[1]
+                ),
+            ),
+            ("defaults", Some("delete")) if !root && m.protected.contains(&args[1]) => {
+                Output::fail(
+                    1,
+                    &format!(
+                        "2026-12-05 13:51:45.380 defaults[21900:2073747] \nDomain ({}) not found.\nDefaults have not been changed.",
+                        args[1]
+                    ),
+                )
             }
             ("defaults", Some("write")) => {
                 let domain = scope(&args[1]);
@@ -521,6 +540,35 @@ fn a_key_that_did_not_exist_is_deleted_again() {
     let steps = run_all(&f, &mut l, &[], "r2");
     assert_eq!(steps[0].op, Op::Delete);
     assert!(f.defaults("NSGlobalDomain").get("KeyRepeat").is_none());
+}
+
+const CURSOR: &str = "[[defaults]]\ndomain = \"com.apple.universalaccess\"\nkey = \"mouseDriverCursorSize\"\nvalue = 1.75\n";
+
+#[test]
+fn a_protected_domain_says_full_disk_access_is_needed() {
+    let f = Fake::default();
+    let (_t, mut l) = fresh();
+    let d = decl(CURSOR, "macos");
+    // Written while the terminal had Full Disk Access, then it lost it.
+    run_all(&f, &mut l, &d, "r1");
+    f.0.lock().unwrap().protected = vec!["com.apple.universalaccess".into()];
+
+    // Dropping the declaration plans a delete; macOS says the (existing) domain is "not found".
+    let (steps, _) = plan(&sys(&f), &[], &orphans(&l, &[])).unwrap();
+    assert_eq!(steps[0].op, Op::Delete);
+    let e = apply_step(&sys(&f), &mut l, "r2", &steps[0]).unwrap_err();
+    assert!(e.contains("Full Disk Access"), "{e}");
+    assert!(!e.contains("not found"), "{e}");
+
+    // A write says "Could not write domain".
+    f.set_defaults(
+        "com.apple.universalaccess",
+        json!({ "mouseDriverCursorSize": 1.0 }),
+    );
+    let (steps, _) = plan(&sys(&f), &d, &[]).unwrap();
+    let e = apply_step(&sys(&f), &mut l, "r3", &steps[0]).unwrap_err();
+    assert!(e.contains("Full Disk Access"), "{e}");
+    assert!(e.contains("com.apple.universalaccess"), "{e}");
 }
 
 #[test]

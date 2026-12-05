@@ -15,6 +15,7 @@ Sharing: take bundles and packages from someone else's dots repo and keep their 
 - `dots try <pkg> --from <source>` trials a package from a source in a worktree.
 - `dots ui`: a Sources panel and a "Bundle updates" line on Home, fed by `dots sources --json`; a source that could only be read from its cached copy says so.
 - `dots lint` reports a hand-written or malformed `[origin]` (`origin-modified`).
+- A `[[defaults]]` change that macOS blocks because the domain is protected (`com.apple.universalaccess` and others) now says the terminal needs Full Disk Access, instead of passing on `defaults`' misleading "Domain not found" or "Could not write domain".
 - New JSON documents `dots/sources@1`, `dots/pull@1`, `dots/eject@1`, `dots/add@1` extended with `preview` and `review` (additive).
 
 ## v1.0.1
