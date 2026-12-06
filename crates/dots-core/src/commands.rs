@@ -36,6 +36,7 @@ pub const COMMANDS: &[&str] = &[
     "diff",
     "log",
     "verify",
+    "watch",
     "restore",
     "config",
     "questions",
@@ -106,6 +107,7 @@ pub fn schema_for(command: &str) -> Value {
         "pin" | "unpin" => pin_data_schema(),
         "lock" => lock_data_schema(),
         "verify" => verify_data_schema(),
+        "watch" => watch_data_schema(),
         "migrate" => migrate_data_schema(),
         "adopt" => adopt_data_schema(),
         "use" | "try" => use_data_schema(command == "try"),
@@ -1254,6 +1256,28 @@ fn migrate_data_schema() -> Value {
             "file": { "type": "string" },
             "changed": { "type": "boolean" },
             "lock": { "type": "boolean" }
+        }
+    })
+}
+
+/// `dots watch --list` data: the poke links, their resolved sources and whether those exist.
+fn watch_data_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["entries"],
+        "properties": {
+            "entries": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["dst", "src", "exists"],
+                    "properties": {
+                        "dst": { "type": "string" },
+                        "src": { "type": "string" },
+                        "exists": { "type": "boolean" }
+                    }
+                }
+            }
         }
     })
 }

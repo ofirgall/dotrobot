@@ -451,7 +451,7 @@ pub fn on_interrupt() {
     std::process::exit(ExitCode::Interrupted.code());
 }
 
-fn stop_flag() -> Arc<AtomicBool> {
+pub(crate) fn stop_flag() -> Arc<AtomicBool> {
     STOP.get_or_init(|| Arc::new(AtomicBool::new(false)))
         .clone()
 }

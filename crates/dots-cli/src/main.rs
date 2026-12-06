@@ -52,6 +52,8 @@ mod upgrade;
 mod upstream;
 mod verify;
 mod views;
+#[cfg(unix)]
+mod watch;
 mod why;
 mod wording;
 mod worktrees;
