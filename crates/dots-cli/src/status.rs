@@ -355,6 +355,7 @@ pub fn service_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
             Health::NotEnabled => (State::Missing, "not enabled".to_string()),
             Health::Stopped => (State::Drift, "not running".to_string()),
             Health::Failed => (State::Failed, "crashed".to_string()),
+            Health::Leftover => (State::Drift, "no longer wanted".to_string()),
         };
         let builtin = r.package == dots_services::watcher::OWNER;
         let name = if builtin { WATCHER_ROW } else { &r.name };

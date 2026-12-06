@@ -882,7 +882,9 @@ fn commands(sys: &Sys, s: &Service, w: &Want) -> Vec<Vec<String>> {
             // A running job whose plist (or config) changed is reloaded: out of the domain,
             // then bootstrapped again from the new plist. Without a unit of ours there is no
             // plist to reload, so it is just kicked.
-            if restart && loaded && s.unit.is_some() {
+            // A crashed (failed, still loaded) job is only `start`ed, but launchd caches the old
+            // ProgramArguments, so a changed unit reloads it too.
+            if (restart || changed) && loaded && s.unit.is_some() {
                 out.push(vec![c.clone(), "bootout".into(), target.clone()]);
                 loaded = false;
                 reloaded = true;
@@ -972,6 +974,8 @@ pub enum Health {
     NotEnabled,
     Stopped,
     Failed,
+    /// Still owned (in the ledger) but no longer declared: the next apply takes it down.
+    Leftover,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -981,6 +985,20 @@ pub struct Row {
     pub manager: Manager,
     pub health: Health,
     pub state: State,
+}
+
+/// Rows for services dots still owns whose declaration is gone.
+pub fn status_leftover(services: &[Service], states: &BTreeMap<String, State>) -> Vec<Row> {
+    services
+        .iter()
+        .map(|s| Row {
+            package: s.package.clone(),
+            name: s.name.clone(),
+            manager: s.manager,
+            health: Health::Leftover,
+            state: states.get(&s.key()).copied().unwrap_or(State::GONE),
+        })
+        .collect()
 }
 
 pub fn status(services: &[Service], states: &BTreeMap<String, State>) -> Vec<Row> {

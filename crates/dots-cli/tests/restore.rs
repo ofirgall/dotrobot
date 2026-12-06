@@ -40,6 +40,7 @@ fn restore_puts_back_a_backed_up_file() {
         extras: Default::default(),
         poke: false,
         integrity: None,
+        inline: None,
     };
     for s in plan(&[file], &ctx) {
         assert!(apply(&s, &ctx).error.is_none());

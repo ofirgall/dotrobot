@@ -18,11 +18,25 @@ pub fn run(ctx: &Context) -> Report {
                 chain: &rc.chain,
             });
             // Directives must sit behind the file's comment leader.
+            let resolution = dots_resolve::Resolution::default();
+            let rf = crate::files_phase::RepoFiles {
+                dirs: &ctx.dirs,
+                rc: &rc,
+                resolution: &resolution,
+            };
+            let fctx = rf.base_ctx(&ctx.dirs.home, &ctx.dirs.state, "lint");
             for pkg in rc.repo.packages.values() {
                 for (i, entry) in pkg.files.iter().enumerate() {
-                    let line = pkg.spans.get(&format!("files.{i}.poke")).map(|p| p.0);
-                    rep.errors
-                        .extend(dots_files::lint_poke(&pkg.name, &pkg.dir, entry, line));
+                    if entry.poke {
+                        let (file, line) = rf.poke_location(pkg, entry, Some(i));
+                        let extra = rf.extra_layers(&pkg.name, entry, &fctx);
+                        rep.errors.extend(dots_files::lint_poke(
+                            &pkg.name,
+                            entry,
+                            &extra,
+                            (&file, line),
+                        ));
+                    }
                     rep.errors.extend(dots_files::lint_layers(&pkg.dir, entry));
                     rep.errors.extend(dots_files::lint_sources(
                         &pkg.name, &pkg.dir, &rc.m.root, entry,

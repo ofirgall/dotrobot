@@ -320,7 +320,7 @@ pub fn resolve_entry(
         src = Some(src_path(pkg_dir, s, ctx));
         // A `link` or `copy` entry with a patch over it becomes a render of its source and the
         // patches (a link into the source cannot show a change to it).
-        if matches!(mode, Mode::Link | Mode::Copy) && extra_layers.iter().any(is_patch_layer) {
+        if promotes_to_render(mode, extra_layers) {
             promote_to_render(&mut mode, &mut src, &mut layers, ctx);
             layers.extend(extra_layers.iter().filter(|l| is_patch_layer(l)).cloned());
         }
@@ -328,7 +328,13 @@ pub fn resolve_entry(
 
     // `poke` is judged on the effective mode, after platform tables, overrides and patches.
     if entry.poke && mode != Mode::Link {
-        return Err(poke_not_link(package, pkg_dir, &dst, mode_word(mode), None));
+        return Err(poke_not_link(
+            package,
+            &pkg_file,
+            &dst,
+            mode_word(mode),
+            None,
+        ));
     }
 
     // A terminfo entry's `dst` is the terminfo directory; the entry itself is `<dir>/<name>`.
@@ -386,6 +392,7 @@ pub fn resolve_entry(
             parts: Vec::new(),
         },
         integrity: None,
+        inline: None,
     }))
 }
 
@@ -401,15 +408,37 @@ fn mode_word(m: Mode) -> &'static str {
     }
 }
 
-/// `poke-not-link` for an entry of `package` whose effective mode is `mode`.
+/// Does a patch layer over a `link` or `copy` entry make it a render of its source?
+fn promotes_to_render(mode: Mode, extra_layers: &[LayerSrc]) -> bool {
+    matches!(mode, Mode::Link | Mode::Copy) && extra_layers.iter().any(is_patch_layer)
+}
+
+/// The mode word `resolve_entry` ends up with for `entry`, given the override layers over it:
+/// a `link` or `copy` with a patch over it is a `render`.
+fn effective_mode_word(entry: &FileEntry, extra_layers: &[LayerSrc]) -> String {
+    let word = entry.mode.as_deref().unwrap_or("link");
+    let mode = match word {
+        "link" => Mode::Link,
+        "copy" => Mode::Copy,
+        _ => return word.to_string(),
+    };
+    if promotes_to_render(mode, extra_layers) {
+        "render".into()
+    } else {
+        word.to_string()
+    }
+}
+
+/// `poke-not-link` for an entry of `package` whose effective mode is `mode`, located at `file`
+/// and `line` (the `poke` key, in the package or the override that set it).
 fn poke_not_link(
     package: &str,
-    pkg_dir: &Path,
+    file: &str,
     dst: &Path,
     mode: &str,
     line: Option<u32>,
 ) -> Diagnostic {
-    let pkg_file = pkg_dir.join("package.toml").display().to_string();
+    let pkg_file = file.to_string();
     let line_s = line.unwrap_or(1).to_string();
     Diagnostic::from_code(
         "poke-not-link",
@@ -429,14 +458,16 @@ fn poke_not_link(
     })
 }
 
-/// Lint `poke` on one entry: it needs mode `link`. `line` is the position of the `poke` key.
+/// Lint `poke` on one entry: it needs mode `link`, judged on the effective mode (`extra_layers`
+/// are the override layers over it, as `resolve_entry` gets them). `at` is where the `poke` key
+/// is written: the file and line of the package, or of the override that set it.
 pub fn lint_poke(
     package: &str,
-    pkg_dir: &Path,
     entry: &FileEntry,
-    line: Option<u32>,
+    extra_layers: &[LayerSrc],
+    at: (&str, Option<u32>),
 ) -> Option<Diagnostic> {
-    let mode = entry.mode.as_deref().unwrap_or("link");
+    let mode = effective_mode_word(entry, extra_layers);
     if !entry.poke || mode == "link" {
         return None;
     }
@@ -444,7 +475,7 @@ pub fn lint_poke(
         Some(PlatformString::Plain(s)) => s.as_str(),
         _ => "(per-platform dst)",
     };
-    Some(poke_not_link(package, pkg_dir, Path::new(dst), mode, line))
+    Some(poke_not_link(package, at.0, Path::new(dst), &mode, at.1))
 }
 
 /// Why `src` is unusable: `Some` when it does not exist. A source under a submodule directory

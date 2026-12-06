@@ -627,9 +627,18 @@ fn poke_on_a_copy_entry_fails_apply_and_lint() {
     assert!(e["hint"].as_str().unwrap().contains("`link`"), "{e}");
     assert_eq!(e["provenance"][0]["line"], 8, "{e}");
 
-    // the failure is the entry's, with its own code, so nothing is written
-    let o = run(&b, &["apply", "--yes"]);
+    // the failure is the entry's, with its own code and its line, so nothing is written
+    let o = run(&b, &["apply", "--yes", "--json"]);
     assert_ne!(o.code, 0);
+    let d = json(&o);
+    let e = d["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["code"] == "poke-not-link")
+        .unwrap_or_else(|| panic!("{d}"));
+    assert_eq!(e["provenance"][0]["line"], 8, "{e}");
+    assert!(e["message"].as_str().unwrap().contains("`copy`"), "{e}");
     assert!(!b.home.join(".aliases").exists());
 }
 
@@ -640,4 +649,73 @@ fn poke_false_is_silent_for_every_mode() {
     assert_eq!(run(&b, &["lint"]).code, 0);
     assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
     assert_eq!(record_poke(&b), None);
+}
+
+/// Both the apply and the lint name the file and the line of the `poke` key, with the entry's
+/// own code (not a `write-failed`).
+fn assert_poke_error_at(b: &Sb, file: &str, line: u64) {
+    let o = run(b, &["apply", "--yes", "--json"]);
+    assert_ne!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    let d = json(&o);
+    let errors = d["errors"].as_array().unwrap();
+    let e = errors
+        .iter()
+        .find(|e| e["code"] == "poke-not-link")
+        .unwrap_or_else(|| panic!("{d}"));
+    assert!(e["message"].as_str().unwrap().contains("`render`"), "{e}");
+    assert_eq!(e["provenance"][0]["line"], line, "{e}");
+    assert!(
+        e["provenance"][0]["file"].as_str().unwrap().ends_with(file),
+        "{e}"
+    );
+    assert!(errors.iter().all(|e| e["code"] != "write-failed"), "{d}");
+    let l = json(&run(b, &["--json", "lint"]));
+    let e = l["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["code"] == "poke-not-link")
+        .unwrap_or_else(|| panic!("{l}"));
+    assert_eq!(e["provenance"][0]["line"], line, "{e}");
+    assert!(
+        e["provenance"][0]["file"].as_str().unwrap().ends_with(file),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_patch_over_a_poke_link_fails_lint_and_apply_alike() {
+    let b = poke_sandbox();
+    set_poke(&b, "poke = true\n");
+    write(
+        &b.root
+            .join("overrides/packages/shellcfg/files/home/.aliases.patch"),
+        "--- a\n+++ b\n@@ -1 +1 @@\n-alias ll='ls -l'\n+alias ll='ls -la'\n",
+    );
+    assert_poke_error_at(&b, "packages/shellcfg/package.toml", 7);
+}
+
+#[test]
+fn a_poke_set_by_an_override_is_located_in_the_override() {
+    let b = poke_sandbox();
+    write(
+        &b.root.join("overrides/packages/shellcfg/override.toml"),
+        "schema = 1\n\n[[files]]\ndst = \"{home}/.aliases\"\nmode = \"copy\"\npoke = true\n",
+    );
+    let o = run(&b, &["apply", "--yes", "--json"]);
+    let d = json(&o);
+    let e = d["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["code"] == "poke-not-link")
+        .unwrap_or_else(|| panic!("{d}"));
+    assert!(
+        e["provenance"][0]["file"]
+            .as_str()
+            .unwrap()
+            .ends_with("override.toml"),
+        "{e}"
+    );
+    assert_eq!(e["provenance"][0]["line"], 6, "{e}");
 }

@@ -1425,3 +1425,135 @@ fn a_repo_without_poke_has_no_watcher_row() {
             .all(|i| i["package"] != "@dots")
     );
 }
+
+#[test]
+fn a_crashed_watcher_with_a_changed_unit_is_booted_out_and_in_not_just_kicked() {
+    let b = watched();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    // failed but still loaded: launchd keeps the ProgramArguments it cached at bootstrap
+    b.launchctl_print(WATCH_CRASHED);
+    *b.exe.borrow_mut() = "/opt/other/bin/dots".into();
+    b.clear_calls();
+    run(&b, &["apply", "--yes"]);
+    let calls = b.calls();
+    let at = |p: &str| calls.iter().position(|c| c.starts_with(p));
+    let (boot_out, boot_in, kick) = (
+        at("launchctl bootout"),
+        at("launchctl bootstrap"),
+        at("launchctl kickstart"),
+    );
+    assert!(
+        boot_out.is_some() && boot_out < boot_in && boot_in < kick,
+        "{calls:?}"
+    );
+    assert!(
+        std::fs::read_to_string(plist(&b))
+            .unwrap()
+            .contains("/opt/other/bin/dots")
+    );
+}
+
+#[test]
+fn files_only_leaves_the_watcher_unit_alone_in_both_directions() {
+    // adding the first poke: the unit is not written without its service
+    let b = watched();
+    assert_eq!(run(&b, &["apply", "--yes", "--files-only"]).code, 0);
+    assert!(!plist(&b).exists());
+    assert!(!b.state().join("services.json").exists());
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert!(plist(&b).exists());
+    assert_eq!(owned_services(&b), vec!["@dots:watch"]);
+
+    // removing the last one: the unit stays while services.json still owns the service
+    b.launchctl_print(WATCH_RUNNING);
+    b.package(
+        "app",
+        "[[files]]\nsrc = \"files/app.conf\"\ndst = \"{home}/.config/app/app.conf\"\n",
+    );
+    b.clear_calls();
+    assert_eq!(run(&b, &["apply", "--yes", "--files-only"]).code, 0);
+    assert!(plist(&b).exists());
+    assert_eq!(owned_services(&b), vec!["@dots:watch"]);
+    assert!(
+        b.calls().iter().all(|c| c.starts_with("launchctl print")),
+        "{:?}",
+        b.calls()
+    );
+    // a full apply tears the service down and removes the unit
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert!(b.calls().iter().any(|c| c.starts_with("launchctl bootout")));
+    assert!(!plist(&b).exists());
+    assert!(owned_services(&b).is_empty());
+}
+
+#[test]
+fn status_shows_a_watcher_that_is_owned_but_no_longer_wanted() {
+    let b = watched();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    b.launchctl_print(WATCH_RUNNING);
+    b.package(
+        "app",
+        "[[files]]\nsrc = \"files/app.conf\"\ndst = \"{home}/.config/app/app.conf\"\n",
+    );
+    let o = run(&b, &["status", "--all", "--json"]);
+    assert_ne!(o.code, 0, "{}", o.stdout);
+    let doc = json(&o);
+    validate("status", &doc);
+    let it = items(&doc, "services");
+    assert_eq!(it.len(), 1, "{doc}");
+    assert_eq!(it[0]["package"], "@dots");
+    assert_eq!(it[0]["have"], "running");
+    assert_ne!(it[0]["state"], "ok", "{doc}");
+    // once apply has taken it down, the row is gone
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    b.launchctl_print("gui/501 = {\n\tservices = {\n\t}\n}\n");
+    let doc = json(&run(&b, &["status", "--all", "--json"]));
+    assert!(items(&doc, "services").is_empty(), "{doc}");
+}
+
+#[test]
+fn plan_status_and_dry_run_write_nothing_for_the_watcher() {
+    let b = watched();
+    let gen_dir = b.state().join("gen/@dots");
+    for args in [
+        &["plan", "--json"][..],
+        &["apply", "--dry-run"],
+        &["status", "--all", "--json"],
+    ] {
+        run(&b, args);
+        assert!(!gen_dir.exists(), "{args:?} wrote {gen_dir:?}");
+        assert!(!plist(&b).exists(), "{args:?}");
+    }
+    // the plan still shows the unit as a step
+    let p = json(&run(&b, &["plan", "--json"]));
+    assert!(
+        p["data"]["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["package"] == "@dots"),
+        "{p}"
+    );
+    // a different binary path changes the plan but still not the state dir
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    b.launchctl_print(WATCH_RUNNING);
+    *b.exe.borrow_mut() = "/opt/other/bin/dots".into();
+    run(&b, &["plan"]);
+    assert!(!gen_dir.exists());
+}
+
+#[test]
+fn the_watcher_unit_pins_home_and_every_dots_dir() {
+    let b = watched();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    let text = std::fs::read_to_string(plist(&b)).unwrap();
+    for k in [
+        "HOME",
+        "DOTS_CONFIG_DIR",
+        "DOTS_STATE_DIR",
+        "DOTS_CACHE_DIR",
+        "DOTS_DATA_DIR",
+    ] {
+        assert!(text.contains(&format!("<key>{k}</key>")), "{k} {text}");
+    }
+}

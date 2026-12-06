@@ -1005,10 +1005,13 @@ pub fn apply_observed(
                 let _ = state.save(&state_path);
             }
         }
-        if !inp.scope.packages_only {
-            sync_file_records(inp, cfg, &plan_v.packages);
-        }
+        let sync_warning = if inp.scope.packages_only {
+            None
+        } else {
+            sync_file_records(inp, cfg, &plan_v.packages)
+        };
         let mut report = ApplyReport::bare(Status::Done, &cfg.run_id, plan_v);
+        report.warnings.extend(sync_warning);
         if !updates.is_empty() {
             let journal = Journal::new(&inp.dirs.journal(), &cfg.run_id, cfg.journal.clone());
             let state_path = inp.dirs.state_json();
@@ -1690,7 +1693,7 @@ fn execute(
         apply_file_steps(inp, cfg, obs, &mut run, &eligible, &steps, &mut files_done);
     }
     if !interrupted && !inp.scope.packages_only {
-        sync_file_records(inp, cfg, &eligible);
+        run.warnings.extend(sync_file_records(inp, cfg, &eligible));
     }
 
     // Settings, after files and before services: only for packages whose install went through.
@@ -2023,17 +2026,25 @@ fn execute(
     }
 }
 
-/// Let the files phase update record metadata that is not a plan action. Best effort: a failure
-/// here changes nothing on disk that the plan promised.
-fn sync_file_records(inp: &Inputs<'_>, cfg: &ApplyConfig, packages: &[String]) {
+/// Let the files phase update record metadata that is not a plan action. A failure here changes
+/// nothing on disk that the plan promised, so it is only a warning.
+fn sync_file_records(
+    inp: &Inputs<'_>,
+    cfg: &ApplyConfig,
+    packages: &[String],
+) -> Option<Diagnostic> {
     let req = FilesRequest {
         run_id: &cfg.run_id,
         packages,
         home: &inp.dirs.home,
         state_dir: &inp.dirs.state,
         dry_run: false,
+        watcher: !inp.scope.files_only,
     };
-    let _ = inp.files.sync_records(&req);
+    inp.files
+        .sync_records(&req)
+        .err()
+        .map(|e| Diagnostic::from_code("write-failed", &[("path", "files.json"), ("detail", &e)]))
 }
 
 /// Apply `steps` through the files phase: record ownership, journal each one, turn failures
@@ -2053,6 +2064,7 @@ fn apply_file_steps(
         home: &inp.dirs.home,
         state_dir: &inp.dirs.state,
         dry_run: false,
+        watcher: !inp.scope.files_only,
     };
     obs.files_started(steps.len());
     let res = inp.files.apply(&req, steps, &mut |r: FileStepResult| {

@@ -204,6 +204,44 @@ impl RepoFiles<'_> {
         out
     }
 
+    /// The file and line of `entry`'s `poke` key: the override that set it when one did, else
+    /// the package's own `package.toml` (`index` is the entry's place in `[[files]]`).
+    pub fn poke_location(
+        &self,
+        pkg: &dots_model::Package,
+        entry: &dots_model::FileEntry,
+        index: Option<usize>,
+    ) -> (String, Option<u32>) {
+        let own = pkg.dir.join("package.toml").display().to_string();
+        if let (Some(info), Some(dots_model::PlatformString::Plain(dst))) =
+            (&self.rc.repo.effective, &entry.dst)
+            && let Some(l) = info
+                .objects
+                .get(&format!("pkg:{}", pkg.name))
+                .and_then(|o| o.prov.get(&format!("files.{dst}.poke")))
+            && l.source.scope != dots_model::Scope::Definition
+        {
+            let f = Path::new(&l.source.file);
+            let file = if f.is_absolute() {
+                f.to_path_buf()
+            } else {
+                self.rc.m.root.join(f)
+            };
+            return (file.display().to_string(), l.line);
+        }
+        let line = index.and_then(|i| {
+            ["poke", "mode", ""].iter().find_map(|k| {
+                let key = if k.is_empty() {
+                    format!("files.{i}")
+                } else {
+                    format!("files.{i}.{k}")
+                };
+                pkg.spans.get(&key).map(|p| p.0)
+            })
+        });
+        (own, line)
+    }
+
     /// The errors rendering the files of `packages` raises (`patch-does-not-apply` and the like):
     /// what `dots pull` checks before it moves a pin. Nothing is written.
     pub fn render_failures(&self, packages: &[String], dirs: &Dirs) -> Vec<Diagnostic> {
@@ -278,8 +316,8 @@ impl RepoFiles<'_> {
         self.poke_wanted(packages, scoped, ctx).then_some(manager)
     }
 
-    /// The watcher's unit as an owned `copy` file of `@dots`. The text is written to
-    /// `<state>/gen/@dots/` first, because a copy reads its source while planning.
+    /// The watcher's unit as an owned `copy` file of `@dots`. The text is rendered in memory
+    /// (planning writes nothing); only the apply writes it to the unit directory.
     fn watcher_unit(
         &self,
         packages: &[String],
@@ -289,9 +327,8 @@ impl RepoFiles<'_> {
         let Some(manager) = self.wants_watcher(packages, scoped, ctx) else {
             return Ok(None);
         };
-        let (Some(text), Some(gen_path), Some(file)) = (
+        let (Some(text), Some(file)) = (
             crate::services_phase::watch_unit_text(manager, self.dirs),
-            crate::services_phase::watch_gen_path(self.dirs, manager),
             dots_services::watcher::unit_file(manager),
         ) else {
             return Ok(None);
@@ -299,29 +336,11 @@ impl RepoFiles<'_> {
         let Some(dst) = dots_services::unit_dst(manager, &ctx.home, file) else {
             return Ok(None);
         };
-        let write = || -> std::io::Result<()> {
-            if std::fs::read_to_string(&gen_path).is_ok_and(|t| t == text) {
-                return Ok(());
-            }
-            if let Some(d) = gen_path.parent() {
-                std::fs::create_dir_all(d)?;
-            }
-            dots_files::atomic_write(&gen_path, text.as_bytes())
-        };
-        write().map_err(|e| {
-            Diagnostic::from_code(
-                "write-failed",
-                &[
-                    ("path", &gen_path.display().to_string()),
-                    ("detail", &e.to_string()),
-                ],
-            )
-        })?;
         Ok(Some(dots_files::ResolvedFile {
             package: dots_services::watcher::OWNER.to_string(),
             mode: Mode::Copy,
             dst,
-            src: Some(gen_path),
+            src: None,
             layers: Vec::new(),
             format: "text".into(),
             kind: None,
@@ -331,6 +350,7 @@ impl RepoFiles<'_> {
             comment: "#".into(),
             extras: Default::default(),
             integrity: Some(dots_files::Policy::Enforce),
+            inline: Some(text.into_bytes()),
         }))
     }
 
@@ -430,6 +450,14 @@ impl RepoFiles<'_> {
                             f.extras.frontmatter = fm.unwrap_or_default();
                         }
                         out.files.push(f);
+                    }
+                    Err(d) if d.code == "poke-not-link" => {
+                        // Located at the `poke` key, in the package or the override that set it.
+                        let index = pkg.files.iter().position(|e| std::ptr::eq(e, &*entry));
+                        let (file, line) = self.poke_location(pkg, &entry, index);
+                        let d =
+                            dots_files::lint_poke(name, &entry, &extra, (&file, line)).unwrap_or(d);
+                        out.failures.push((name.clone(), entry, d))
                     }
                     Err(d) => out.failures.push((name.clone(), entry, d)),
                 }
@@ -622,7 +650,11 @@ impl RepoFiles<'_> {
             return (false, Some(message(d)));
         }
         let mut last = (true, None);
-        for f in &r.files {
+        for f in r
+            .files
+            .iter()
+            .filter(|f| f.package != dots_services::watcher::OWNER)
+        {
             for step in dots_files::plan(std::slice::from_ref(f), ctx) {
                 if step.action == Action::Unchanged {
                     continue;
@@ -759,9 +791,16 @@ fn is_dangling_link(path: &std::path::Path) -> bool {
 impl FilesPhase for RepoFiles<'_> {
     fn plan(&self, req: &FilesRequest<'_>) -> Result<Vec<FileStep>, String> {
         let ctx = self.ctx(req);
-        let (desired, unresolved) = self.desired(req.packages, &ctx);
+        let (mut desired, unresolved) = self.desired(req.packages, &ctx);
+        let owner = dots_services::watcher::OWNER;
+        // Without a services phase in this run the watcher's unit stays as it is: neither
+        // added nor removed, so the unit never disagrees with the service the ledger owns.
+        if !req.watcher {
+            desired.retain(|s| s.package != owner);
+        }
         let removals: Vec<_> = dots_files::plan_removals(&desired, &ctx, None)
             .into_iter()
+            .filter(|r| req.watcher || r.package != owner)
             .filter(|r| !unresolved.contains(&r.package))
             .filter(|r| {
                 // Files of a package left out of this run stay; files of packages that are
@@ -829,7 +868,8 @@ impl FilesPhase for RepoFiles<'_> {
         let ctx = self.ctx(req);
         for s in steps {
             let started = Instant::now();
-            // A patch that no longer applies is reported as itself, not as a failed write.
+            // A patch that no longer applies (or a `poke` on a file that is not a link) is reported as
+            // itself, not as a failed write.
             let mut error = None;
             let (ok, note) = match s.payload.get::<Planned>() {
                 None => (
@@ -842,7 +882,10 @@ impl FilesPhase for RepoFiles<'_> {
                 },
                 Some(Planned::File(fs)) => {
                     let out = dots_files::apply(fs, &ctx);
-                    error = out.error.clone().filter(|d| d.code == PATCH_FAILED);
+                    error = out
+                        .error
+                        .clone()
+                        .filter(|d| d.code == PATCH_FAILED || d.code == "poke-not-link");
                     result_of(out)
                 }
                 Some(Planned::Deferred(package)) => self.apply_deferred(package, &ctx),
