@@ -43,14 +43,18 @@ fn package(poke_a: bool, poke_b: bool) -> String {
 }
 
 fn sandbox(poke_a: bool, poke_b: bool) -> Sb {
+    sandbox_with(
+        &package(poke_a, poke_b),
+        &["a.toml", "b.toml", "plain.toml", "dir/themes/dark.toml"],
+    )
+}
+
+fn sandbox_with(package_toml: &str, files: &[&str]) -> Sb {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("repo");
     write(&root.join("dots.toml"), "schema = 1\nname = \"t\"\n");
-    write(
-        &root.join("packages/app/package.toml"),
-        &package(poke_a, poke_b),
-    );
-    for f in ["a.toml", "b.toml", "plain.toml", "dir/themes/dark.toml"] {
+    write(&root.join("packages/app/package.toml"), package_toml);
+    for f in files {
         write(&root.join("packages/app/files").join(f), "v0\n");
     }
     write(
@@ -372,6 +376,49 @@ fn a_link_replaced_by_a_file_is_left_alone_and_sigterm_exits_zero() {
         assert!(Instant::now() < end, "dots watch did not stop on SIGTERM");
         std::thread::sleep(Duration::from_millis(25));
     }
+}
+
+#[test]
+fn a_poke_source_deleted_and_recreated_is_watched_again() {
+    let b = sandbox(true, false);
+    b.apply();
+    let dir = b.link("dir");
+    let old_dir = age(&dir);
+    let mut w = b.watch();
+    w.wait_for("watching 2 links");
+
+    // the whole source folder goes away, and comes back later
+    std::fs::remove_dir_all(b.src("dir")).unwrap();
+    std::thread::sleep(Duration::from_millis(800));
+    write(&b.src("dir/themes/dark.toml"), "back\n");
+    // no ledger change happens: the watcher finds the folder again by itself
+    edit_until_poked(&b.src("dir/themes/dark.toml"), &dir, old_dir);
+}
+
+/// Two poke links that live inside each other's sources, through plain folder links: poking one
+/// is a change in the other's source, and must not start a loop.
+#[test]
+fn poking_a_link_inside_a_watched_source_does_not_loop() {
+    let pkg = "schema = 1\nname = \"app\"\n\
+         [[files]]\nsrc = \"files/dx\"\ndst = \"{home}/.x\"\n\
+         [[files]]\nsrc = \"files/dy\"\ndst = \"{home}/.y\"\n\
+         [[files]]\nsrc = \"files/dx\"\ndst = \"{home}/.y/a\"\npoke = true\n\
+         [[files]]\nsrc = \"files/dy\"\ndst = \"{home}/.x/b\"\npoke = true\n";
+    let b = sandbox_with(pkg, &["dx/f", "dy/f"]);
+    let (code, out) = b.run(&["apply", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    let mut w = b.watch();
+    w.wait_for("watching 2 links");
+
+    write(&b.src("dx/f"), "edit\n");
+    std::thread::sleep(Duration::from_millis(2500));
+    w.drain();
+    let batches = w.seen.iter().filter(|l| l.contains("poked ")).count();
+    assert!(
+        (1..=3).contains(&batches),
+        "expected a bounded number of pokes, saw {batches}: {:#?}",
+        w.seen
+    );
 }
 
 fn schema() -> Value {

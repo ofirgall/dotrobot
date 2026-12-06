@@ -25,8 +25,8 @@ use crate::app::Context;
 /// How long the sources must be quiet before the pending links are poked.
 pub const QUIET_WINDOW: Duration = Duration::from_millis(200);
 
-/// The longest the loop sleeps, so a stop request is noticed promptly.
-const TICK: Duration = Duration::from_millis(100);
+/// How often sources that are missing (or whose watch was lost) are looked for again.
+const RETRY: Duration = Duration::from_secs(3);
 
 /// One poke link and the source it points at.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +37,9 @@ pub struct Entry {
     pub src: PathBuf,
     /// Whether the source exists now; a missing one is not watched.
     pub exists: bool,
+    /// Where the link really lives: its parent resolved, so a link below a symlinked folder
+    /// is named by the path file system events report. Poking it must not poke again.
+    pub real: PathBuf,
 }
 
 /// The watch set: every owned `link` record with `poke`, sorted by destination.
@@ -55,6 +58,7 @@ pub fn watch_set(state: &Path) -> Vec<Entry> {
                 dst: r.dst.clone(),
                 src,
                 exists,
+                real: real_location(&r.dst),
             })
         })
         .collect();
@@ -62,7 +66,16 @@ pub fn watch_set(state: &Path) -> Vec<Entry> {
     out
 }
 
-/// Editor temporary files and git internals never poke anything.
+/// The real location of a link: its parent directory resolved, the link's own name kept.
+pub fn real_location(dst: &Path) -> PathBuf {
+    match (dst.parent().map(std::fs::canonicalize), dst.file_name()) {
+        (Some(Ok(parent)), Some(name)) => parent.join(name),
+        _ => dst.to_path_buf(),
+    }
+}
+
+/// Editor temporary files and git internals never poke anything. `path` is relative to the
+/// watched source (a checkout may itself live below a `.git`-named directory).
 pub fn is_ignored(path: &Path) -> bool {
     if path
         .components()
@@ -82,12 +95,41 @@ pub fn is_ignored(path: &Path) -> bool {
         || name == ".DS_Store"
 }
 
+/// The part of `path` below the source `src`; the source's own name when `path` is the source.
+fn below<'a>(src: &'a Path, path: &'a Path) -> &'a Path {
+    match path.strip_prefix(src) {
+        Ok(rel) if !rel.as_os_str().is_empty() => rel,
+        _ => src.file_name().map_or(Path::new(""), Path::new),
+    }
+}
+
 /// The links to poke for a change at `path`: every existing entry whose source is `path` or an
-/// ancestor of it (nested entries are all poked).
+/// ancestor of it (nested entries are all poked), unless the part below that source is ignored.
 pub fn affected<'a>(set: &'a [Entry], path: &Path) -> Vec<&'a Path> {
     set.iter()
-        .filter(|e| e.exists && path.starts_with(&e.src))
+        .filter(|e| e.exists && path.starts_with(&e.src) && !is_ignored(below(&e.src, path)))
         .map(|e| e.dst.as_path())
+        .collect()
+}
+
+/// The links to poke for a file system event. Reads are not changes; the change `dots watch`
+/// itself makes by poking a link (it lies at the link's real location) is not either; and an
+/// event that says the watcher lost track (rescan, overflow, no path) pokes every link.
+pub fn event_links<'a>(set: &'a [Entry], ev: &Event) -> Vec<&'a Path> {
+    if matches!(ev.kind, EventKind::Access(_)) {
+        return Vec::new();
+    }
+    if ev.need_rescan() || ev.paths.is_empty() {
+        return set
+            .iter()
+            .filter(|e| e.exists)
+            .map(|e| e.dst.as_path())
+            .collect();
+    }
+    ev.paths
+        .iter()
+        .filter(|p| !set.iter().any(|e| e.real == **p))
+        .flat_map(|p| affected(set, p))
         .collect()
 }
 
@@ -205,21 +247,8 @@ fn poke(dst: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
-/// `dots watch [--list]`.
+/// `dots watch [--list]` (`--json` without `--list` is rejected by the handler).
 pub fn run(ctx: &Context, list: bool) -> Report {
-    if ctx.opts.json && !list {
-        let d = Diagnostic::from_code(
-            "usage-error",
-            &[
-                (
-                    "detail",
-                    "`--json` needs `--list`: `dots watch` itself runs until it is stopped",
-                ),
-                ("help", "dots watch --help"),
-            ],
-        );
-        return Report::failure("watch", ExitCode::Usage, vec![d]);
-    }
     if list {
         return list_cmd(ctx);
     }
@@ -272,6 +301,8 @@ fn list_cmd(ctx: &Context) -> Report {
 enum Msg {
     Event(Event),
     Error(notify::Error),
+    /// SIGINT or SIGTERM.
+    Stop,
 }
 
 /// The live watches and the set they were made for.
@@ -285,9 +316,17 @@ struct Watching {
 impl Watching {
     /// Reload the set from the ledger: unwatch what left, watch what is new, warn about missing
     /// sources. Prints the size of the set when `announce` or when it changed.
-    fn reload(&mut self, state: &Path, announce: bool) {
+    /// Returns the links whose source reappeared since the last reload.
+    fn reload(&mut self, state: &Path, announce: bool) -> Vec<PathBuf> {
         let new_set = watch_set(state);
-        for e in new_set.iter().filter(|e| !e.exists) {
+        let was_missing = |dst: &Path| self.set.iter().any(|o| o.dst == dst && !o.exists);
+        let revived: Vec<PathBuf> = new_set
+            .iter()
+            .filter(|e| e.exists && was_missing(&e.dst))
+            .map(|e| e.dst.clone())
+            .collect();
+        let already_warned = |e: &Entry| self.set.iter().any(|o| o == e);
+        for e in new_set.iter().filter(|e| !e.exists && !already_warned(e)) {
             eprintln!(
                 "dots watch: source of {} does not exist: {}",
                 e.dst.display(),
@@ -298,7 +337,7 @@ impl Watching {
         let gone: Vec<PathBuf> = self
             .active
             .iter()
-            .filter(|(p, m)| wanted.get(*p) != Some(*m))
+            .filter(|(p, m)| wanted.get(*p) != Some(*m) || !p.exists())
             .map(|(p, _)| p.clone())
             .collect();
         for p in gone {
@@ -325,6 +364,27 @@ impl Watching {
                 if n == 1 { "" } else { "s" }
             );
         }
+        revived
+    }
+
+    /// Whether some source is missing, so a later look may find it.
+    fn has_missing(&self) -> bool {
+        self.set.iter().any(|e| !e.exists)
+    }
+
+    /// Drop the watch on a root that an event says is gone (notify drops it itself, but it
+    /// would still read as active). Returns whether one was dropped.
+    fn drop_dead_roots(&mut self, ev: &Event) -> bool {
+        let removed = matches!(ev.kind, EventKind::Remove(_));
+        let mut any = false;
+        for p in &ev.paths {
+            if self.active.contains_key(p) && (removed || !p.exists()) {
+                let _ = self.watcher.unwatch(p);
+                self.active.remove(p);
+                any = true;
+            }
+        }
+        any
     }
 
     /// One line per failure; the inotify limit gets a hint, once.
@@ -350,6 +410,18 @@ fn watch_loop(ctx: &Context) -> Report {
     let quiet = ctx.opts.quiet;
     let stop = crate::reconcile::stop_flag();
     let (tx, rx) = mpsc::channel::<Msg>();
+    // SIGTERM and SIGINT end this command only: the process-wide handler stays as it was.
+    if let Ok(mut signals) = signal_hook::iterator::Signals::new([
+        signal_hook::consts::SIGINT,
+        signal_hook::consts::SIGTERM,
+    ]) {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            if signals.forever().next().is_some() {
+                let _ = tx.send(Msg::Stop);
+            }
+        });
+    }
     let state = std::fs::canonicalize(&ctx.dirs.state).unwrap_or_else(|_| ctx.dirs.state.clone());
     let watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
         let _ = tx.send(match res {
@@ -379,36 +451,44 @@ fn watch_loop(ctx: &Context) -> Report {
 
     let mut batcher = Batcher::new(QUIET_WINDOW);
     let mut reload_due: Option<Instant> = None;
+    let mut retry_due = w.has_missing().then(|| Instant::now() + RETRY);
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
-        let wait = [batcher.deadline(), reload_due]
+        // Sleep until the next deadline; with none, until something happens.
+        let next = [batcher.deadline(), reload_due, retry_due]
             .into_iter()
             .flatten()
-            .min()
-            .map_or(TICK, |d| d.saturating_duration_since(now).min(TICK));
-        match rx.recv_timeout(wait) {
+            .min();
+        let msg = match next {
+            Some(d) => rx.recv_timeout(d.saturating_duration_since(now)),
+            None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match msg {
             Ok(Msg::Event(ev)) => {
-                // Reads by the app itself must not poke its own link.
-                if !matches!(ev.kind, EventKind::Access(_)) {
-                    let now = Instant::now();
-                    for path in &ev.paths {
-                        if is_state_change(&state, path) {
-                            reload_due = Some(now + QUIET_WINDOW);
-                        } else if !is_ignored(path) {
-                            batcher.add(now, affected(&w.set, path));
-                        }
-                    }
+                let now = Instant::now();
+                if ev.paths.iter().any(|p| is_state_change(&state, p)) || w.drop_dead_roots(&ev) {
+                    reload_due = Some(now + QUIET_WINDOW);
                 }
+                if ev.need_rescan() {
+                    eprintln!("dots watch: file system events were lost: poking every link");
+                }
+                batcher.add(now, event_links(&w.set, &ev));
             }
             Ok(Msg::Error(e)) => w.report_watch_error(None, &e),
+            Ok(Msg::Stop) => break,
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
         let now = Instant::now();
+        if retry_due.is_some_and(|d| now >= d) {
+            reload_due = Some(now);
+        }
         if reload_due.is_some_and(|d| now >= d) {
             reload_due = None;
-            w.reload(&state, false);
+            let revived = w.reload(&state, false);
             batcher.retain(|p| w.set.iter().any(|e| e.exists && e.dst == p));
+            batcher.add(now, revived.iter().map(PathBuf::as_path));
+            retry_due = w.has_missing().then(|| now + RETRY);
         }
         let due = batcher.take_due(now);
         if due.is_empty() {
@@ -446,6 +526,7 @@ mod tests {
             dst: dst.into(),
             src: src.into(),
             exists: true,
+            real: dst.into(),
         }
     }
 
@@ -516,6 +597,78 @@ mod tests {
             affected(&set, Path::new("/r/p/dir/gone")),
             [Path::new("/h/dir")]
         );
+    }
+
+    #[test]
+    fn a_checkout_below_a_git_named_directory_still_pokes() {
+        let set = vec![entry("/h/dir", "/w/.git/checkout/dir")];
+        assert_eq!(
+            affected(&set, Path::new("/w/.git/checkout/dir/a")),
+            [Path::new("/h/dir")]
+        );
+        // a .git inside the source stays ignored, and so does an ignored file source name
+        assert!(affected(&set, Path::new("/w/.git/checkout/dir/.git/index")).is_empty());
+        let f = vec![entry("/h/f", "/w/f.swp")];
+        assert!(affected(&f, Path::new("/w/f.swp")).is_empty());
+    }
+
+    fn ev(kind: EventKind, paths: &[&str]) -> Event {
+        let mut e = Event::new(kind);
+        for p in paths {
+            e = e.add_path(PathBuf::from(p));
+        }
+        e
+    }
+
+    #[test]
+    fn the_change_made_by_a_poke_at_a_links_real_location_pokes_nothing() {
+        let mut inner = entry("/h/.y/a", "/r/dx");
+        inner.real = "/r/dy/a".into();
+        let mut other = entry("/h/.x/b", "/r/dy");
+        other.real = "/r/dx/b".into();
+        let set = vec![inner, other];
+        let modify = EventKind::Modify(notify::event::ModifyKind::Metadata(
+            notify::event::MetadataKind::Any,
+        ));
+        // poking /h/.y/a is seen at /r/dy/a, inside the source of /h/.x/b: no further poke
+        assert!(event_links(&set, &ev(modify, &["/r/dy/a"])).is_empty());
+        assert!(event_links(&set, &ev(modify, &["/r/dx/b"])).is_empty());
+        // a real edit next to them still pokes
+        assert_eq!(
+            event_links(&set, &ev(modify, &["/r/dy/f"])),
+            [Path::new("/h/.x/b")]
+        );
+    }
+
+    #[test]
+    fn real_location_resolves_the_parent_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir(d.join("real")).unwrap();
+        std::os::unix::fs::symlink(d.join("real"), d.join("alias")).unwrap();
+        assert_eq!(real_location(&d.join("alias/link")), d.join("real/link"));
+        // a missing parent keeps the path as it is
+        assert_eq!(
+            real_location(Path::new("/nope/x/link")),
+            Path::new("/nope/x/link")
+        );
+    }
+
+    #[test]
+    fn a_lost_event_stream_pokes_every_existing_link_and_reads_poke_none() {
+        let mut gone = entry("/h/gone", "/r/gone");
+        gone.exists = false;
+        let set = vec![entry("/h/a", "/r/a"), entry("/h/b", "/r/b"), gone];
+        let all = [Path::new("/h/a"), Path::new("/h/b")];
+        let rescan = Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        assert_eq!(event_links(&set, &rescan), all);
+        assert_eq!(
+            event_links(&set, &ev(EventKind::Other, &[])),
+            all,
+            "an event without paths"
+        );
+        let read = ev(EventKind::Access(notify::event::AccessKind::Any), &["/r/a"]);
+        assert!(event_links(&set, &read).is_empty());
     }
 
     #[test]

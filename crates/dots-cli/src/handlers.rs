@@ -263,14 +263,32 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
     }
 }
 
-/// `dots watch`: macOS and Linux only.
-#[cfg(unix)]
+/// `dots watch`: macOS and Linux only. `--json` without `--list` is a usage error everywhere,
+/// checked before the platform.
 fn watch(ctx: &Context, list: bool) -> Report {
+    if ctx.opts.json && !list {
+        let d = dots_core::Diagnostic::from_code(
+            "usage-error",
+            &[
+                (
+                    "detail",
+                    "`--json` needs `--list`: `dots watch` itself runs until it is stopped",
+                ),
+                ("help", "dots watch --help"),
+            ],
+        );
+        return Report::failure("watch", dots_core::ExitCode::Usage, vec![d]);
+    }
+    watch_platform(ctx, list)
+}
+
+#[cfg(unix)]
+fn watch_platform(ctx: &Context, list: bool) -> Report {
     crate::watch::run(ctx, list)
 }
 
 #[cfg(not(unix))]
-fn watch(_ctx: &Context, _list: bool) -> Report {
+fn watch_platform(_ctx: &Context, _list: bool) -> Report {
     let mut d = dots_core::Diagnostic::from_code("not-implemented", &[("command", "watch")]);
     d.message =
         "`dots watch` is not available on this platform: the link watcher supports macOS and Linux"
