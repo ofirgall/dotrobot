@@ -72,9 +72,13 @@ fn sandbox(poke_a: bool, poke_b: bool) -> Sb {
     for (name, body) in [
         (
             "launchctl",
-            "#!/bin/sh\nif [ \"$1\" = print ]; then printf 'gui/501 = {\\n\\tservices = {\\n\\t}\\n}\\n'; fi\nexit 0\n",
+            // the watcher always reads as loaded and running, so plans converge
+            "#!/bin/sh\nif [ \"$1\" = print ]; then printf 'gui/501 = {\\n\\tservices = {\\n\\t\\t   620      0 \\tdev.dots.watch\\n\\t}\\n}\\n'; fi\nexit 0\n",
         ),
-        ("systemctl", "#!/bin/sh\nexit 0\n"),
+        (
+            "systemctl",
+            "#!/bin/sh\nif [ \"$2\" = show ]; then printf 'Id=dots-watch.service\\nLoadState=loaded\\nActiveState=active\\nUnitFileState=enabled\\n'; fi\nexit 0\n",
+        ),
     ] {
         write(&tools.join(name), body);
         std::fs::set_permissions(
