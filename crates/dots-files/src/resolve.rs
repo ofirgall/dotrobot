@@ -326,6 +326,11 @@ pub fn resolve_entry(
         }
     }
 
+    // `poke` is judged on the effective mode, after platform tables, overrides and patches.
+    if entry.poke && mode != Mode::Link {
+        return Err(poke_not_link(package, pkg_dir, &dst, mode_word(mode), None));
+    }
+
     // A terminfo entry's `dst` is the terminfo directory; the entry itself is `<dir>/<name>`.
     if mode == Mode::Terminfo {
         let from_source = src
@@ -372,6 +377,7 @@ pub fn resolve_entry(
         kind: entry.kind.clone(),
         template: entry.template.clone(),
         merge,
+        poke: entry.poke,
         comment,
         extras: Extras {
             set,
@@ -381,6 +387,64 @@ pub fn resolve_entry(
         },
         integrity: None,
     }))
+}
+
+fn mode_word(m: Mode) -> &'static str {
+    match m {
+        Mode::Link => "link",
+        Mode::Copy => "copy",
+        Mode::Render => "render",
+        Mode::Inject => "inject",
+        Mode::Dir => "dir",
+        Mode::Terminfo => "terminfo",
+        Mode::Reverse => "reverse",
+    }
+}
+
+/// `poke-not-link` for an entry of `package` whose effective mode is `mode`.
+fn poke_not_link(
+    package: &str,
+    pkg_dir: &Path,
+    dst: &Path,
+    mode: &str,
+    line: Option<u32>,
+) -> Diagnostic {
+    let pkg_file = pkg_dir.join("package.toml").display().to_string();
+    let line_s = line.unwrap_or(1).to_string();
+    Diagnostic::from_code(
+        "poke-not-link",
+        &[
+            ("package", package),
+            ("dst", &dst.display().to_string()),
+            ("mode", mode),
+            ("file", &pkg_file),
+            ("line", &line_s),
+        ],
+    )
+    .with_provenance(Provenance {
+        source: package.to_string(),
+        file: Some(pkg_file),
+        line,
+        col: None,
+    })
+}
+
+/// Lint `poke` on one entry: it needs mode `link`. `line` is the position of the `poke` key.
+pub fn lint_poke(
+    package: &str,
+    pkg_dir: &Path,
+    entry: &FileEntry,
+    line: Option<u32>,
+) -> Option<Diagnostic> {
+    let mode = entry.mode.as_deref().unwrap_or("link");
+    if !entry.poke || mode == "link" {
+        return None;
+    }
+    let dst = match &entry.dst {
+        Some(PlatformString::Plain(s)) => s.as_str(),
+        _ => "(per-platform dst)",
+    };
+    Some(poke_not_link(package, pkg_dir, Path::new(dst), mode, line))
 }
 
 /// Why `src` is unusable: `Some` when it does not exist. A source under a submodule directory

@@ -72,6 +72,7 @@ impl Env {
             merge: Default::default(),
             comment: "#".into(),
             extras: Default::default(),
+            poke: false,
             integrity: None,
         }
     }

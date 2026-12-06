@@ -73,6 +73,7 @@ pub fn build_step(file: &ResolvedFile, ctx: &FilesCtx) -> FileStep {
         marker: None,
         comment: None,
         error: None,
+        poke: file.poke,
         enforce: file.policy() == crate::model::Policy::Enforce,
         content: None,
         exec: file.mode == Mode::Render && file.layers.first().is_some_and(|l| is_exec(&l.path)),

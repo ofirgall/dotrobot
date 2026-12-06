@@ -176,6 +176,18 @@ fn load_packages(
         ) else {
             continue;
         };
+        // `@` prefixes names dots generates for itself (the watcher service is `@dots`).
+        if dirname.starts_with('@') {
+            diags.report(
+                false,
+                "schema-name-mismatch",
+                &[("declared", dirname), ("expected", "a name without a leading `@`")],
+                &src,
+                None,
+                Some("The `@` prefix is reserved for names dots generates; rename the package directory.".into()),
+            );
+            continue;
+        }
         let Some(l) = load_typed::<Package>(&src, &defs::PACKAGE, true, diags) else {
             continue;
         };

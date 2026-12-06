@@ -232,10 +232,23 @@ dst  = "~/.config/ghostty/shaders"
 mode = "git"                           # clone, owned by the git provider (replaces the ad-hoc clone)
 url  = "https://github.com/ofirgall/ghostty-cursor-shaders"
 
+[[files]]
+src  = "herdr-app"
+dst  = "~/.config/herdr-app"
+poke = true                            # opt-in, default false, `link` only (see below)
+
 # --- Env contributions ---
 [env]
 path = ["~/.local/bin"]
 vars = { GHOSTTY_RESOURCES_DIR = "..." }
+
+# `poke = true` asks `dots watch` to bump the timestamp of the link itself whenever its source in the
+# repo changes, for apps that watch their config folder without following symlinks. It is valid only
+# when the effective mode is `link` (`poke-not-link` otherwise, also from `dots lint`) and changes
+# nothing about what is linked, `plan` or `verify`. Keep it on config-only sources: every write the
+# app makes inside a poked directory pokes the link again. The flag is recorded on the link's record
+# in `files.json`, and adding or removing it needs no relink. `dots watch` ships in the same change
+# as `poke`.
 
 # --- Hooks (run around this package's actions; must be idempotent) ---
 [hooks]

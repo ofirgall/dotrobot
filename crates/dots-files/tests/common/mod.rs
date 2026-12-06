@@ -77,6 +77,7 @@ impl Env {
             merge: Default::default(),
             comment: if format == "jsonc" { "//" } else { "#" }.into(),
             extras: Default::default(),
+            poke: false,
             integrity: None,
         }
     }

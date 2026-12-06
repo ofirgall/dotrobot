@@ -19,7 +19,10 @@ pub fn run(ctx: &Context) -> Report {
             });
             // Directives must sit behind the file's comment leader.
             for pkg in rc.repo.packages.values() {
-                for entry in &pkg.files {
+                for (i, entry) in pkg.files.iter().enumerate() {
+                    let line = pkg.spans.get(&format!("files.{i}.poke")).map(|p| p.0);
+                    rep.errors
+                        .extend(dots_files::lint_poke(&pkg.name, &pkg.dir, entry, line));
                     rep.errors.extend(dots_files::lint_layers(&pkg.dir, entry));
                     rep.errors.extend(dots_files::lint_sources(
                         &pkg.name, &pkg.dir, &rc.m.root, entry,

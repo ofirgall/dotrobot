@@ -1005,6 +1005,9 @@ pub fn apply_observed(
                 let _ = state.save(&state_path);
             }
         }
+        if !inp.scope.packages_only {
+            sync_file_records(inp, cfg, &plan_v.packages);
+        }
         let mut report = ApplyReport::bare(Status::Done, &cfg.run_id, plan_v);
         if !updates.is_empty() {
             let journal = Journal::new(&inp.dirs.journal(), &cfg.run_id, cfg.journal.clone());
@@ -1686,6 +1689,9 @@ fn execute(
         }
         apply_file_steps(inp, cfg, obs, &mut run, &eligible, &steps, &mut files_done);
     }
+    if !interrupted && !inp.scope.packages_only {
+        sync_file_records(inp, cfg, &eligible);
+    }
 
     // Settings, after files and before services: only for packages whose install went through.
     // The run's one prompt primed sudo when anything needs root; when it failed `sudo` is
@@ -2015,6 +2021,19 @@ fn execute(
         sudo_skipped,
         sudo_unselected,
     }
+}
+
+/// Let the files phase update record metadata that is not a plan action. Best effort: a failure
+/// here changes nothing on disk that the plan promised.
+fn sync_file_records(inp: &Inputs<'_>, cfg: &ApplyConfig, packages: &[String]) {
+    let req = FilesRequest {
+        run_id: &cfg.run_id,
+        packages,
+        home: &inp.dirs.home,
+        state_dir: &inp.dirs.state,
+        dry_run: false,
+    };
+    let _ = inp.files.sync_records(&req);
 }
 
 /// Apply `steps` through the files phase: record ownership, journal each one, turn failures

@@ -39,6 +39,13 @@ pub struct Record {
     /// older ledgers (see [`crate::record_policy`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enforce: Option<bool>,
+    /// The entry asked `dots watch` to poke this link. Absent in older ledgers: `false`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub poke: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

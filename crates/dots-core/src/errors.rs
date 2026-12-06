@@ -61,6 +61,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         ["file"]
     ),
     def!(
+        "poke-not-link",
+        "`{package}`: `poke` on `{dst}` needs mode `link`, but the entry is `{mode}` ({file}:{line})",
+        "`poke` applies only to `link` entries. Remove it, or change the entry to `mode = \"link\"`.",
+        ["file", "line"]
+    ),
+    def!(
         "path-escapes-package",
         "path `{path}` in {file} escapes the package directory",
         "Use a path inside the package directory; `..` and absolute sources are not allowed.",

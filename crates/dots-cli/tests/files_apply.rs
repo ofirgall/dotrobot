@@ -516,3 +516,102 @@ fn dots_state_dir_relocates_every_state_file() {
         "state was also written to the default location"
     );
 }
+
+// ---------------------------------------------------------------- poke
+
+const POKE_LINK: &str = "\n[[files]]\nsrc = \"files/aliases\"\ndst = \"{home}/.aliases\"\n";
+
+fn poke_sandbox() -> Sb {
+    let b = sandbox(&[("shellcfg", POKE_LINK)]);
+    write(
+        &b.root.join("packages/shellcfg/files/aliases"),
+        "alias ll='ls -l'\n",
+    );
+    b
+}
+
+fn set_poke(b: &Sb, line: &str) {
+    write(
+        &b.root.join("packages/shellcfg/package.toml"),
+        &format!("schema = 1\nname = \"shellcfg\"\n{POKE_LINK}{line}"),
+    );
+}
+
+fn record_poke(b: &Sb) -> Option<bool> {
+    let text = std::fs::read_to_string(b.state().join("files.json")).unwrap();
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let rec = v["owned"].as_object().unwrap().values().next().unwrap();
+    rec.get("poke").map(|p| p.as_bool().unwrap())
+}
+
+#[cfg(unix)]
+#[test]
+fn poke_added_to_an_applied_link_is_recorded_without_touching_the_link() {
+    use std::os::unix::fs::MetadataExt;
+    let b = poke_sandbox();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert_eq!(record_poke(&b), None);
+    let alias = b.home.join(".aliases");
+    let (ino, target) = (
+        std::fs::symlink_metadata(&alias).unwrap().ino(),
+        std::fs::read_link(&alias).unwrap(),
+    );
+
+    set_poke(&b, "poke = true\n");
+    // a flag alone is not a plan action
+    assert_eq!(run(&b, &["plan", "--check"]).code, 0);
+    let o = run(&b, &["apply", "--yes", "--json"]);
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert_eq!(record_poke(&b), Some(true));
+    assert_eq!(std::fs::symlink_metadata(&alias).unwrap().ino(), ino);
+    assert_eq!(std::fs::read_link(&alias).unwrap(), target);
+
+    // removing it drops the field again
+    set_poke(&b, "");
+    assert_eq!(run(&b, &["plan", "--check"]).code, 0);
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert_eq!(record_poke(&b), None);
+    assert_eq!(std::fs::symlink_metadata(&alias).unwrap().ino(), ino);
+}
+
+#[test]
+fn a_new_poke_link_is_recorded_on_create_and_dry_run_records_nothing() {
+    let b = poke_sandbox();
+    set_poke(&b, "poke = true\n");
+    assert_eq!(run(&b, &["apply", "--dry-run"]).code, 0);
+    assert!(!b.state().join("files.json").exists());
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert_eq!(record_poke(&b), Some(true));
+}
+
+#[test]
+fn poke_on_a_copy_entry_fails_apply_and_lint() {
+    let b = poke_sandbox();
+    set_poke(&b, "mode = \"copy\"\npoke = true\n");
+    let l = run(&b, &["--json", "lint"]);
+    assert_eq!(l.code, 1, "{} {}", l.stdout, l.stderr);
+    let d = json(&l);
+    let e = d["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["code"] == "poke-not-link")
+        .unwrap_or_else(|| panic!("{d}"));
+    assert!(e["message"].as_str().unwrap().contains("`copy`"), "{e}");
+    assert!(e["hint"].as_str().unwrap().contains("`link`"), "{e}");
+    assert_eq!(e["provenance"][0]["line"], 8, "{e}");
+
+    // the failure is the entry's, with its own code, so nothing is written
+    let o = run(&b, &["apply", "--yes"]);
+    assert_ne!(o.code, 0);
+    assert!(!b.home.join(".aliases").exists());
+}
+
+#[test]
+fn poke_false_is_silent_for_every_mode() {
+    let b = poke_sandbox();
+    set_poke(&b, "mode = \"copy\"\npoke = false\n");
+    assert_eq!(run(&b, &["lint"]).code, 0);
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert_eq!(record_poke(&b), None);
+}

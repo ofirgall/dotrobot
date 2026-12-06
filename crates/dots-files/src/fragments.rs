@@ -74,6 +74,7 @@ fn compose(dst: PathBuf, mut parts: Vec<ResolvedFile>) -> ResolvedFile {
         kind: None,
         template: None,
         merge,
+        poke: false,
         comment: first.comment.clone(),
         extras: crate::model::Extras {
             set: vec![],

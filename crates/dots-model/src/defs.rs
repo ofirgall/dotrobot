@@ -220,6 +220,7 @@ const FILE_ENTRY: Ty = Ty::Obj(&[
     ("url", Ty::Str),
     ("rev", Ty::Str),
     ("priority", Ty::Int),
+    ("poke", Ty::Bool),
     (
         "set",
         Ty::List(&Ty::Table(&[

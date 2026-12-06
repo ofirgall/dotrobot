@@ -38,6 +38,7 @@ fn restore_puts_back_a_backed_up_file() {
         merge: Default::default(),
         comment: "#".into(),
         extras: Default::default(),
+        poke: false,
         integrity: None,
     };
     for s in plan(&[file], &ctx) {

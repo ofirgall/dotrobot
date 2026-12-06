@@ -101,6 +101,13 @@ pub trait FilesPhase: Send + Sync {
         steps: &[FileStep],
         done: &mut dyn FnMut(FileStepResult),
     ) -> Result<(), String>;
+
+    /// Bring record metadata that is not a plan action (the `poke` flag of links already in
+    /// place) in line with the repo. Runs after every real apply, also when the plan is empty.
+    /// Must not run anything when `req.dry_run`.
+    fn sync_records(&self, _req: &FilesRequest<'_>) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// No file actions at all.

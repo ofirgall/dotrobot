@@ -2,17 +2,17 @@
 
 ## 1. Schema and model: `poke` on `[[files]]`
 
-- [ ] 1.1 Add `poke: bool` to `dots_model::FileEntry` and `("poke", Ty::Bool)` to `FILE_ENTRY` in `defs.rs`. Make sure overrides merge it like the other scalar keys. Verify: a `dots-model` test parses `poke = true`, and `poke = "yes"` fails with `schema-wrong-type` at the right line.
-- [ ] 1.2 Reject package names starting with `@` (`schema-name-mismatch` with a hint that the prefix is reserved). Verify: a `dots-model` loader test with `packages/@dots/package.toml`.
-- [ ] 1.3 Register `poke-not-link` in `dots-core::errors` (message names package, dst and mode; hint says that `poke` applies only to `link`; provenance `file`, `line`), and regenerate with `cargo run -p dots-core --example gen-errors-doc`. Verify: `cargo test -p dots-core --test generated` passes, and `docs/errors.md` has the new section.
-- [ ] 1.4 Carry `poke` into `ResolvedFile` and `FileStep` in `dots-files` (`resolve_entry`, `build_step`), and fail the entry with `poke-not-link` when the effective mode is not `link`. Verify: `dots-files` tests cover a link with poke, render+poke failing, and an override that turns a poke link into copy and fails.
-- [ ] 1.5 Report `poke-not-link` from `dots lint` (exit 1). `poke = false` on any mode stays silent. Verify: a `dots-cli` lint test asserts the code, the exit status and the hint for copy+poke, and no finding for render with `poke = false`.
+- [x] 1.1 Add `poke: bool` to `dots_model::FileEntry` and `("poke", Ty::Bool)` to `FILE_ENTRY` in `defs.rs`. Make sure overrides merge it like the other scalar keys. Verify: a `dots-model` test parses `poke = true`, and `poke = "yes"` fails with `schema-wrong-type` at the right line.
+- [x] 1.2 Reject package names starting with `@` (`schema-name-mismatch` with a hint that the prefix is reserved). Verify: a `dots-model` loader test with `packages/@dots/package.toml`.
+- [x] 1.3 Register `poke-not-link` in `dots-core::errors` (message names package, dst and mode; hint says that `poke` applies only to `link`; provenance `file`, `line`), and regenerate with `cargo run -p dots-core --example gen-errors-doc`. Verify: `cargo test -p dots-core --test generated` passes, and `docs/errors.md` has the new section.
+- [x] 1.4 Carry `poke` into `ResolvedFile` and `FileStep` in `dots-files` (`resolve_entry`, `build_step`), and fail the entry with `poke-not-link` when the effective mode is not `link`. Verify: `dots-files` tests cover a link with poke, render+poke failing, and an override that turns a poke link into copy and fails.
+- [x] 1.5 Report `poke-not-link` from `dots lint` (exit 1). `poke = false` on any mode stays silent. Verify: a `dots-cli` lint test asserts the code, the exit status and the hint for copy+poke, and no finding for render with `poke = false`.
 
 ## 2. Ledger: record `poke`
 
-- [ ] 2.1 Add `poke` to `dots_files::Record` with `#[serde(default, skip_serializing_if = "is_false")]`, and set it in `ops::write`. Verify: `dots-cli/tests/compat.rs` goldens are unchanged and `LEDGER_SCHEMA` stays 1. A ledger written by an older dots loads with `poke = false`.
-- [ ] 2.2 After the file steps, sync the `poke` of unchanged desired link records whose flag differs, with one load and one save (D2), without adding a plan action. Verify: a `files_apply.rs` test adds `poke = true` to an existing link, `dots plan` shows nothing to do, `dots apply` leaves the link inode unchanged, and `files.json` gains `"poke": true`. Removing the flag drops it again.
-- [ ] 2.3 Document `poke` in README (files section) and in the `[[files]]` reference in ARCHITECTURE.md: when to use it, link-only, and keep it on config-only sources. Verify: `cargo test -p dots-cli --test readme` passes.
+- [x] 2.1 Add `poke` to `dots_files::Record` with `#[serde(default, skip_serializing_if = "is_false")]`, and set it in `ops::write`. Verify: `dots-cli/tests/compat.rs` goldens are unchanged and `LEDGER_SCHEMA` stays 1. A ledger written by an older dots loads with `poke = false`.
+- [x] 2.2 After the file steps, sync the `poke` of unchanged desired link records whose flag differs, with one load and one save (D2), without adding a plan action. Verify: a `files_apply.rs` test adds `poke = true` to an existing link, `dots plan` shows nothing to do, `dots apply` leaves the link inode unchanged, and `files.json` gains `"poke": true`. Removing the flag drops it again.
+- [x] 2.3 Document `poke` in README (files section) and in the `[[files]]` reference in ARCHITECTURE.md: when to use it, link-only, and keep it on config-only sources. Verify: `cargo test -p dots-cli --test readme` passes.
 
 ## 3. `dots watch`
 

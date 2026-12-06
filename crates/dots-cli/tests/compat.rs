@@ -720,6 +720,7 @@ fn files_ledger_sample() -> Value {
         comment: Some("#".into()),
         link_kind: dots_files::LinkKind::Hardlink,
         enforce: Some(true),
+        poke: false,
     };
     let ledger = Ledger {
         schema: LEDGER_SCHEMA,

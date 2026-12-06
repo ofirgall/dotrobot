@@ -53,6 +53,8 @@ pub struct ResolvedFile {
     /// `jinja` renders each layer through minijinja before parsing.
     pub template: Option<String>,
     pub merge: BTreeMap<String, Strategy>,
+    /// `poke = true`: `dots watch` bumps the link when its source changes (`link` only).
+    pub poke: bool,
     /// Line-comment prefix for text/inject (default `#`).
     pub comment: String,
     pub extras: Extras,
@@ -318,6 +320,10 @@ pub struct FileStep {
     pub marker: Option<String>,
     pub comment: Option<String>,
     pub error: Option<Diagnostic>,
+    /// The entry asks `dots watch` to poke its link. Recorded in the ledger; not serialized, so
+    /// the plan JSON is unchanged.
+    #[serde(skip)]
+    pub poke: bool,
     /// Integrity policy is `enforce`: a changed file is `tampered`. Not serialized.
     #[serde(skip)]
     pub enforce: bool,

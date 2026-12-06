@@ -339,6 +339,8 @@ pub struct FileEntry {
     pub url: Option<String>,
     pub rev: Option<String>,
     pub priority: Option<i64>,
+    /// Ask `dots watch` to bump the link's timestamp when its source changes (`link` only).
+    pub poke: bool,
     pub set: Vec<FileSet>,
     pub merge: BTreeMap<String, Value>,
     pub platform: PlatformTables,

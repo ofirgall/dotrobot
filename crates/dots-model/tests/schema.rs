@@ -39,6 +39,23 @@ fn package_name_mismatch() {
 }
 
 #[test]
+fn reserved_at_prefix_is_rejected() {
+    let e = load_err("reserved-name");
+    let d = only(&e, "schema-name-mismatch");
+    assert!(d.hint.contains("`@` prefix is reserved"), "{}", d.hint);
+}
+
+#[test]
+fn poke_parses_and_rejects_a_string() {
+    let r = Repo::load(&fixture("poke")).unwrap_or_else(|e| panic!("{:#?}", e.errors));
+    assert!(r.value.packages["app"].files[0].poke);
+    let e = load_err("poke-wrong-type");
+    let d = only(&e, "schema-wrong-type");
+    assert_eq!(d.provenance[0].line, Some(7));
+    assert!(d.message.contains("`poke`"), "{}", d.message);
+}
+
+#[test]
 fn escaping_path_is_rejected() {
     let e = load_err("escaping-path");
     let d = only(&e, "path-escapes-package");

@@ -110,6 +110,7 @@ pub fn plan_removals(
             marker: r.marker,
             comment: r.comment,
             error: None,
+            poke: false,
             enforce: false,
             content: None,
             exec: false,
@@ -159,6 +160,32 @@ pub fn apply(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
         Action::Failed | Action::Unchanged => outcome(step, OutcomeStatus::Unchanged),
         _ => write(step, ctx),
     }
+}
+
+/// Bring the `poke` flag of unchanged link records in line with `steps`, in one ledger load and
+/// save. A flag change alone is not a plan action (the link stays as it is), so apply calls this
+/// after the file steps. Nothing is written with `ctx.dry_run` or when no flag differs.
+pub fn sync_poke(steps: &[FileStep], ctx: &FilesCtx) -> std::io::Result<()> {
+    if ctx.dry_run {
+        return Ok(());
+    }
+    let mut ledger = Ledger::load(&ctx.state);
+    let mut changed = false;
+    for s in steps {
+        if s.mode != Mode::Link || s.action != Action::Unchanged || s.error.is_some() {
+            continue;
+        }
+        if let Some(r) = ledger.owned.get_mut(&key(&s.dst, s.mode, &s.package))
+            && r.poke != s.poke
+        {
+            r.poke = s.poke;
+            changed = true;
+        }
+    }
+    if changed {
+        ledger.save(&ctx.state)?;
+    }
+    Ok(())
 }
 
 fn write(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
@@ -280,6 +307,7 @@ fn write(step: &FileStep, ctx: &FilesCtx) -> FileOutcome {
             comment: step.comment.clone(),
             link_kind,
             enforce: Some(step.enforce),
+            poke: step.poke,
         },
     );
     if let Err(e) = ledger.save(&ctx.state) {

@@ -43,6 +43,12 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Hint: Rename the file or directory, or fix `name` in {file}.
 - Provenance: `file`
 
+## `poke-not-link`
+
+- Message: `{package}`: `poke` on `{dst}` needs mode `link`, but the entry is `{mode}` ({file}:{line})
+- Hint: `poke` applies only to `link` entries. Remove it, or change the entry to `mode = "link"`.
+- Provenance: `file`, `line`
+
 ## `path-escapes-package`
 
 - Message: path `{path}` in {file} escapes the package directory

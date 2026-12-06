@@ -1002,3 +1002,28 @@ fn skill_frontmatter_edits_survive_for_the_skills_own_lists() {
         serde_json::json!({ "remove": ["Bash"] })
     );
 }
+
+#[test]
+fn an_override_can_set_poke_and_mode() {
+    let dir = repo(&[(
+        "packages/app/package.toml",
+        "schema = 1\nname = \"app\"\n[[files]]\nsrc = \"a\"\ndst = \"~/.a\"\npoke = true\n",
+    )]);
+    write(
+        dir.path(),
+        "overrides/packages/app/override.toml",
+        "schema = 1\n[files.\"~/.a\"]\nmode = \"copy\"\n",
+    );
+    let r = eff_ok(&dir, &chain(UBUNTU_24, "x86_64"));
+    let f = &r.packages["app"].files[0];
+    assert!(f.poke, "poke survives the merge");
+    assert_eq!(f.mode.as_deref(), Some("copy"));
+
+    write(
+        dir.path(),
+        "overrides/packages/app/override.toml",
+        "schema = 1\n[files.\"~/.a\"]\npoke = false\n",
+    );
+    let r = eff_ok(&dir, &chain(UBUNTU_24, "x86_64"));
+    assert!(!r.packages["app"].files[0].poke, "an override turns it off");
+}

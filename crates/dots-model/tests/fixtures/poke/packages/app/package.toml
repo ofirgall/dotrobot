@@ -1,0 +1,7 @@
+schema = 1
+name = "app"
+
+[[files]]
+src = "a"
+dst = "~/.a"
+poke = true

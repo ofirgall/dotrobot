@@ -404,6 +404,7 @@ fn unresolved_step(
         marker: None,
         comment: None,
         error: Some(error),
+        poke: false,
         enforce: false,
         content: None,
         exec: false,
@@ -734,6 +735,28 @@ impl FilesPhase for RepoFiles<'_> {
             });
         }
         Ok(())
+    }
+
+    /// Record a changed `poke` flag on links that were already in place (no plan action for it).
+    /// Skipped, without resolving anything, when neither the ledger nor the repo knows `poke`.
+    fn sync_records(&self, req: &FilesRequest<'_>) -> Result<(), String> {
+        let ctx = self.ctx(req);
+        let ctx = &ctx;
+        if req.dry_run {
+            return Ok(());
+        }
+        let wanted = req.packages.iter().any(|p| {
+            self.rc
+                .repo
+                .packages
+                .get(p)
+                .is_some_and(|pkg| pkg.files.iter().any(|f| f.poke))
+        });
+        if !wanted && !Ledger::load(&ctx.state).owned.values().any(|r| r.poke) {
+            return Ok(());
+        }
+        let (steps, _) = self.desired(req.packages, ctx);
+        dots_files::sync_poke(&steps, ctx).map_err(|e| format!("recording poke: {e}"))
     }
 }
 
