@@ -60,6 +60,8 @@ Usage: dots log [<pkg>] [--since <duration>] [--host <name>]
 
 Usage: dots verify [<item>]
 
+Usage: dots watch [--list]
+
 Usage: dots restore <run-id>
 
 Usage: dots config list | get <pkg>.<key> | set <pkg>.<key> <value> [--repo [--commit]|--machine] | unset <pkg>.<key> | explain <pkg>.<key>

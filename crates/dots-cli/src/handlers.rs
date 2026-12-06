@@ -69,6 +69,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
                 machine: *machine,
             },
         ),
+        Some(Cmd::Watch { list }) => watch(ctx, *list),
         Some(Cmd::Restore { run_id }) => crate::restore::run(ctx, run_id),
         Some(Cmd::Add {
             target,
@@ -260,6 +261,22 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
         Some(Cmd::Completions { shell }) => crate::completions::run(ctx, *shell),
         _ => not_implemented(name, ctx),
     }
+}
+
+/// `dots watch`: macOS and Linux only.
+#[cfg(unix)]
+fn watch(ctx: &Context, list: bool) -> Report {
+    crate::watch::run(ctx, list)
+}
+
+#[cfg(not(unix))]
+fn watch(_ctx: &Context, _list: bool) -> Report {
+    let mut d = dots_core::Diagnostic::from_code("not-implemented", &[("command", "watch")]);
+    d.message =
+        "`dots watch` is not available on this platform: the link watcher supports macOS and Linux"
+            .to_string();
+    d.hint = "Links with `poke` are still linked and recorded here.".to_string();
+    Report::failure("watch", dots_core::ExitCode::Error, vec![d])
 }
 
 fn not_implemented(name: &str, _ctx: &Context) -> Report {

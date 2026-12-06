@@ -387,6 +387,13 @@ pub enum Cmd {
     /// Recompute checksums and report drift
     #[command(override_usage = "dots verify [<item>]")]
     Verify { item: Option<String> },
+    /// Poke links when their source changes
+    #[command(override_usage = "dots watch [--list]")]
+    Watch {
+        /// Print the watch set and exit
+        #[arg(long)]
+        list: bool,
+    },
     /// Put back files replaced by a run
     #[command(override_usage = "dots restore <run-id>")]
     Restore { run_id: String },
@@ -477,6 +484,7 @@ impl Cmd {
             Cmd::Diff { .. } => "diff",
             Cmd::Log { .. } => "log",
             Cmd::Verify { .. } => "verify",
+            Cmd::Watch { .. } => "watch",
             Cmd::Restore { .. } => "restore",
             Cmd::Config { .. } => "config",
             Cmd::Questions => "questions",
@@ -514,6 +522,7 @@ const GROUPS: &[(&str, &[&str])] = &[
         "Files and settings",
         &[
             "adopt",
+            "watch",
             "restore",
             "config",
             "questions",

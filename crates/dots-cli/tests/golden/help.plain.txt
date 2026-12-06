@@ -38,6 +38,7 @@ Share and reuse:
 
 Files and settings:
   adopt        Bring a changed file back into the repo
+  watch        Poke links when their source changes
   restore      Put back files replaced by a run
   config       Read and change package settings
   questions    List unanswered settings as structured questions

@@ -268,6 +268,22 @@ Provider implementations are not part of this build yet, so every provider curre
 
 What dots did on this machine, newest first, joined with the repo's commits. `dots log --json` has `runs`: one entry per journal run, newest first, `{ run, ts, command, changes, failures, machine, rev }`. `command` is the command line that started the run (`apply`, `upgrade bottom`, `adopt ~/.zshrc`) and is `null` for runs recorded before commands were kept. `dots restore <run>` undoes a run; the History panel of `dots ui` uses these fields.
 
+## `dots watch`
+
+```
+dots watch [--list]
+```
+
+Some apps watch their config folder without following symlinks, so an edit made behind a `link` goes unseen. `dots watch` sets the access and modification times of the link itself (like `touch -h`) when its source in the repo changes. It never relinks, rewrites or follows the link, and it never touches the source.
+
+- **What it pokes.** Only owned `link` entries with `poke = true` (opt-in, default `false`, `link` only: `poke` on another mode is `poke-not-link`). The set comes from `<state>/files.json`, with each source resolved through `<state>/active`. A file entry is poked when that file changes. A folder entry is poked when anything under the folder is created, modified, removed or renamed. When entries are nested, each one that contains the changed path is poked. A link that was replaced by a real file, or removed, is left alone.
+- **Ignored.** Anything with a `.git` component, and editor temporary files: names ending in `~`, `.swp`, `.swx` or `.tmp`, names starting with `.#`, vim's `4913` probe and `.DS_Store`. An event that only names ignored paths pokes nothing. Keep `poke` on config-only sources: the app's own writes inside a linked folder poke the link again.
+- **Grouping and latency.** Events are grouped, and each link is poked once after the sources have been quiet for about 200 ms. On macOS the file system events (FSEvents) can themselves lag by up to about a second under load, so allow for that on top of the window.
+- **Reload.** `dots watch` reloads its set when `files.json` or `active` changes (after `dots apply` or `dots use`), without a restart. A source that does not exist is skipped with a warning on stderr and retried at the next reload.
+- **Process.** It runs in the foreground until SIGINT or SIGTERM, then exits 0. It takes no dots lock and never writes `files.json`. It prints one line to stderr per batch (`poked 2 links`), and one per link with `-v`. On Linux, when the inotify limit is reached (`fs.inotify.max_user_watches`), it says so once, with the sysctl to raise, and keeps watching what fits. On Windows it exits with `not-implemented`: the link watcher supports macOS and Linux.
+- **Service.** You normally do not start it yourself: `dots apply` runs it as a background service while any entry has `poke`.
+- **`--list`.** Prints the watch set (each link, its resolved source, and whether the source exists) and exits 0. `dots watch --list --json` is one `dots/watch@1` document with `entries: [{ dst, src, exists }]`. `--json` without `--list` is a usage error (exit 64).
+
 ## `dots ui`
 
 A full-screen view of everything `dots status`, `todo`, `log`, `facts` and friends report, with
