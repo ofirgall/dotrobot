@@ -1133,7 +1133,21 @@ impl Provider for BrowserExtProvider {
             })
             .map(|t| t.browser)
             .collect();
-        (!missing.is_empty()).then(|| format!("not set up for {}", missing.join(", ")))
+        if !missing.is_empty() {
+            return Some(format!("not set up for {}", missing.join(", ")));
+        }
+        // Writes for a browser the package no longer targets (dropped from `browsers`, or no
+        // longer installed): reinstalling removes them.
+        let mut extra: Vec<&str> = Vec::new();
+        for w in &entry.writes {
+            let wanted = targets
+                .iter()
+                .any(|t| w.browser == t.browser && w.id == t.id && w.kind == kind);
+            if !wanted && !extra.contains(&w.browser.as_str()) {
+                extra.push(&w.browser);
+            }
+        }
+        (!extra.is_empty()).then(|| format!("still set up for {}", extra.join(", ")))
     }
 
     fn pending_restart(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {

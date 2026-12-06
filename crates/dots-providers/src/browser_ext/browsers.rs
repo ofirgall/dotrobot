@@ -97,10 +97,21 @@ impl Machine<'_> {
         }
     }
 
-    /// Is the browser on this machine: its application, or a profile directory it created.
+    /// Is the browser on this machine: its application, or a profile it created. An empty
+    /// user data directory is not enough: other apps create it (1Password writes its native
+    /// messaging host under `Microsoft Edge/` whether or not Edge was ever installed).
     pub fn present(&self, browser: &str) -> bool {
-        self.profile_root(browser).is_dir()
-            || self.app_candidates(browser).iter().any(|p| p.exists())
+        self.app_candidates(browser).iter().any(|p| p.exists()) || self.has_profile_data(browser)
+    }
+
+    /// Does the browser's user data directory hold profile data the browser itself writes.
+    fn has_profile_data(&self, browser: &str) -> bool {
+        let root = self.profile_root(browser);
+        if is_chromium(browser) {
+            root.join("Local State").is_file() || !chromium_profiles(&root).is_empty()
+        } else {
+            root.join("profiles.ini").is_file()
+        }
     }
 
     fn app_candidates(&self, browser: &str) -> Vec<PathBuf> {

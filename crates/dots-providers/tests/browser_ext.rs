@@ -614,6 +614,47 @@ fn a_browser_added_later_makes_the_install_stale() {
 }
 
 #[test]
+fn a_browser_dropped_from_the_list_makes_the_install_stale_and_reinstall_removes_its_file() {
+    let sb = Sandbox::new();
+    empty_chromium_profile(&mac_chrome(&sb));
+    empty_chromium_profile(&mac_brave(&sb));
+    let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+    let p = sb.provider("macos");
+    install(&p, &ctx, spec("vimium", &[("chrome", VIMIUM)]));
+    let brave_file = mac_brave(&sb)
+        .join("External Extensions")
+        .join(format!("{VIMIUM}.json"));
+    assert!(brave_file.exists());
+    let narrowed = spec("vimium", &[("chrome", VIMIUM), ("browsers", "chrome")]);
+    assert_eq!(
+        p.stale_reason(&ctx, &narrowed).as_deref(),
+        Some("still set up for brave")
+    );
+    install(&p, &ctx, narrowed.clone());
+    assert!(!brave_file.exists());
+    assert_eq!(p.stale_reason(&ctx, &narrowed), None);
+}
+
+#[test]
+fn an_empty_user_data_dir_is_not_an_installed_browser() {
+    // 1Password creates `Microsoft Edge/NativeMessagingHosts` on a Mac without Edge.
+    let sb = Sandbox::new();
+    empty_chromium_profile(&mac_chrome(&sb));
+    let edge = sb.home().join("Library/Application Support/Microsoft Edge");
+    write(
+        &edge.join("NativeMessagingHosts/com.1password.1password.json"),
+        "{}",
+    );
+    let ctx = sb.ctx(Arc::new(RecordingRunner::new()));
+    let p = sb.provider("macos");
+    assert!(!p.browser_present(&ctx, "edge"));
+    install(&p, &ctx, spec("vimium", &[("chrome", VIMIUM)]));
+    assert!(!edge.join("External Extensions").exists());
+    write(&edge.join("Local State"), "{}");
+    assert!(p.browser_present(&ctx, "edge"));
+}
+
+#[test]
 fn dry_run_writes_nothing() {
     let sb = Sandbox::new();
     empty_chromium_profile(&mac_chrome(&sb));

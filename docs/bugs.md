@@ -358,3 +358,17 @@ listing. It hid on machines that also have brew in a standard path.
 
 **Fixed:** `BrewProvider::availability` reads `HOMEBREW_PREFIX` from the process environment, like `availability_in`.
 Test: `dots-cli` `migrate` `a_brew_dependency_is_not_an_orphan` (failed on Linux, which has no standard brew).
+
+### 67. `browser-ext` writes into a browser that is not installed, and keeps writes for a dropped browser (real migration, Mac)
+
+1Password creates `~/Library/Application Support/Microsoft Edge/NativeMessagingHosts` on a Mac without Edge. `present()`
+took any user data directory as an installed browser, so every Chrome extension was also written to Edge and stayed
+`pending-restart` (`restart edge`) forever. Narrowing the package with `browsers = ["chrome"]` did not help: `stale_reason`
+only reported browsers missing a write, never writes for a browser no longer targeted, so the plan said "Nothing to do"
+and the Edge files stayed (install already removes dropped writes, it just never ran).
+
+**Fixed:** a browser is present when its application exists or its user data directory holds profile data the browser
+writes (`Local State` or a `Default`/`Profile N` directory for Chromium, `profiles.ini` for Firefox). `stale_reason`
+reports "still set up for <browser>" for a write no target wants, so apply reinstalls and removes it.
+Tests: `dots-providers` `browser_ext` `an_empty_user_data_dir_is_not_an_installed_browser`,
+`a_browser_dropped_from_the_list_makes_the_install_stale_and_reinstall_removes_its_file`.

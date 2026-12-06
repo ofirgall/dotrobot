@@ -18,6 +18,7 @@ Sharing: take bundles and packages from someone else's dots repo and keep their 
 - Forks you build from source: `[providers.git]` takes `dst`, `branch` and `build` (plus `check`, `uninstall`, `shell`, `timeout`). The clone is your working copy: dots clones or adopts it, pulls only when it is clean and on its branch, never resets it, runs `build` in it and records the built commit (`-dirty` with uncommitted changes) as the version. `dots outdated` lists it when the branch moved.
 - `[providers.cargo] branch` follows a fork branch (`cargo install --git … --branch …`); `dots outdated` lists the crate when the branch moved.
 - A `[[defaults]]` change that macOS blocks because the domain is protected (`com.apple.universalaccess` and others) now says the terminal needs Full Disk Access, instead of passing on `defaults`' misleading "Domain not found" or "Could not write domain".
+- `browser-ext` no longer takes an empty user data directory for an installed browser (1Password creates one for Edge), and a browser dropped from `browsers` (or uninstalled) makes the package stale, so apply removes the extension file it wrote there.
 - New JSON documents `dots/sources@1`, `dots/pull@1`, `dots/eject@1`, `dots/add@1` extended with `preview` and `review` (additive).
 
 ## v1.0.1
