@@ -68,10 +68,27 @@ fn run(b: &Sb, args: &[&str]) -> Out {
     run_env(b, args, &[])
 }
 
+/// A tools directory whose `launchctl` and `systemctl` do nothing and print nothing: a `poke`
+/// entry makes apply manage the watcher service, and a test must never reach the real one.
+fn fake_service_tools(b: &Sb) -> std::path::PathBuf {
+    let dir = b.tmp.path().join("tools");
+    #[cfg(unix)]
+    for tool in ["launchctl", "systemctl"] {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join(tool);
+        if !p.exists() {
+            write(&p, "#!/bin/sh\nexit 0\n");
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    dir
+}
+
 fn run_env(b: &Sb, args: &[&str], envs: &[(&str, &Path)]) -> Out {
     let o = Command::new(env!("CARGO_BIN_EXE_dots"))
         .env_clear()
         .envs(dots_testkit::system_env())
+        .env("DOTS_SYSTEM_TOOLS", fake_service_tools(b))
         .envs(envs.iter().copied())
         .env("PATH", dots_testkit::system_path())
         .env("SHELL", "/bin/zsh")
@@ -544,6 +561,15 @@ fn record_poke(b: &Sb) -> Option<bool> {
     rec.get("poke").map(|p| p.as_bool().unwrap())
 }
 
+/// `plan` has no files step for `dst`.
+#[cfg(unix)]
+fn assert_no_link_step(b: &Sb, dst: &Path) {
+    let p = json(&run(b, &["plan", "--json"]));
+    let steps = p["data"]["files"].as_array().unwrap();
+    let want = format!("~/{}", dst.file_name().unwrap().to_string_lossy());
+    assert!(steps.iter().all(|s| s["dst"] != want.as_str()), "{p}");
+}
+
 #[cfg(unix)]
 #[test]
 fn poke_added_to_an_applied_link_is_recorded_without_touching_the_link() {
@@ -558,8 +584,8 @@ fn poke_added_to_an_applied_link_is_recorded_without_touching_the_link() {
     );
 
     set_poke(&b, "poke = true\n");
-    // a flag alone is not a plan action
-    assert_eq!(run(&b, &["plan", "--check"]).code, 0);
+    // a flag alone is not a plan action for the link (the watcher's own steps are)
+    assert_no_link_step(&b, &alias);
     let o = run(&b, &["apply", "--yes", "--json"]);
     assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
     assert_eq!(record_poke(&b), Some(true));
@@ -568,7 +594,7 @@ fn poke_added_to_an_applied_link_is_recorded_without_touching_the_link() {
 
     // removing it drops the field again
     set_poke(&b, "");
-    assert_eq!(run(&b, &["plan", "--check"]).code, 0);
+    assert_no_link_step(&b, &alias);
     assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
     assert_eq!(record_poke(&b), None);
     assert_eq!(std::fs::symlink_metadata(&alias).unwrap().ino(), ino);

@@ -16,11 +16,73 @@ use dots_resolve::Resolution;
 use dots_services::{Ledger, Manager, Row, Service, Sys, Tools};
 
 use crate::context::RepoCtx;
+use crate::files_phase::RepoFiles;
 
 pub struct RepoServices<'a> {
     pub rc: &'a RepoCtx,
     pub resolution: &'a Resolution,
     pub ctx: &'a Ctx,
+    pub dirs: &'a Dirs,
+}
+
+/// The manager that runs the built-in watcher on `os`, or `None` where there is none
+/// (Windows: the entry is linked and recorded, and the service is reported as inert).
+pub fn watch_manager(os: &str) -> Option<Manager> {
+    match os {
+        "macos" => Some(Manager::Launchd),
+        "linux" => Some(Manager::SystemdUser),
+        _ => None,
+    }
+}
+
+/// The dots binary the watcher unit runs. Internal, for tests: `DOTS_WATCH_EXE` replaces the
+/// path of the running binary.
+fn watch_exe() -> PathBuf {
+    std::env::var_os("DOTS_WATCH_EXE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_exe().ok())
+        .unwrap_or_else(|| PathBuf::from("dots"))
+}
+
+/// The environment that makes `Dirs::resolve` return `dirs` again in the agent: `HOME`, and a
+/// `DOTS_<KIND>_DIR` for each directory that is not the default under it.
+fn watch_env(dirs: &Dirs) -> Vec<(String, String)> {
+    let base = Dirs::resolve(
+        None,
+        &dots_core::env::MapEnv::new().with("HOME", dirs.home.as_os_str()),
+    );
+    let mut env = vec![("HOME".to_string(), dirs.home.display().to_string())];
+    for (var, want, default) in [
+        ("DOTS_CONFIG_DIR", &dirs.config, &base.config),
+        ("DOTS_STATE_DIR", &dirs.state, &base.state),
+        ("DOTS_CACHE_DIR", &dirs.cache, &base.cache),
+        ("DOTS_DATA_DIR", &dirs.data, &base.data),
+    ] {
+        if want != default {
+            env.push((var.to_string(), want.display().to_string()));
+        }
+    }
+    env
+}
+
+/// The text of the watcher's unit under `manager`.
+pub fn watch_unit_text(manager: Manager, dirs: &Dirs) -> Option<String> {
+    dots_services::watcher::render(
+        manager,
+        &watch_exe(),
+        &watch_env(dirs),
+        &dirs.state.join("logs/watch.log"),
+    )
+}
+
+/// Where the unit text is written while planning (`<state>/gen/@dots/<file>`): the source of
+/// the owned file that deploys it.
+pub fn watch_gen_path(dirs: &Dirs, manager: Manager) -> Option<PathBuf> {
+    Some(
+        dirs.gen_dir(dots_services::watcher::OWNER)
+            .join(dots_services::watcher::unit_file(manager)?),
+    )
 }
 
 /// The user dots runs as: the `gui/<uid>` launchd domain belongs to them, whoever owns the
@@ -86,11 +148,34 @@ fn config_sources(pkg: &Package) -> Vec<PathBuf> {
     out
 }
 
-/// Fingerprint of each service's config sources, by service key.
-fn fingerprints(rc: &RepoCtx, services: &[Service]) -> BTreeMap<String, String> {
+/// The built-in watcher and the text of its unit, when a desired file has `poke` here.
+fn watcher(rc: &RepoCtx, resolution: &Resolution, dirs: &Dirs) -> Option<(Service, String)> {
+    let files = RepoFiles {
+        dirs,
+        rc,
+        resolution,
+    };
+    let ctx = files.base_ctx(&dirs.home, &dirs.state, "services");
+    let manager = files.wants_watcher(&[], &[], &ctx)?;
+    Some((
+        dots_services::watcher::service(manager)?,
+        watch_unit_text(manager, dirs)?,
+    ))
+}
+
+/// Fingerprint of each service's config sources, by service key; the built-in watcher's is the
+/// hash of its unit text.
+fn fingerprints(
+    rc: &RepoCtx,
+    services: &[Service],
+    watcher: Option<&(Service, String)>,
+) -> BTreeMap<String, String> {
     services
         .iter()
         .filter_map(|s| {
+            if let Some((w, text)) = watcher.filter(|(w, _)| w.package == s.package) {
+                return Some((w.key(), dots_services::text_hash(text)));
+            }
             let pkg = rc.repo.packages.get(&s.package)?;
             Some((
                 s.key(),
@@ -166,13 +251,16 @@ impl RepoServices<'_> {
 
 impl ServicesPhase for RepoServices<'_> {
     fn plan(&self, req: &ServicesRequest<'_>) -> Result<Vec<ServiceStep>, PlanError> {
-        let services = services_for(self.rc, self.resolution, req.packages);
+        let watcher = watcher(self.rc, self.resolution, self.dirs);
+        let mut services = services_for(self.rc, self.resolution, req.packages);
+        services.extend(watcher.iter().map(|(s, _)| s.clone()));
         name_diagnostic(&services)?;
         // Services dots enabled whose declaration is gone: their package is not in the
-        // resolution, not active, or no longer declares the service.
+        // resolution, not active, or no longer declares the service (or no file has `poke`).
         let declared: BTreeSet<String> =
             services_for(self.rc, self.resolution, &self.active_packages())
                 .iter()
+                .chain(watcher.iter().map(|(s, _)| s))
                 .map(Service::key)
                 .collect();
         let ledger = Ledger::load(req.state_dir);
@@ -188,7 +276,7 @@ impl ServicesPhase for RepoServices<'_> {
         // Config changed: the engine's packages (files that have a step), and the services
         // whose config sources differ from the fingerprint of their last converged run.
         let mut changed: BTreeSet<String> = req.changed.iter().cloned().collect();
-        changed.extend(ledger.config_changed(&fingerprints(self.rc, &services)));
+        changed.extend(ledger.config_changed(&fingerprints(self.rc, &services, watcher.as_ref())));
         let mut steps = dots_services::plan(&sys, &services, &states, &changed);
         steps.extend(dots_services::plan_teardown(&sys, &orphans, &states));
         Ok(steps
@@ -238,8 +326,10 @@ impl ServicesPhase for RepoServices<'_> {
         }
         // The config these services now run with is the new baseline (a failed one keeps the
         // old, so its restart is planned again).
-        let services = services_for(self.rc, self.resolution, req.packages);
-        for (k, h) in fingerprints(self.rc, &services) {
+        let watcher = watcher(self.rc, self.resolution, self.dirs);
+        let mut services = services_for(self.rc, self.resolution, req.packages);
+        services.extend(watcher.iter().map(|(s, _)| s.clone()));
+        for (k, h) in fingerprints(self.rc, &services, watcher.as_ref()) {
             if !failed.contains(&k) {
                 ledger.config.insert(k, h);
             }
@@ -261,11 +351,13 @@ pub fn status_rows(
         .filter(|n| resolution.get(n).is_some_and(|p| p.is_active()))
         .cloned()
         .collect();
-    let services = services_for(rc, resolution, &packages);
+    let mut services = services_for(rc, resolution, &packages);
+    let watcher = watcher(rc, resolution, dirs);
+    services.extend(watcher.iter().map(|(s, _)| s.clone()));
     if let Err(e) = name_error(&services) {
         return (Vec::new(), Vec::new(), Some(e));
     }
-    let inert: Vec<String> = packages
+    let mut inert: Vec<String> = packages
         .iter()
         .filter(|n| {
             rc.repo
@@ -276,6 +368,18 @@ pub fn status_rows(
         })
         .cloned()
         .collect();
+    // A desired `poke` where no manager runs the watcher: linked and recorded, service inert.
+    if watch_manager(&rc.m.facts.os).is_none() {
+        let files = RepoFiles {
+            dirs,
+            rc,
+            resolution,
+        };
+        let fctx = files.base_ctx(&dirs.home, &dirs.state, "status");
+        if files.poke_wanted(&[], &[], &fctx) {
+            inert.push(dots_services::watcher::OWNER.to_string());
+        }
+    }
     if services.is_empty() {
         return (Vec::new(), inert, None);
     }

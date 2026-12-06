@@ -213,8 +213,129 @@ impl RepoFiles<'_> {
     }
 
     /// Every `[[files]]` entry of `packages` resolved (conditions evaluated, layers found),
-    /// plus the entries that could not be. `apply`, `plan` and `status` all go through this.
+    /// plus the entries that could not be, plus the built-in watcher's unit (an owned `copy`
+    /// of package `@dots`) while a desired file has `poke`. `apply`, `plan` and `status` all
+    /// go through this.
     pub fn resolved_files(&self, packages: &[String], ctx: &FilesCtx) -> ResolvedFiles<'_> {
+        let mut out = self.resolve_packages(packages, ctx);
+        match self.watcher_unit(packages, &out.files, ctx) {
+            Ok(Some(f)) => out.files.push(f),
+            Ok(None) => {}
+            Err(d) => out.failures.push((
+                dots_services::watcher::OWNER.to_string(),
+                Cow::Owned(dots_model::FileEntry::default()),
+                d,
+            )),
+        }
+        out
+    }
+
+    /// Is any desired file marked `poke`? `scoped` are the resolved files of `packages`; the
+    /// other active packages with a `poke` entry are resolved too, so a targeted run agrees
+    /// with a full one.
+    pub fn poke_wanted(
+        &self,
+        packages: &[String],
+        scoped: &[dots_files::ResolvedFile],
+        ctx: &FilesCtx,
+    ) -> bool {
+        if scoped.iter().any(|f| f.poke) {
+            return true;
+        }
+        let others: Vec<String> = self
+            .resolution
+            .order
+            .iter()
+            .filter(|n| {
+                !packages.contains(*n) && self.resolution.get(n).is_some_and(|p| p.is_active())
+            })
+            .filter(|n| {
+                self.rc
+                    .repo
+                    .packages
+                    .get(*n)
+                    .is_some_and(|p| p.files.iter().any(|f| f.poke))
+            })
+            .cloned()
+            .collect();
+        !others.is_empty()
+            && self
+                .resolve_packages(&others, ctx)
+                .files
+                .iter()
+                .any(|f| f.poke)
+    }
+
+    /// The manager of the built-in watcher, when it is wanted (see [`Self::poke_wanted`]) and
+    /// this OS has one.
+    pub fn wants_watcher(
+        &self,
+        packages: &[String],
+        scoped: &[dots_files::ResolvedFile],
+        ctx: &FilesCtx,
+    ) -> Option<dots_services::Manager> {
+        let manager = crate::services_phase::watch_manager(&ctx.os)?;
+        self.poke_wanted(packages, scoped, ctx).then_some(manager)
+    }
+
+    /// The watcher's unit as an owned `copy` file of `@dots`. The text is written to
+    /// `<state>/gen/@dots/` first, because a copy reads its source while planning.
+    fn watcher_unit(
+        &self,
+        packages: &[String],
+        scoped: &[dots_files::ResolvedFile],
+        ctx: &FilesCtx,
+    ) -> Result<Option<dots_files::ResolvedFile>, Diagnostic> {
+        let Some(manager) = self.wants_watcher(packages, scoped, ctx) else {
+            return Ok(None);
+        };
+        let (Some(text), Some(gen_path), Some(file)) = (
+            crate::services_phase::watch_unit_text(manager, self.dirs),
+            crate::services_phase::watch_gen_path(self.dirs, manager),
+            dots_services::watcher::unit_file(manager),
+        ) else {
+            return Ok(None);
+        };
+        let Some(dst) = dots_services::unit_dst(manager, &ctx.home, file) else {
+            return Ok(None);
+        };
+        let write = || -> std::io::Result<()> {
+            if std::fs::read_to_string(&gen_path).is_ok_and(|t| t == text) {
+                return Ok(());
+            }
+            if let Some(d) = gen_path.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            dots_files::atomic_write(&gen_path, text.as_bytes())
+        };
+        write().map_err(|e| {
+            Diagnostic::from_code(
+                "write-failed",
+                &[
+                    ("path", &gen_path.display().to_string()),
+                    ("detail", &e.to_string()),
+                ],
+            )
+        })?;
+        Ok(Some(dots_files::ResolvedFile {
+            package: dots_services::watcher::OWNER.to_string(),
+            mode: Mode::Copy,
+            dst,
+            src: Some(gen_path),
+            layers: Vec::new(),
+            format: "text".into(),
+            kind: None,
+            template: None,
+            merge: Default::default(),
+            poke: false,
+            comment: "#".into(),
+            extras: Default::default(),
+            integrity: Some(dots_files::Policy::Enforce),
+        }))
+    }
+
+    /// [`Self::resolved_files`] without the built-in watcher unit.
+    fn resolve_packages(&self, packages: &[String], ctx: &FilesCtx) -> ResolvedFiles<'_> {
         let settings = crate::config_cmd::settings_for(self.rc);
         let mut out = ResolvedFiles::default();
         // A file several packages contribute to (`mode = "fragment"`) is assembled from every

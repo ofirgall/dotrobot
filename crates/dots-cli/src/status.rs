@@ -340,6 +340,9 @@ pub fn settings_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
         .collect()
 }
 
+/// The row of the built-in link watcher (package `@dots`) in `dots status`.
+const WATCHER_ROW: &str = "dots watcher";
+
 /// `[service]`: `running`, `stopped` or `failed`, one call per manager.
 pub fn service_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
     use dots_services::Health;
@@ -353,18 +356,29 @@ pub fn service_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
             Health::Stopped => (State::Drift, "not running".to_string()),
             Health::Failed => (State::Failed, "crashed".to_string()),
         };
-        let mut it = Item::new(Area::Services, &r.name, &r.package, state);
+        let builtin = r.package == dots_services::watcher::OWNER;
+        let name = if builtin { WATCHER_ROW } else { &r.name };
+        let mut it = Item::new(Area::Services, name, &r.package, state);
         it.provider = Some(r.manager.as_str().to_string());
         it.have = Some(r.state.run.as_str().to_string());
         it.want = Some("running".into());
         it.detail = detail;
         if state != State::Ok {
-            it.hints = vec![format!("dots apply {}", r.package)];
+            it.hints = vec![if builtin {
+                "dots apply".to_string()
+            } else {
+                format!("dots apply {}", r.package)
+            }];
         }
         items.push(it);
     }
     for package in inert {
-        let mut it = Item::new(Area::Services, &package, &package, State::NotApplicable);
+        let name = if package == dots_services::watcher::OWNER {
+            WATCHER_ROW
+        } else {
+            &package
+        };
+        let mut it = Item::new(Area::Services, name, &package, State::NotApplicable);
         it.detail = "n/a on this platform".into();
         items.push(it);
     }

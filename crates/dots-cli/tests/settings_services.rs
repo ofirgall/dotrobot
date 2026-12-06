@@ -16,6 +16,8 @@ struct Sb {
     machine: PathBuf,
     tools: PathBuf,
     fake: PathBuf,
+    /// `DOTS_WATCH_EXE` for the next runs (the path the watcher unit runs).
+    exe: std::cell::RefCell<String>,
 }
 
 fn write(p: &Path, text: &str) {
@@ -103,6 +105,7 @@ fn sandbox(pkgs: &[(&str, &str)]) -> Sb {
         machine,
         tools,
         fake,
+        exe: std::cell::RefCell::new("/opt/test/bin/dots".into()),
     }
 }
 
@@ -158,6 +161,7 @@ fn run(b: &Sb, args: &[&str]) -> Out {
         .env("DOTS_PROVIDERS", "script")
         .env("DOTS_SYSTEM_TOOLS", &b.tools)
         .env("DOTS_FAKE_DIR", &b.fake)
+        .env("DOTS_WATCH_EXE", b.exe.borrow().as_str())
         .env("HOME", b.tmp.path().join("sentinel"))
         .current_dir(b.tmp.path())
         .arg("--home")
@@ -1198,4 +1202,226 @@ fn a_logout_todo_closes_once_the_setting_reads_as_declared() {
     // and the next apply, with nothing else to do, drops it from the state
     assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
     assert_eq!(todos(&b), 0);
+}
+
+// ------------------------------------------------------------------ built-in watcher
+
+const POKE: &str = r#"
+[[files]]
+src = "files/app.conf"
+dst = "{home}/.config/app/app.conf"
+poke = true
+"#;
+
+const WATCH_RUNNING: &str =
+    "gui/501 = {\n\tservices = {\n\t\t   620      0 \tdev.dots.watch\n\t}\n}\n";
+const WATCH_CRASHED: &str =
+    "gui/501 = {\n\tservices = {\n\t\t     -      1 \tdev.dots.watch\n\t}\n}\n";
+
+fn watched() -> Sb {
+    let b = sandbox(&[("app", POKE)]);
+    write(&b.root.join("packages/app/files/app.conf"), "x=1\n");
+    b
+}
+
+fn plist(b: &Sb) -> PathBuf {
+    b.home.join("Library/LaunchAgents/dev.dots.watch.plist")
+}
+
+fn owned_services(b: &Sb) -> Vec<String> {
+    let v: Value =
+        serde_json::from_str(&std::fs::read_to_string(b.state().join("services.json")).unwrap())
+            .unwrap();
+    v["owned"].as_object().unwrap().keys().cloned().collect()
+}
+
+#[test]
+fn the_first_poke_entry_writes_the_agent_and_starts_it_after_the_files() {
+    let b = watched();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    let text = std::fs::read_to_string(plist(&b)).unwrap();
+    assert!(text.contains("<string>dev.dots.watch</string>"), "{text}");
+    assert!(
+        text.contains("<string>/opt/test/bin/dots</string>"),
+        "{text}"
+    );
+    assert!(text.contains("<string>watch</string>"), "{text}");
+    assert!(
+        text.contains(&b.state().join("logs/watch.log").display().to_string()),
+        "{text}"
+    );
+    // a regular file owned by the files ledger, not a link
+    assert!(!std::fs::symlink_metadata(plist(&b)).unwrap().is_symlink());
+    let calls = b.calls();
+    let at = |p: &str| calls.iter().position(|c| c.starts_with(p));
+    let (enable, boot, kick) = (
+        at("launchctl enable"),
+        at("launchctl bootstrap"),
+        at("launchctl kickstart"),
+    );
+    assert!(enable < boot && boot < kick && kick.is_some(), "{calls:?}");
+    // the plist was there when launchd was asked to load it
+    assert!(
+        calls.contains(&"bootstrap unit-present".to_string()),
+        "{calls:?}"
+    );
+    assert_eq!(owned_services(&b), vec!["@dots:watch"]);
+}
+
+#[test]
+fn a_repeat_apply_with_the_watcher_running_changes_nothing() {
+    let b = watched();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    b.launchctl_print(WATCH_RUNNING);
+    let p = json(&run(&b, &["plan", "--json"]));
+    assert!(p["data"]["services"].as_array().unwrap().is_empty(), "{p}");
+    assert!(p["data"]["files"].as_array().unwrap().is_empty(), "{p}");
+    b.clear_calls();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert!(
+        b.calls().iter().all(|c| c.starts_with("launchctl print")),
+        "{:?}",
+        b.calls()
+    );
+}
+
+#[test]
+fn a_changed_exe_path_restarts_the_watcher_once() {
+    let b = watched();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    b.launchctl_print(WATCH_RUNNING);
+    *b.exe.borrow_mut() = "/opt/other/bin/dots".into();
+    b.clear_calls();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    let calls = b.calls();
+    let count = |p: &str| calls.iter().filter(|c| c.starts_with(p)).count();
+    assert_eq!(count("launchctl bootout"), 1, "{calls:?}");
+    assert_eq!(count("launchctl bootstrap"), 1, "{calls:?}");
+    assert!(
+        std::fs::read_to_string(plist(&b))
+            .unwrap()
+            .contains("/opt/other/bin/dots")
+    );
+    b.clear_calls();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert!(
+        b.calls().iter().all(|c| c.starts_with("launchctl print")),
+        "{:?}",
+        b.calls()
+    );
+}
+
+#[test]
+fn removing_the_last_poke_entry_takes_the_watcher_down() {
+    let b = watched();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    b.launchctl_print(WATCH_RUNNING);
+    b.package(
+        "app",
+        "[[files]]\nsrc = \"files/app.conf\"\ndst = \"{home}/.config/app/app.conf\"\n",
+    );
+    b.clear_calls();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    let uid = real_uid();
+    let calls = b.calls();
+    assert!(
+        calls.contains(&format!("launchctl bootout gui/{uid}/dev.dots.watch")),
+        "{calls:?}"
+    );
+    assert!(!plist(&b).exists());
+    assert!(owned_services(&b).is_empty());
+    // the link itself stays
+    assert!(b.home.join(".config/app/app.conf").exists());
+}
+
+#[test]
+fn a_package_named_dots_keeps_its_own_service() {
+    let b = sandbox(&[
+        ("app", POKE),
+        (
+            "dots",
+            "[service]\nname = \"com.example.dotsd\"\nmanager = \"launchd\"\nunit = \"services/com.example.dotsd.plist\"\n",
+        ),
+    ]);
+    write(&b.root.join("packages/app/files/app.conf"), "x=1\n");
+    write(
+        &b.root
+            .join("packages/dots/services/com.example.dotsd.plist"),
+        "<plist/>",
+    );
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert_eq!(
+        owned_services(&b),
+        vec!["@dots:watch", "dots:com.example.dotsd"]
+    );
+    b.launchctl_print(
+        "gui/501 = {\n\tservices = {\n\t\t   620      0 \tdev.dots.watch\n\t\t   621      0 \tcom.example.dotsd\n\t}\n}\n",
+    );
+    b.package(
+        "app",
+        "[[files]]\nsrc = \"files/app.conf\"\ndst = \"{home}/.config/app/app.conf\"\n",
+    );
+    b.clear_calls();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    let calls = b.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.ends_with("/dev.dots.watch") && c.contains("bootout"))
+    );
+    assert!(
+        calls
+            .iter()
+            .all(|c| !c.contains("com.example.dotsd") || c.starts_with("launchctl print"))
+    );
+    assert_eq!(owned_services(&b), vec!["dots:com.example.dotsd"]);
+}
+
+#[test]
+fn status_shows_the_dots_watcher_and_fails_when_it_is_not_running() {
+    let b = watched();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    b.launchctl_print(WATCH_RUNNING);
+    let ok = run(&b, &["status", "--all", "--json"]);
+    let doc = json(&ok);
+    validate("status", &doc);
+    let it = items(&doc, "services");
+    assert_eq!(it.len(), 1, "{doc}");
+    assert_eq!(it[0]["name"], "dots watcher");
+    assert_eq!(it[0]["package"], "@dots");
+    assert_eq!(it[0]["state"], "ok");
+    assert_eq!(it[0]["have"], "running");
+    b.launchctl_print(WATCH_CRASHED);
+    b.clear_calls();
+    let bad = run(&b, &["status", "--refresh", "--json"]);
+    assert_eq!(bad.code, 2, "{}", bad.stdout);
+    let doc = json(&bad);
+    validate("status", &doc);
+    let it = items(&doc, "services");
+    assert_eq!(it[0]["state"], "failed");
+    assert_eq!(it[0]["have"], "failed");
+    assert_eq!(
+        b.calls()
+            .iter()
+            .filter(|c| c.starts_with("launchctl print"))
+            .count(),
+        1
+    );
+    // stopped (not loaded at all) is not ok either
+    b.launchctl_print("gui/501 = {\n\tservices = {\n\t}\n}\n");
+    assert_eq!(run(&b, &["status", "--refresh", "--json"]).code, 2);
+}
+
+#[test]
+fn a_repo_without_poke_has_no_watcher_row() {
+    let b = keyboard();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert!(!plist(&b).exists());
+    assert_eq!(owned_services(&b), vec!["keyboard:com.example.autolock"]);
+    let doc = json(&run(&b, &["status", "--all", "--json"]));
+    assert!(
+        items(&doc, "services")
+            .iter()
+            .all(|i| i["package"] != "@dots")
+    );
 }

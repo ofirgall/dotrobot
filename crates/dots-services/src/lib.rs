@@ -8,6 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+pub mod watcher;
+
 use dots_providers::{Cmd, Output, Runner};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -652,15 +654,23 @@ impl Ledger {
     }
 }
 
+fn eat(h: &mut u64, bytes: &[u8]) {
+    for b in bytes {
+        *h ^= u64::from(*b);
+        *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+/// The fingerprint of a generated unit's text (the same FNV-1a as [`config_hash`]).
+pub fn text_hash(text: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    eat(&mut h, text.as_bytes());
+    format!("{h:016x}")
+}
+
 /// A fingerprint of config source files (FNV-1a over each path relative to `base` and its
 /// bytes; a directory contributes everything under it, sorted). Missing paths count as such.
 pub fn config_hash(base: &Path, sources: &[PathBuf]) -> String {
-    fn eat(h: &mut u64, bytes: &[u8]) {
-        for b in bytes {
-            *h ^= u64::from(*b);
-            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
     fn walk(h: &mut u64, base: &Path, p: &Path, depth: usize) {
         let rel = p.strip_prefix(base).unwrap_or(p);
         eat(h, rel.to_string_lossy().as_bytes());

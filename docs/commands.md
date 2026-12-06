@@ -85,6 +85,15 @@ These fields exist so a person (or the `dots ui` view) can walk the repo without
 - **`dots status --all`** adds `bundles`: every bundle with `{ name, description, applies, reason, included_by, includes, packages }`. `included_by` contains `machine` when `machine.toml` lists the bundle. Each package is `{ name, applies, reason, state }`; `reason` is the plain-language reason a package does not apply here, or null.
 - **`dots facts`** adds `skipped`: the bundles and packages the repo defines that do not apply on this machine, each `{ kind: "bundle" | "package", name, reason }`.
 
+### The link watcher service
+
+While at least one desired entry has `poke = true`, `dots apply` runs `dots watch` as a background service of its own: a launchd agent on macOS (`dev.dots.watch`), `systemd --user` on Linux (`dots-watch.service`). dots generates the unit (it runs the absolute path of the `dots` binary that applied it, with `HOME` and any `DOTS_*_DIR` that differ from the defaults), owns it like any other file, and removes the service and the unit again when no entry has `poke`. Moving or upgrading the `dots` binary rewrites the unit and restarts the service once.
+
+- **Status.** `dots status` shows a `dots watcher` row in the services (package `@dots` in `--json`) with the state `running`, `stopped` or `failed`, read in the same single `launchctl print` / `systemctl` call as the other services. A desired watcher that is not running makes `status` not `ok`; `dots apply` starts it again. A repo without `poke` has no row. On Windows the entries are linked and recorded, and the row reads `n/a on this platform`.
+- **Log.** On macOS stderr goes to `~/.local/state/dots/logs/watch.log` (under `$DOTS_STATE_DIR` when set). On Linux read it with `journalctl --user -u dots-watch`.
+- **Stopping it by hand**, for example when you downgrade to a dots that does not know the service (it would leave the watcher running): `launchctl bootout gui/$UID/dev.dots.watch` on macOS, `systemctl --user disable --now dots-watch` on Linux. Delete the unit too (`~/Library/LaunchAgents/dev.dots.watch.plist`, `~/.config/systemd/user/dots-watch.service`) so it does not come back.
+- `@dots` is the owner name of services dots manages itself, so a package named `dots` with its own `[service]` is independent of the watcher.
+
 ### Cached data, `checked_at` and `--refresh`
 
 `status` and `outdated` do not ask the providers every time:

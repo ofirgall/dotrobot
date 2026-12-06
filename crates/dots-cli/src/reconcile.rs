@@ -56,11 +56,16 @@ fn hooks_phase<'a>(
 }
 
 /// The services phase: `dots-services` over the loaded repo.
-fn services_phase<'a>(p: &'a Prepared, ctx: &'a dots_providers::Ctx) -> RepoServices<'a> {
+fn services_phase<'a>(
+    p: &'a Prepared,
+    ctx: &'a dots_providers::Ctx,
+    dirs: &'a dots_core::Dirs,
+) -> RepoServices<'a> {
     RepoServices {
         rc: &p.rc,
         resolution: &p.resolution,
         ctx,
+        dirs,
     }
 }
 
@@ -334,7 +339,7 @@ pub fn plan_cmd(ctx: &Context, args: &Args, check: bool) -> Report {
     warnings.extend(p.problems.warnings.iter().cloned());
     let files = files_phase(&p, &ctx.dirs);
     let settings = settings_phase(&p, &p.pctx);
-    let services = services_phase(&p, &p.pctx);
+    let services = services_phase(&p, &p.pctx, &ctx.dirs);
     let hook_settings = crate::config_cmd::settings_for(&p.rc);
     let hooks = hooks_phase(&p, &ctx.dirs, &hook_settings);
     let scope = args.scope();
@@ -582,7 +587,7 @@ pub(crate) fn apply_inner_with(
         &ctx.dirs,
     );
     let settings = settings_phase(&p, &pctx);
-    let services = services_phase(&p, &pctx);
+    let services = services_phase(&p, &pctx, &ctx.dirs);
     let hook_settings = crate::config_cmd::settings_for(&p.rc);
     let hooks = hooks_phase(&p, &ctx.dirs, &hook_settings);
     let offers = offers_for(&p, &pctx, &upgrade.keys().cloned().collect());
