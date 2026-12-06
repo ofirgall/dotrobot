@@ -423,12 +423,18 @@ fn watch_loop(ctx: &Context) -> Report {
         });
     }
     let state = std::fs::canonicalize(&ctx.dirs.state).unwrap_or_else(|_| ctx.dirs.state.clone());
-    let watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
-        let _ = tx.send(match res {
-            Ok(ev) => Msg::Event(ev),
-            Err(e) => Msg::Error(e),
-        });
-    });
+    // Sources are already real paths. Following links inside them (inotify does by default)
+    // would report a change behind a link under the link's path, which hides a poke's own event
+    // from the loop suppression and walks into link cycles.
+    let watcher = notify::RecommendedWatcher::new(
+        move |res: notify::Result<Event>| {
+            let _ = tx.send(match res {
+                Ok(ev) => Msg::Event(ev),
+                Err(e) => Msg::Error(e),
+            });
+        },
+        notify::Config::default().with_follow_symlinks(false),
+    );
     let watcher = match watcher {
         Ok(w) => w,
         Err(e) => {
