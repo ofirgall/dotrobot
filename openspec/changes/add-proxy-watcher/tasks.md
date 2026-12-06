@@ -33,7 +33,7 @@
 
 ## 5. Release notes and integration
 
-- [ ] 5.1 Add a CHANGELOG entry under v1.1.0 (unreleased): `poke`, `dots watch`, the built-in service, `poke-not-link`, the reserved `@` prefix, `dots/watch@1`, and the downgrade note. Verify: entry present, in the style of neighbouring entries.
+- [x] 5.1 Add a CHANGELOG entry under v1.1.0 (unreleased): `poke`, `dots watch`, the built-in service, `poke-not-link`, the reserved `@` prefix, `dots/watch@1`, and the downgrade note. Verify: entry present, in the style of neighbouring entries.
 - [ ] 5.2 Run the full suite: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, and the Linux docker tests. Verify: all green, and `openspec validate add-proxy-watcher --strict` passes.
 - [ ] 5.3 Manual check on this Mac with herdr-app: set `poke = true` on its link, `dots apply`, confirm that `dots status` shows the watcher running, and that editing `packages/herdr-app/...` hot-reloads the app. Verify: observed reload, noted in the PR description.
 

@@ -19,6 +19,11 @@ Sharing: take bundles and packages from someone else's dots repo and keep their 
 - `[providers.cargo] branch` follows a fork branch (`cargo install --git … --branch …`); `dots outdated` lists the crate when the branch moved.
 - A `[[defaults]]` change that macOS blocks because the domain is protected (`com.apple.universalaccess` and others) now says the terminal needs Full Disk Access, instead of passing on `defaults`' misleading "Domain not found" or "Could not write domain".
 - `browser-ext` no longer takes an empty user data directory for an installed browser (1Password creates one for Edge), and a browser dropped from `browsers` (or uninstalled) makes the package stale, so apply removes the extension file it wrote there.
+- Link watcher, for apps that watch their config folder but do not follow symlinks (FSEvents and inotify report an edit at the real path in the repo, not at the link):
+  - `poke = true` on a `link` entry (opt-in, default off) asks dots to bump the link's own timestamp (`lutimes`, no relink) whenever its source changes, so the app sees a change at the link path and reloads. `plan` and `verify` stay clean. `poke` on any other mode is the error `poke-not-link` (load and `dots lint`). Apply records the flag in `files.json` without rewriting the link (additive; the ledger schema is unchanged).
+  - `dots watch [--list]` does the watching. It reads `files.json`, watches the real source of every poke link (recursively for folders), ignores `.git/` and editor temp files, groups changes over about 200 ms, and reloads its watch set after `apply` or `use`. `dots watch --list --json` prints `dots/watch@1`. macOS and Linux only.
+  - Apply runs it as a background service of dots' own (`dev.dots.watch` LaunchAgent, `dots-watch.service` user unit) while any entry has `poke`, and takes it down when none does. `dots status` shows a `dots watcher` row. If you downgrade dots while it runs, stop it by hand: `launchctl bootout gui/$UID/dev.dots.watch` or `systemctl --user disable --now dots-watch`.
+  - Package names starting with `@` are now rejected (`schema-name-mismatch`), because the prefix is reserved for dots' own services.
 - New JSON documents `dots/sources@1`, `dots/pull@1`, `dots/eject@1`, `dots/add@1` extended with `preview` and `review` (additive).
 
 ## v1.0.1
