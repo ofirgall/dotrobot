@@ -79,6 +79,7 @@ impl Env {
             extras: Default::default(),
             poke: false,
             integrity: None,
+            inline: None,
         }
     }
     /// Render one file with a single layer holding `text`.

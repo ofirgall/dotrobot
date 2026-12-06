@@ -104,6 +104,11 @@ pub fn build_step(file: &ResolvedFile, ctx: &FilesCtx) -> FileStep {
         }
         // Points at the application's file itself, not through the active root.
         Mode::Reverse => step.link_target = file.src.clone(),
+        Mode::Copy if file.inline.is_some() => {
+            let b = file.inline.clone().unwrap_or_default();
+            step.sha256 = Some(sha256_hex(&b));
+            step.content = Some(b);
+        }
         Mode::Copy => match read(file.src.as_deref().unwrap_or(Path::new(""))) {
             Ok(b) => {
                 step.sha256 = Some(sha256_hex(&b));

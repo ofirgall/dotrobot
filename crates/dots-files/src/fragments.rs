@@ -83,6 +83,7 @@ fn compose(dst: PathBuf, mut parts: Vec<ResolvedFile>) -> ResolvedFile {
             parts,
         },
         integrity,
+        inline: None,
     }
 }
 

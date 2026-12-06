@@ -73,6 +73,9 @@ pub struct FilesRequest<'a> {
     pub home: &'a Path,
     pub state_dir: &'a Path,
     pub dry_run: bool,
+    /// Services are planned in this run: the built-in watcher's unit file (owned by `@dots`)
+    /// is only added or removed together with its service, never on its own (`--files-only`).
+    pub watcher: bool,
 }
 
 /// The outcome of one applied step, reported as soon as it is done so state and journal stay

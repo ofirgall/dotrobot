@@ -61,6 +61,9 @@ pub struct ResolvedFile {
     /// The package's `integrity = "warn" | "enforce"`; `None` takes the default for the kind of
     /// file (see [`ResolvedFile::policy`]).
     pub integrity: Option<Policy>,
+    /// The content of a `copy` that has no source file (the built-in watcher's unit): carried
+    /// in memory, so planning writes nothing.
+    pub inline: Option<Vec<u8>>,
 }
 
 /// What a changed deployed file means (ARCHITECTURE 6.6).

@@ -440,6 +440,7 @@ pub fn plan(inp: &Inputs<'_>, run_id: &str) -> Result<Plan, Vec<Diagnostic>> {
             home: &inp.dirs.home,
             state_dir: &inp.dirs.state,
             dry_run: true,
+            watcher: !inp.scope.files_only,
         };
         plan.files = inp.files.plan(&req).map_err(|e| {
             vec![Diagnostic::from_code(
@@ -456,6 +457,7 @@ pub fn plan(inp: &Inputs<'_>, run_id: &str) -> Result<Plan, Vec<Diagnostic>> {
             home: &inp.dirs.home,
             state_dir: &inp.dirs.state,
             dry_run: true,
+            watcher: !inp.scope.files_only,
         };
         plan.files = inp.files.plan(&req).map_err(|e| {
             vec![Diagnostic::from_code(

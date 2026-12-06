@@ -45,25 +45,20 @@ fn watch_exe() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("dots"))
 }
 
-/// The environment that makes `Dirs::resolve` return `dirs` again in the agent: `HOME`, and a
-/// `DOTS_<KIND>_DIR` for each directory that is not the default under it.
+/// The environment that makes `Dirs::resolve` return `dirs` again in the agent: `HOME` and all
+/// four `DOTS_<KIND>_DIR`, always (a systemd user manager may have `XDG_*` set differently
+/// from the shell that ran `dots apply`).
 fn watch_env(dirs: &Dirs) -> Vec<(String, String)> {
-    let base = Dirs::resolve(
-        None,
-        &dots_core::env::MapEnv::new().with("HOME", dirs.home.as_os_str()),
-    );
-    let mut env = vec![("HOME".to_string(), dirs.home.display().to_string())];
-    for (var, want, default) in [
-        ("DOTS_CONFIG_DIR", &dirs.config, &base.config),
-        ("DOTS_STATE_DIR", &dirs.state, &base.state),
-        ("DOTS_CACHE_DIR", &dirs.cache, &base.cache),
-        ("DOTS_DATA_DIR", &dirs.data, &base.data),
-    ] {
-        if want != default {
-            env.push((var.to_string(), want.display().to_string()));
-        }
-    }
-    env
+    [
+        ("HOME", &dirs.home),
+        ("DOTS_CONFIG_DIR", &dirs.config),
+        ("DOTS_STATE_DIR", &dirs.state),
+        ("DOTS_CACHE_DIR", &dirs.cache),
+        ("DOTS_DATA_DIR", &dirs.data),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.display().to_string()))
+    .collect()
 }
 
 /// The text of the watcher's unit under `manager`.
@@ -73,15 +68,6 @@ pub fn watch_unit_text(manager: Manager, dirs: &Dirs) -> Option<String> {
         &watch_exe(),
         &watch_env(dirs),
         &dirs.state.join("logs/watch.log"),
-    )
-}
-
-/// Where the unit text is written while planning (`<state>/gen/@dots/<file>`): the source of
-/// the owned file that deploys it.
-pub fn watch_gen_path(dirs: &Dirs, manager: Manager) -> Option<PathBuf> {
-    Some(
-        dirs.gen_dir(dots_services::watcher::OWNER)
-            .join(dots_services::watcher::unit_file(manager)?),
     )
 }
 
@@ -380,12 +366,34 @@ pub fn status_rows(
             inert.push(dots_services::watcher::OWNER.to_string());
         }
     }
-    if services.is_empty() {
+    // The watcher is shown while it is desired or still owned: a leftover one (the last `poke`
+    // is gone, apply has not run) is still running and will be taken down.
+    let leftover: Vec<Service> = if watcher.is_none() {
+        let key = format!(
+            "{}:{}",
+            dots_services::watcher::OWNER,
+            dots_services::watcher::NAME
+        );
+        Ledger::load(&dirs.state)
+            .owned
+            .get(&key)
+            .and_then(|o| o.service())
+            .into_iter()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if services.is_empty() && leftover.is_empty() {
         return (Vec::new(), inert, None);
     }
     let s = sys(ctx, &dirs.home);
-    match dots_services::observe(&s, &services) {
-        Ok(states) => (dots_services::status(&services, &states), inert, None),
+    let all: Vec<Service> = services.iter().chain(&leftover).cloned().collect();
+    match dots_services::observe(&s, &all) {
+        Ok(states) => {
+            let mut rows = dots_services::status(&services, &states);
+            rows.extend(dots_services::status_leftover(&leftover, &states));
+            (rows, inert, None)
+        }
         Err(e) => (Vec::new(), inert, Some(e)),
     }
 }
