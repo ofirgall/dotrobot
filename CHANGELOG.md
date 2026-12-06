@@ -24,6 +24,7 @@ Sharing: take bundles and packages from someone else's dots repo and keep their 
   - `dots watch [--list]` does the watching. It reads `files.json`, watches the real source of every poke link (recursively for folders), ignores `.git/` and editor temp files, groups changes over about 200 ms, and reloads its watch set after `apply` or `use`. `dots watch --list --json` prints `dots/watch@1`. macOS and Linux only.
   - Apply runs it as a background service of dots' own (`dev.dots.watch` LaunchAgent, `dots-watch.service` user unit) while any entry has `poke`, and takes it down when none does. `dots status` shows a `dots watcher` row. If you downgrade dots while it runs, stop it by hand: `launchctl bootout gui/$UID/dev.dots.watch` or `systemctl --user disable --now dots-watch`.
   - Package names starting with `@` are now rejected (`schema-name-mismatch`), because the prefix is reserved for dots' own services.
+- A repo whose `requires_dots` this dots does not meet now fails with `dots-too-old` even when it also uses keys this dots does not know (before, the unknown key was reported and the version requirement was never reached). Bump `requires_dots` when the repo starts using a new key.
 - New JSON documents `dots/sources@1`, `dots/pull@1`, `dots/eject@1`, `dots/add@1` extended with `preview` and `review` (additive).
 
 ## v1.0.1

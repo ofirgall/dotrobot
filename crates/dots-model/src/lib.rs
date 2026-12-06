@@ -38,7 +38,7 @@ pub use follow::{
 pub use load::SUPPORTED_SCHEMA;
 pub use machine::MachineConfig;
 pub use manual::{After, ManualAction, NativeCheck, Requires};
-pub use repo::{LoadErrors, Loaded, Repo};
+pub use repo::{LoadErrors, Loaded, Repo, check_dots_version_early};
 pub use schema::escapes_package;
 pub use setting::DeclProblem;
 pub use spans::Spans;

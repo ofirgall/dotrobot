@@ -328,6 +328,15 @@ pub fn load_repo_with(
         Err(LoadErrors { errors, warnings }) => {
             let mut w = m.warnings;
             w.extend(warnings);
+            // A repo for a newer dots fails on what this dots does not understand: say that.
+            if let Some(d) =
+                dots_model::check_dots_version_early(&m.root, env!("CARGO_PKG_VERSION"))
+            {
+                if !ctx.any_dots_version {
+                    return Err((vec![d], w));
+                }
+                w.push(d);
+            }
             Err((errors, w))
         }
     }

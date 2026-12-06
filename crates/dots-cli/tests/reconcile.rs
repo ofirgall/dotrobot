@@ -279,6 +279,28 @@ fn a_repo_for_a_newer_dots_stops_every_command_but_version_and_doctor() {
     assert!(d["data"].is_object(), "doctor reports: {d}");
 }
 
+/// A repo for a newer dots usually uses keys this dots does not know: the error is still
+/// `dots-too-old`, not the unknown key.
+#[test]
+fn a_repo_for_a_newer_dots_with_unknown_keys_says_upgrade() {
+    let b = sandbox(&[("hello", "", &touch("hello"))]);
+    write(
+        &b.tmp.path().join("repo/dots.toml"),
+        "schema = 1\nname = \"t\"\nrequires_dots = \">=99.0\"\n",
+    );
+    let pkg = b.tmp.path().join("repo/packages/hello/package.toml");
+    let text = std::fs::read_to_string(&pkg).unwrap();
+    write(&pkg, &format!("{text}\nfrom_the_future = true\n"));
+    for args in [&["status"][..], &["apply", "--yes"], &["lint"]] {
+        let mut a = args.to_vec();
+        a.push("--json");
+        let d = json(&run(&b, &a));
+        assert_eq!(d["errors"][0]["code"], "dots-too-old", "{args:?}: {d}");
+        assert_eq!(d["errors"].as_array().unwrap().len(), 1, "{args:?}: {d}");
+    }
+    assert!(!b.home.join("hello.installed").exists());
+}
+
 #[test]
 fn apply_dry_run_changes_nothing() {
     let b = sandbox(&[("hello", "", &touch("hello"))]);

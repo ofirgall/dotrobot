@@ -88,6 +88,16 @@ impl Repo {
     }
 }
 
+/// `dots-too-old` read from `dots.toml` alone, for a repo that does not load: a repo written
+/// for a newer dots usually fails on a key this dots does not know, and "upgrade dots" is the
+/// error worth showing then, not the unknown key.
+pub fn check_dots_version_early(root: &Path, current: &str) -> Option<Diagnostic> {
+    let text = std::fs::read_to_string(root.join("dots.toml")).ok()?;
+    let doc: toml_edit::DocumentMut = text.parse().ok()?;
+    let req = doc.get("requires_dots")?.as_str()?;
+    crate::version::check_requires_dots(req, current, "dots.toml")
+}
+
 impl RepoManifest {
     /// `dots-too-old` when `requires_dots` is not met by the running dots version.
     pub fn check_dots_version(&self, current: &str) -> Option<Diagnostic> {
