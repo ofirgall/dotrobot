@@ -118,12 +118,21 @@ fn verdict(p: &Prepared, offers: &LiveOffers<'_>, name: &str, into_spec: bool) -
 
     if tip {
         // A plugin keeps its version across commits: the registry's commit is what moves.
-        return match (&offered, &inst.source) {
-            (Some(o), Some(s)) if !dots_engine::branch_outdated(s, o) => {
+        // `inst.source` is the reference dir's commit; another config dir may still be behind,
+        // so the provider is asked about every dir (its answer wins when it has one).
+        let every_dir = offered.as_deref().and_then(|o| {
+            p.registry
+                .get_for(&choice.id, name)
+                .and_then(|prov| prov.at_commit(&p.pctx, &spec, o))
+        });
+        return match (&offered, &inst.source, every_dir) {
+            (Some(_), _, Some(true)) => Verdict::Skip("already at the newest commit".into()),
+            (Some(o), _, Some(false)) => mv(None, Some(o.clone())),
+            (Some(o), Some(s), None) if !dots_engine::branch_outdated(s, o) => {
                 Verdict::Skip("already at the newest commit".into())
             }
-            (Some(o), _) => mv(None, Some(o.clone())),
-            (None, _) => Verdict::Skip("the newest commit could not be determined".into()),
+            (Some(o), _, None) => mv(None, Some(o.clone())),
+            (None, _, _) => Verdict::Skip("the newest commit could not be determined".into()),
         };
     }
     if dots_engine::follows_branch(&spec) {

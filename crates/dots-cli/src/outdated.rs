@@ -37,7 +37,11 @@ pub(crate) fn refresh(
 ) {
     let now = now_secs();
     let mut by_provider: BTreeMap<&str, Vec<&LatestRequest>> = BTreeMap::new();
-    for r in reqs {
+    // A `github` plugin's latest is a commit only `dots upgrade` asks for (an `ls-remote`).
+    for r in reqs
+        .iter()
+        .filter(|r| !dots_engine::latest_unknowable(&r.spec))
+    {
         by_provider.entry(&r.provider).or_default().push(r);
     }
     let mut jobs: Vec<Job> = Vec::new();

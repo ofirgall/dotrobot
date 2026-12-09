@@ -861,6 +861,16 @@ fn check_min_rev(
 /// marketplace offers (`git ls-remote`). Never set by `apply`.
 pub const UPGRADE_TO: &str = "upgrade_to";
 
+/// Does this dir have the plugin from the declared source at a commit other than `tip`?
+fn behind_tip(e: &DirEval, s: &DirState, id: &str, tip: &str) -> bool {
+    e.plugin_installed
+        && e.registration == Registration::Matches
+        && s.plugins
+            .get(id)
+            .and_then(|p| p.commit.as_deref())
+            .is_none_or(|c| commits_differ(c, tip))
+}
+
 /// How [`ClaudePluginProvider::move_to_tip`] ended.
 enum Moved {
     Done,
@@ -1239,16 +1249,8 @@ impl ClaudePluginProvider {
                 Some(Source::Github { .. })
             )
         });
-        let at_other_commit = |e: &DirEval, s: &DirState| {
-            tip.is_some_and(|t| {
-                e.plugin_installed
-                    && e.registration == Registration::Matches
-                    && s.plugins
-                        .get(&id)
-                        .and_then(|p| p.commit.as_deref())
-                        .is_none_or(|c| commits_differ(c, t))
-            })
-        };
+        let at_other_commit =
+            |e: &DirEval, s: &DirState| tip.is_some_and(|t| behind_tip(e, s, &id, t));
         let mut tip_dirs: Vec<PathBuf> = Vec::new();
         for (e, state) in evals.iter().zip(&states) {
             let to_tip = at_other_commit(e, state);
@@ -1602,6 +1604,21 @@ impl Provider for ClaudePluginProvider {
         let (wanted, evals) = self.evaluation(ctx, spec)?;
         let r = reasons(&evals, &wanted, &ctx.home);
         (!r.is_empty()).then(|| r.join("; "))
+    }
+
+    /// Every config dir that has the plugin from the declared source is at `commit`.
+    fn at_commit(&self, ctx: &Ctx, spec: &Spec, commit: &str) -> Option<bool> {
+        let wanted = Wanted::from_spec(spec, &ctx.home).ok()?;
+        let bin = self.resolved(ctx)?;
+        let states = self.states(ctx, &bin).ok()?;
+        let evals = evaluate(&states, &wanted);
+        let id = id_of(spec);
+        Some(
+            !evals
+                .iter()
+                .zip(&states)
+                .any(|(e, s)| behind_tip(e, s, &id, commit)),
+        )
     }
 
     /// The registry commit of `~/.claude` when it is one of the config dirs, else of the first.

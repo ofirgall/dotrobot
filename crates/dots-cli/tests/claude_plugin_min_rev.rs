@@ -22,6 +22,26 @@ struct Sb {
     commits: Vec<String>,
 }
 
+/// A Claude config dir with the plugin installed at `commit`.
+fn seed_dir(dir: &std::path::Path, commit: &str) {
+    std::fs::create_dir_all(dir.join("fake")).unwrap();
+    std::fs::create_dir_all(dir.join("plugins")).unwrap();
+    std::fs::write(dir.join("fake/market"), "github o/r\n").unwrap();
+    std::fs::write(dir.join("fake/plugins"), "pm@mk 1.0.0\n").unwrap();
+    std::fs::write(
+        dir.join("plugins/installed_plugins.json"),
+        format!(
+            r#"{{"version":2,"plugins":{{"pm@mk":[{{"scope":"user","gitCommitSha":"{commit}"}}]}}}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("settings.json"),
+        "{\n  \"enabledPlugins\": {\n    \"pm@mk\": true\n  }\n}\n",
+    )
+    .unwrap();
+}
+
 fn sandbox(installed: usize) -> Sb {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
@@ -38,24 +58,7 @@ fn sandbox(installed: usize) -> Sb {
         })
         .collect();
     // `~/.claude` has the plugin installed at `commits[installed]`.
-    let dir = home.join(".claude");
-    std::fs::create_dir_all(dir.join("fake")).unwrap();
-    std::fs::create_dir_all(dir.join("plugins")).unwrap();
-    std::fs::write(dir.join("fake/market"), "github o/r\n").unwrap();
-    std::fs::write(dir.join("fake/plugins"), "pm@mk 1.0.0\n").unwrap();
-    std::fs::write(
-        dir.join("plugins/installed_plugins.json"),
-        format!(
-            r#"{{"version":2,"plugins":{{"pm@mk":[{{"scope":"user","gitCommitSha":"{}"}}]}}}}"#,
-            commits[installed]
-        ),
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("settings.json"),
-        "{\n  \"enabledPlugins\": {\n    \"pm@mk\": true\n  }\n}\n",
-    )
-    .unwrap();
+    seed_dir(&home.join(".claude"), &commits[installed]);
     let repo = GitRepo::init(&tmp.path().join("repo"));
     repo.write("dots.toml", "schema = 1\nname = \"t\"\n");
     repo.write(
@@ -116,6 +119,33 @@ fn run_env(b: &Sb, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
             String::from_utf8_lossy(&o.stderr)
         ),
     )
+}
+
+/// A `git` in the sandbox home's `.nix-profile/bin` (the first place dots looks for git) that
+/// logs every call to `<tmp>/git.log` and runs the real one.
+fn install_git_shim(b: &Sb) {
+    let real = std::env::split_paths(&dots_testkit::system_path())
+        .map(|d| d.join("git"))
+        .find(|g| g.is_file())
+        .expect("git on PATH");
+    let shim = b.home.join(".nix-profile/bin/git");
+    std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+        b.tmp.path().join("git.log").display(),
+        real.display()
+    );
+    std::fs::write(&shim, script).unwrap();
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// How many `git ls-remote` calls the commands so far made.
+fn ls_remote_calls(b: &Sb) -> usize {
+    std::fs::read_to_string(b.tmp.path().join("git.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.contains("ls-remote"))
+        .count()
 }
 
 fn package(b: &Sb) -> String {
@@ -236,6 +266,63 @@ fn upgrade_moves_a_github_plugin_to_the_marketplace_tip() {
         "{out}"
     );
 
+    let (code, out) = run_env(&b, &["upgrade", "pm"], &env);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("already at the newest commit"), "{out}");
+}
+
+#[test]
+fn outdated_and_plan_never_ask_the_remote_for_the_tip() {
+    let b = sandbox(1);
+    install_git_shim(&b);
+    let env = [("FAKE_TIP", b.commits[2].as_str())];
+    for args in [
+        &["outdated", "--refresh"][..],
+        &["outdated"],
+        &["plan", "--json"],
+        &["status"],
+    ] {
+        let (_, out) = run_env(&b, args, &env);
+        assert_eq!(ls_remote_calls(&b), 0, "{args:?}: {out}");
+    }
+    // The shim does see `dots upgrade`'s lookup.
+    let (code, out) = run_env(&b, &["upgrade", "pm"], &env);
+    assert_eq!(code, 0, "{out}");
+    assert!(ls_remote_calls(&b) > 0, "{out}");
+}
+
+#[test]
+fn upgrade_moves_only_the_config_dir_that_is_behind() {
+    let b = sandbox(2);
+    let second = b.home.join(".cswap");
+    seed_dir(&second, &b.commits[1]);
+    std::fs::write(
+        &b.machine,
+        std::fs::read_to_string(&b.machine).unwrap().replace(
+            "config_dirs = [\"~/.claude\"]",
+            "config_dirs = [\"~/.claude\", \"~/.cswap\"]",
+        ),
+    )
+    .unwrap();
+    let tip = b.commits[2].clone();
+    let env = [("FAKE_TIP", tip.as_str())];
+    let commit_of = |dir: &std::path::Path| {
+        let v: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("plugins/installed_plugins.json")).unwrap(),
+        )
+        .unwrap();
+        v["plugins"]["pm@mk"][0]["gitCommitSha"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    // `~/.claude` is at the tip, `~/.cswap` is behind: the upgrade moves the behind dir.
+    let (code, out) = run_env(&b, &["upgrade", "pm"], &env);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("already at the newest commit"), "{out}");
+    assert_eq!(commit_of(&second), tip, "{out}");
+    assert_eq!(installed_commit(&b), tip, "{out}");
+    // Both are at the tip now.
     let (code, out) = run_env(&b, &["upgrade", "pm"], &env);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("already at the newest commit"), "{out}");

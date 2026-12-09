@@ -1026,7 +1026,8 @@ fn plan_packages(
                 .and_then(|l| l.upgrade.get(name))
                 .and_then(|t| t.to.clone())
         {
-            spec.opts.insert("upgrade_to".into(), to);
+            spec.opts
+                .insert(dots_providers::claude_plugin::UPGRADE_TO.into(), to);
         }
         let op = Op {
             kind: op_kind,

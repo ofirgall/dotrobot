@@ -396,6 +396,14 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// Is every copy of the package `spec` declares (every claude config dir) at `commit`?
+    /// `None` when it cannot be told or the provider keeps one copy; `dots upgrade` then
+    /// compares [`Installed::source`] instead. Must read local state only.
+    fn at_commit(&self, ctx: &Ctx, spec: &Spec, commit: &str) -> Option<bool> {
+        let _ = (ctx, spec, commit);
+        None
+    }
+
     /// A note for the plan about a step this package already has (an upgrade the version rules
     /// decided), when something about how it will run is worth saying before the user confirms
     /// (a git working copy that will be built as it is, not pulled). Must read local state only.

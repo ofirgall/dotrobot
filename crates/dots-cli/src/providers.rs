@@ -414,6 +414,9 @@ impl dots_providers::Provider for Shared {
     ) -> Option<bool> {
         self.0.commit_on_remote(ctx, spec, commit, branch)
     }
+    fn at_commit(&self, ctx: &Ctx, spec: &dots_providers::Spec, commit: &str) -> Option<bool> {
+        self.0.at_commit(ctx, spec, commit)
+    }
     fn step_note(&self, ctx: &Ctx, spec: &dots_providers::Spec) -> Option<String> {
         self.0.step_note(ctx, spec)
     }
@@ -1424,6 +1427,7 @@ impl LiveOffers<'_> {
                     for c in self.candidates.iter().filter(|c| {
                         c.provider == provider
                             && !self.registry.has_scoped(provider, &c.pkg)
+                            && !dots_engine::latest_unknowable(&c.spec)
                             && !self
                                 .seen
                                 .borrow()
