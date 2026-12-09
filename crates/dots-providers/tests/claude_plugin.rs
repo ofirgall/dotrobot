@@ -30,6 +30,10 @@ struct Fake {
     rewrite: bool,
     /// The commit `plugin update` records in the registry (the marketplace's tip), if any.
     update_to: Arc<Mutex<Option<String>>>,
+    /// `plugin update` changes nothing (the real CLI compares versions, so a newer commit under
+    /// the same version is "already at the latest version"); an install still lands on the
+    /// marketplace's commit.
+    update_noop: bool,
     /// `plugin marketplace update` fails (the marketplace cannot be fetched).
     market_update_fails: bool,
 }
@@ -145,6 +149,10 @@ impl Runner for Fake {
                 reg.plugins
                     .entry(id.to_string())
                     .or_insert_with(|| "1.0.0".into());
+                // Like the real CLI, an install records the marketplace's current commit.
+                if let Some(c) = self.update_to.lock().unwrap().as_ref() {
+                    set_commit(Path::new(&dir), id, c);
+                }
                 Ok(Output::ok("installed\n"))
             }
             ["plugin", "marketplace", "update", name] => {
@@ -154,6 +162,9 @@ impl Runner for Fake {
                 }
                 Ok(Output::ok("refreshed\n"))
             }
+            ["plugin", "update", _] if self.update_noop => {
+                Ok(Output::ok("already at the latest version (1.0.0)\n"))
+            }
             ["plugin", "update", id] => {
                 if let Some(c) = self.update_to.lock().unwrap().as_ref() {
                     set_commit(Path::new(&dir), id, c);
@@ -161,7 +172,7 @@ impl Runner for Fake {
                 reg.plugins.insert(id.to_string(), "2.0.0".into());
                 Ok(Output::ok("updated\n"))
             }
-            ["plugin", "uninstall", id] => {
+            ["plugin", "uninstall", id] | ["plugin", "uninstall", id, "--keep-data"] => {
                 reg.plugins.remove(*id);
                 Ok(Output::ok("uninstalled\n"))
             }
@@ -739,6 +750,44 @@ fn upgrade_refreshes_the_marketplace_then_updates_the_plugin() {
         [
             ".claude plugin marketplace update mk",
             ".claude plugin update reached@mk"
+        ]
+    );
+    forget_state();
+    assert_eq!(w.provider.stale_reason(&w.ctx, &want), None);
+}
+
+#[test]
+fn upgrade_reinstalls_when_update_keeps_the_commit() {
+    // `plugin update` sees the same version and does nothing; the marketplace's tip is newer.
+    let handle = Arc::new(Mutex::new(None));
+    let (w, o) = behind_world(
+        "samever",
+        Fake {
+            update_to: handle.clone(),
+            update_noop: true,
+            ..Fake::default()
+        },
+    );
+    install_at(&w, &[(".claude", &o.ids[0]), ("p1", &o.ids[2])], "samever");
+    *handle.lock().unwrap() = Some(o.ids[2].clone());
+    let want = min_spec("samever", c7(&o.ids[1]));
+    let out = run(
+        &w,
+        op(OpKind::Upgrade, want.clone()),
+        std::slice::from_ref(&want),
+    );
+    assert!(
+        out.success,
+        "{:?}",
+        std::fs::read_to_string(out.log.unwrap())
+    );
+    assert_eq!(
+        sequence(&w),
+        [
+            ".claude plugin marketplace update mk",
+            ".claude plugin update samever@mk",
+            ".claude plugin uninstall samever@mk --keep-data",
+            ".claude plugin install samever@mk --scope user"
         ]
     );
     forget_state();

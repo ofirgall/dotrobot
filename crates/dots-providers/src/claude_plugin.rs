@@ -1237,7 +1237,21 @@ impl ClaudePluginProvider {
                     unrefreshed.push(e.dir.clone());
                     continue;
                 }
+                let before = Self::commit_in(ctx, &run.bin, &e.dir, &id);
                 if !run.call(&e.dir, false, &["plugin", "update", &id])? {
+                    return Ok(false);
+                }
+                // `plugin update` compares versions: a newer commit under the same version
+                // ("already at the latest version (1.0.0)") is not installed. Reinstall from
+                // the refreshed marketplace then; `--keep-data` keeps the plugin's data dir.
+                if Self::commit_in(ctx, &run.bin, &e.dir, &id) == before
+                    && !(run.call(&e.dir, false, &["plugin", "uninstall", &id, "--keep-data"])?
+                        && run.call(
+                            &e.dir,
+                            false,
+                            &["plugin", "install", &id, "--scope", "user"],
+                        )?)
+                {
                     return Ok(false);
                 }
             }
@@ -1290,6 +1304,14 @@ impl ClaudePluginProvider {
             }
         }
         Ok(ok)
+    }
+
+    /// The registry commit of `id` in `dir`, read fresh (the per-run state is dropped first).
+    fn commit_in(ctx: &Ctx, bin: &Path, dir: &Path, id: &str) -> Option<String> {
+        forget_state();
+        dir_state(ctx, bin, dir)
+            .ok()
+            .and_then(|s| s.plugins.get(id).and_then(|p| p.commit.clone()))
     }
 
     /// Remove: uninstall in every dir that has the plugin, drop the enable entry, and

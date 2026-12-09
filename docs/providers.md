@@ -538,10 +538,13 @@ source      = { directory = "~/.claude/mods" }
   - `claude plugin install <plugin>@<marketplace> --scope user`;
   - when the marketplace is registered from another source, the plan shows an upgrade with the
     reason `marketplace <name> is registered from <registered> in <dir>, repo wants <declared>`.
-    Apply removes that registration (from dots' scope only), registers the declared source,
+    Apply registers the declared source (`marketplace add` replaces the old registration),
     installs the plugin and runs `claude plugin update`;
   - for `min_rev` (below): `claude plugin marketplace update <marketplace>` and
-    `claude plugin update <plugin>@<marketplace>`.
+    `claude plugin update <plugin>@<marketplace>`. `plugin update` compares versions, so when
+    the commit did not move (a newer commit under the same version) dots reinstalls the plugin
+    (`plugin uninstall --keep-data`, then `plugin install`), which lands on the refreshed
+    marketplace's commit.
 - **The one settings key dots writes.** `enabledPlugins.<plugin>@<marketplace>` in each dir's
   `settings.json`, set to `enabled`; the plan shows `not enabled in <dir>` (or
   `enabled in <dir>, repo disables it`) as an upgrade until it matches. The edit keeps the rest of

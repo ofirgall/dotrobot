@@ -951,9 +951,10 @@ fn plan_packages(
         // (a rebuilt git crate otherwise keeps the old rev in its row).
         if note.is_some() {
             decision.rewrite = true;
-        } else if decided.is_some() && installed.is_some() {
-            // An upgrade the version rules decided: the provider may still say how it will run
-            // (a git working copy with local edits is built as it is, not pulled).
+        } else if decided.is_some() {
+            // A step the version rules decided: the provider may still say how it will run (a
+            // git working copy with local edits is built as it is, not pulled; a claude plugin
+            // names the config dirs it will change).
             note = inp
                 .registry
                 .get_for(&choice.id, name)
