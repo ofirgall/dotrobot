@@ -339,6 +339,65 @@ impl dots_providers::Provider for Shared {
     ) -> dots_providers::Result<std::collections::BTreeMap<std::path::PathBuf, String>> {
         self.0.owner_of(ctx, paths)
     }
+    // Every method with a default is forwarded too: a wrapper that falls back to the default
+    // silently drops the script's own answer (it lost `stale_reason` and `built_commit`).
+    fn plan_with_wanted(
+        &self,
+        ops: &[dots_providers::Op],
+        wanted: &[dots_providers::Spec],
+    ) -> dots_providers::Result<Vec<dots_providers::Action>> {
+        self.0.plan_with_wanted(ops, wanted)
+    }
+    fn stale_reason(&self, ctx: &Ctx, spec: &dots_providers::Spec) -> Option<String> {
+        self.0.stale_reason(ctx, spec)
+    }
+    fn built_commit(
+        &self,
+        ctx: &Ctx,
+        spec: &dots_providers::Spec,
+    ) -> std::result::Result<dots_providers::BuiltCommit, String> {
+        self.0.built_commit(ctx, spec)
+    }
+    fn commit_contains(
+        &self,
+        ctx: &Ctx,
+        spec: &dots_providers::Spec,
+        min_rev: &str,
+        commit: &str,
+    ) -> dots_providers::Containment {
+        self.0.commit_contains(ctx, spec, min_rev, commit)
+    }
+    fn commit_on_remote(
+        &self,
+        ctx: &Ctx,
+        spec: &dots_providers::Spec,
+        commit: &str,
+        branch: &str,
+    ) -> Option<bool> {
+        self.0.commit_on_remote(ctx, spec, commit, branch)
+    }
+    fn step_note(&self, ctx: &Ctx, spec: &dots_providers::Spec) -> Option<String> {
+        self.0.step_note(ctx, spec)
+    }
+    fn pending_restart(&self, ctx: &Ctx, spec: &dots_providers::Spec) -> Option<String> {
+        self.0.pending_restart(ctx, spec)
+    }
+    fn retry_each(&self, action: &dots_providers::Action) -> Option<Vec<dots_providers::Action>> {
+        self.0.retry_each(action)
+    }
+    fn removal_collateral(
+        &self,
+        ctx: &Ctx,
+        action: &dots_providers::Action,
+    ) -> dots_providers::Result<Vec<String>> {
+        self.0.removal_collateral(ctx, action)
+    }
+    fn roots(
+        &self,
+        ctx: &Ctx,
+    ) -> dots_providers::Result<Option<std::collections::BTreeSet<String>>> {
+        self.0.roots(ctx)
+    }
 }
 
 /// Stands in for a package's script provider when its declaration cannot work (a `fetch`
