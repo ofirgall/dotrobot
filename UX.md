@@ -449,7 +449,7 @@ Commit SHAs are hyperlinks to the remote's commit page (GitHub/GitLab URL derive
 
 ### 5.1 Responsive layout
 
-Each table declares a priority for every column. As the width shrinks, low-priority columns are dropped first and then middle-truncated. Columns never wrap. Below 60 columns, rows switch to a stacked layout:
+Each table declares a priority for every column. As the width shrinks, low-priority columns are dropped first and then middle-truncated. Columns never wrap. One exception: the plan's reason column is cut with an ellipsis instead of dropped while at least 24 cells of it fit, so a planned upgrade always says why. Below 60 columns, rows switch to a stacked layout:
 
 ```
  ↑ bottom

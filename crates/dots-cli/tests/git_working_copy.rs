@@ -261,7 +261,8 @@ fn min_rev_behind_is_planned_with_its_reason_and_apply_moves_the_clone() {
     b.remote.write("f", "3");
     let third = b.remote.commit("three");
     declare_min_rev(&b, &third[..7]);
-    let (code, out, err) = run(&b, &["plan"]);
+    // Wide enough for the whole reason (a narrow terminal cuts it, see the test below).
+    let (code, out, err) = run_cols(&b, "120", &["plan"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
         out.contains(&format!(
@@ -276,6 +277,58 @@ fn min_rev_behind_is_planned_with_its_reason_and_apply_moves_the_clone() {
     assert_eq!(clone_head(&b), third);
     let (code, out, _) = run(&b, &["plan", "--check"]);
     assert_eq!(code, 0, "{out}");
+}
+
+fn run_cols(b: &Sb, cols: &str, args: &[&str]) -> (i32, String, String) {
+    let o = Command::new(env!("CARGO_BIN_EXE_dots"))
+        .env_clear()
+        .envs(dots_testkit::system_env())
+        .env("PATH", dots_testkit::system_path())
+        .env("DOTS_PROVIDERS", "git")
+        .env("HOME", b.tmp.path().join("sentinel"))
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("COLUMNS", cols)
+        .current_dir(b.tmp.path())
+        .arg("--home")
+        .arg(&b.home)
+        .arg("--machine-config")
+        .arg(&b.machine)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    (
+        o.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&o.stdout).into_owned(),
+        String::from_utf8_lossy(&o.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn min_rev_plan_row_shows_the_floor_and_keeps_the_reason_when_narrow() {
+    let (b, _, second) = sandbox("");
+    assert_eq!(run(&b, &["apply", "--yes"]).0, 0);
+    b.remote.write("f", "3");
+    let third = b.remote.commit("three");
+    declare_min_rev(&b, &third[..7]);
+    // Too narrow for the whole reason: it is cut, not dropped, and the floor stays visible.
+    let (code, out, err) = run_cols(&b, "64", &["plan"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let row = out
+        .lines()
+        .find(|l| l.contains(" app "))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(row.contains(&format!("\u{2265}{}", &third[..7])), "{row}");
+    assert!(
+        row.contains(&format!("built {} is older", &second[..7])),
+        "{row}"
+    );
+    assert!(row.chars().count() <= 64, "{row}");
+    let (_, json, _) = run(&b, &["plan", "--json"]);
+    assert!(
+        json.contains(&format!("\"min_rev\": \"{}\"", &third[..7])),
+        "{json}"
+    );
 }
 
 #[test]

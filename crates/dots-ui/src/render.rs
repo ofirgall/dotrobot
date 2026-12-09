@@ -501,6 +501,8 @@ impl<'a> Blocks<'a> {
     }
 
     fn table(&self, t: &Table) -> String {
+        /// The narrowest a last column is cut to before it is dropped instead.
+        const MIN_CUT_COLUMN: usize = 24;
         if t.rows.is_empty() {
             return String::new();
         }
@@ -558,6 +560,17 @@ impl<'a> Blocks<'a> {
             else {
                 break;
             };
+            // A column marked `cut` (a plan step's reason) is cut with an ellipsis rather than
+            // dropped when it is the last one, while enough of it stays readable.
+            let over = INDENT + lead_cols + name_w + cols_w(&kept, &col_w) - self.ui.width;
+            if kept.last() == Some(&drop)
+                && t.columns.get(drop).is_some_and(|c| c.cut)
+                && col_w[drop].saturating_sub(over) >= MIN_CUT_COLUMN
+            {
+                // Cut it now, so the name keeps its full width.
+                col_w[drop] -= over;
+                break;
+            }
             kept.retain(|i| *i != drop);
         }
         // Still too wide: the name shrinks (middle-truncated for paths), never below 8 cells.

@@ -79,12 +79,14 @@ fn file_lead(action: &str) -> Lead {
     }
 }
 
-fn version_cell(from: &Option<String>, to: &Option<String>) -> Cell {
-    match (from, to) {
-        (Some(f), Some(t)) => Cell::version(f, t),
-        (None, Some(t)) => Cell::new(t.clone(), dots_core::Style::Version),
-        (Some(f), None) => Cell::new(format!("{f} \u{2192} latest"), dots_core::Style::Plain),
-        (None, None) => Cell::muted("latest"),
+fn version_cell(from: &Option<String>, to: &Option<String>, min_rev: &Option<String>) -> Cell {
+    match (from, to, min_rev) {
+        (Some(f), Some(t), _) => Cell::version(f, t),
+        (None, Some(t), _) => Cell::new(t.clone(), dots_core::Style::Version),
+        // An upgrade to the branch tip of a package with a floor: show the floor.
+        (Some(f), None, Some(m)) => Cell::version(f, &format!("\u{2265}{m}")),
+        (Some(f), None, None) => Cell::new(format!("{f} \u{2192} latest"), dots_core::Style::Plain),
+        (None, None, _) => Cell::muted("latest"),
     }
 }
 
@@ -96,7 +98,8 @@ pub fn plan_blocks(plan: &Plan, backup_dir: &str) -> Vec<Block> {
         let mut t = Table::new()
             .styled_column("provider", 3, dots_core::Style::Muted)
             .column("version", 4)
-            .styled_column("note", 2, dots_core::Style::Muted);
+            .styled_column("note", 2, dots_core::Style::Muted)
+            .cut_last_column();
         for s in &plan.steps {
             let mut notes: Vec<&str> = Vec::new();
             if s.bootstrap {
@@ -128,7 +131,7 @@ pub fn plan_blocks(plan: &Plan, backup_dir: &str) -> Vec<Block> {
             t.push(
                 Row::new(marker, s.package.clone())
                     .cell(Cell::muted(provider))
-                    .cell(version_cell(&s.from, &s.to))
+                    .cell(version_cell(&s.from, &s.to, &s.min_rev))
                     .cell(Cell::muted(notes.join(", "))),
             );
         }
@@ -618,7 +621,7 @@ pub fn apply_report(
             };
             let mut row = Row::new(state, s.package.clone())
                 .cell(Cell::muted(s.provider.clone()))
-                .cell(version_cell(&s.from, &s.to))
+                .cell(version_cell(&s.from, &s.to, &None))
                 .cell(Cell::muted(match &s.status {
                     StepStatus::SkippedDueToDep { dependency } => format!("needs {dependency}"),
                     StepStatus::Deferred => "interactive: run it in a terminal".into(),

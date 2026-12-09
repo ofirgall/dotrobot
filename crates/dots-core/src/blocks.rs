@@ -242,6 +242,9 @@ pub struct Column {
     /// narrows. The lead and the name are never dropped.
     pub priority: u8,
     pub style: Style,
+    /// As the last column of a narrow row: cut with an ellipsis instead of dropped, while
+    /// enough of it stays readable (a plan step's reason).
+    pub cut: bool,
 }
 
 /// A state/plan row: lead, name, extra cells, then up to two fix hints.
@@ -297,6 +300,7 @@ impl Table {
             header: header.to_string(),
             priority,
             style: Style::Plain,
+            cut: false,
         });
         self
     }
@@ -306,7 +310,15 @@ impl Table {
             header: header.to_string(),
             priority,
             style,
+            cut: false,
         });
+        self
+    }
+    /// The column declared last is cut rather than dropped when the row is too wide.
+    pub fn cut_last_column(mut self) -> Self {
+        if let Some(c) = self.columns.last_mut() {
+            c.cut = true;
+        }
         self
     }
     pub fn row(mut self, r: Row) -> Self {

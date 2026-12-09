@@ -87,6 +87,9 @@ pub struct PkgStep {
     pub always_confirm: Option<String>,
     /// Why an otherwise unneeded upgrade is planned (the provider's `stale_reason`).
     pub note: Option<String>,
+    /// The package's `min_rev` (7 characters), shown as the floor of an upgrade to the
+    /// branch tip. Display only: the action never checks out this commit.
+    pub min_rev: Option<String>,
     /// Packages (with steps) that must finish first.
     pub deps: Vec<String>,
     /// Index of the batch carrying this step.
@@ -1001,6 +1004,7 @@ fn plan_packages(
         // Known only once the provider planned its actions (uv checks the target directory);
         // until then it keeps such a package apart from the ordinary ones.
         let sudo_hint = sudo.is_some() || uv_system;
+        let min_rev = spec.get("min_rev").map(|m| m[..m.len().min(7)].to_string());
         let op = Op {
             kind: op_kind,
             spec,
@@ -1022,6 +1026,7 @@ fn plan_packages(
                     bootstrap: bootstrap_targets.contains(name.as_str()),
                     always_confirm,
                     note,
+                    min_rev,
                     deps: Vec::new(),
                     batch: 0,
                     switch,

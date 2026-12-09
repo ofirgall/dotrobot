@@ -5,12 +5,13 @@ use serde_json::{Value, json};
 use crate::apply::{ApplyReport, StepStatus};
 use crate::plan::{Plan, StepKind};
 
-fn arrow(from: &Option<String>, to: &Option<String>) -> String {
-    match (from, to) {
-        (Some(f), Some(t)) => format!("{f} -> {t}"),
-        (None, Some(t)) => t.clone(),
-        (Some(f), None) => format!("{f} -> latest"),
-        (None, None) => String::new(),
+fn arrow(from: &Option<String>, to: &Option<String>, min_rev: &Option<String>) -> String {
+    match (from, to, min_rev) {
+        (Some(f), Some(t), _) => format!("{f} -> {t}"),
+        (None, Some(t), _) => t.clone(),
+        (Some(f), None, Some(m)) => format!("{f} -> >={m}"),
+        (Some(f), None, None) => format!("{f} -> latest"),
+        (None, None, _) => String::new(),
     }
 }
 
@@ -56,7 +57,7 @@ pub fn plan_text(plan: &Plan) -> String {
                 "  {:<9} {} {}  [{}]{}\n",
                 s.kind.as_str(),
                 s.package,
-                arrow(&s.from, &s.to),
+                arrow(&s.from, &s.to, &s.min_rev),
                 match s.switch.as_ref().filter(|w| w.has_copy()) {
                     Some(w) => format!("{} -> {}", w.provider, s.provider),
                     None => s.provider.clone(),
@@ -103,7 +104,7 @@ pub fn plan_text(plan: &Plan) -> String {
         out.push_str(&format!(
             "\u{26a0} downgrade {} {}\n",
             s.package,
-            arrow(&s.from, &s.to)
+            arrow(&s.from, &s.to, &s.min_rev)
         ));
     }
     let lock: Vec<_> = plan.lock.iter().filter(|l| l.shown()).collect();
@@ -255,6 +256,7 @@ fn plan_json_base(plan: &Plan) -> Value {
                 "interactive": s.interactive,
                 "bootstrap": s.bootstrap,
                 "note": s.note,
+                "min_rev": s.min_rev,
                 "batch": s.batch,
                 "after": s.deps,
             });
