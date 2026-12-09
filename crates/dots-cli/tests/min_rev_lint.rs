@@ -105,3 +105,50 @@ fn min_rev_without_a_branch_names_the_package_and_keys() {
         "{out}"
     );
 }
+
+const MODS: &str = "[providers.claude-plugin]\nmarketplace = \"ofir-mods\"\n";
+
+#[test]
+fn claude_plugin_minimum_on_a_directory_source_fails_lint() {
+    let (code, out) = lint(&[(
+        "question-frame",
+        &format!("{MODS}source = {{ directory = \"~/.claude/mods\" }}\nmin_rev = \"206f930\"\n"),
+    )]);
+    assert_ne!(code, 0, "{out}");
+    assert!(
+        out.contains("question-frame")
+            && out.contains("min_rev")
+            && out.contains("owns that directory"),
+        "{out}"
+    );
+}
+
+#[test]
+fn claude_plugin_conflicting_marketplace_sources_fail_lint() {
+    let (code, out) = lint(&[
+        (
+            "mods-gh",
+            &format!("{MODS}source = {{ github = \"ofirgall/mods\" }}\n"),
+        ),
+        (
+            "mods-dir",
+            &format!("{MODS}source = {{ directory = \"~/.claude/mods\" }}\n"),
+        ),
+    ]);
+    assert_ne!(code, 0, "{out}");
+    assert!(
+        out.contains("mods-gh") && out.contains("mods-dir") && out.contains("ofir-mods"),
+        "{out}"
+    );
+}
+
+#[test]
+fn claude_plugin_github_with_a_minimum_lints_clean() {
+    let (code, out) = lint(&[(
+        "markdown-preview",
+        "[providers.claude-plugin]\nmarketplace = \"claude-markdown-viewer\"\n\
+         source = { github = \"ofirgall/claude-markdown-viewer\" }\n\
+         min_rev = \"206f930\"\npin_on_commit = true\n",
+    )]);
+    assert_eq!(code, 0, "{out}");
+}

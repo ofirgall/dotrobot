@@ -447,8 +447,132 @@ impl Linter<'_> {
         }
     }
 
+    /// An error of the shape the schema reports (`schema-invalid-value`), for rules that need
+    /// the package name or several packages.
+    fn invalid(&mut self, pn: &str, span_key: &str, key: &str, detail: &str) {
+        let p = &self.inp.repo.packages[pn];
+        let file = format!("packages/{pn}/package.toml");
+        let at = p
+            .spans
+            .get(span_key)
+            .or_else(|| p.spans.get("providers.claude-plugin"))
+            .copied();
+        let line = at.map_or_else(String::new, |a| a.0.to_string());
+        let d = Diagnostic::from_code(
+            "schema-invalid-value",
+            &[
+                ("key", key),
+                ("detail", detail),
+                ("file", &file),
+                ("line", &line),
+                (
+                    "hint",
+                    "See the `claude-plugin` section of docs/providers.md.",
+                ),
+            ],
+        )
+        .with_provenance(prov(&format!("package:{pn}"), &file, at));
+        self.error(d);
+    }
+
+    /// `claude-plugin` declarations: `marketplace` and exactly one source kind, no `min_rev`
+    /// on a directory source, and one source per marketplace across packages.
+    fn claude_plugins(&mut self) {
+        let repo = self.inp.repo;
+        // marketplace -> (source as written, first package declaring it)
+        let mut seen: std::collections::BTreeMap<&str, (String, &str)> = Default::default();
+        for (pn, p) in &repo.packages {
+            let Some(ProviderConfig::ClaudePlugin(c)) = p.providers.get("claude-plugin") else {
+                continue;
+            };
+            let key = "providers.claude-plugin";
+            if c.marketplace.is_none() {
+                self.invalid(
+                    pn,
+                    key,
+                    &format!("{key}.marketplace"),
+                    &format!(
+                        "package `{pn}`: `marketplace` is required in `[providers.claude-plugin]`"
+                    ),
+                );
+            }
+            let skey = format!("{key}.source");
+            let src = c.source.as_ref();
+            let (gh, dir) = (
+                src.and_then(|s| s.github.as_ref()),
+                src.and_then(|s| s.directory.as_ref()),
+            );
+            let described = match (gh, dir) {
+                (Some(g), None) => Some(match src.and_then(|s| s.git_ref.as_ref()) {
+                    Some(r) => format!("github {g}@{r}"),
+                    None => format!("github {g}"),
+                }),
+                (None, Some(d)) => Some(format!("directory {}", d.trim_end_matches('/'))),
+                (None, None) => {
+                    self.invalid(
+                        pn,
+                        &skey,
+                        &skey,
+                        &format!("package `{pn}`: `source` needs one of `github` or `directory`"),
+                    );
+                    None
+                }
+                (Some(_), Some(_)) => {
+                    self.invalid(
+                        pn,
+                        &skey,
+                        &skey,
+                        &format!(
+                            "package `{pn}`: `source` cannot set both `github` and `directory`"
+                        ),
+                    );
+                    None
+                }
+            };
+            if c.source
+                .as_ref()
+                .is_some_and(|s| s.git_ref.is_some() && s.github.is_none())
+            {
+                self.invalid(
+                    pn,
+                    &skey,
+                    &skey,
+                    &format!("package `{pn}`: `ref` needs a `github` source"),
+                );
+            }
+            if dir.is_some() && gh.is_none() && (c.min_rev.is_some() || c.pin_on_commit) {
+                self.invalid(
+                    pn,
+                    &format!("{key}.min_rev"),
+                    &format!("{key}.min_rev"),
+                    &format!(
+                        "package `{pn}`: `min_rev` is not allowed on a `directory` source; \
+                         the package that owns that directory carries the minimum \
+                         (declare `requires` on it)"
+                    ),
+                );
+            }
+            if let (Some(m), Some(d)) = (&c.marketplace, described) {
+                match seen.get(m.as_str()) {
+                    Some((other, first)) if *other != d => {
+                        let detail = format!(
+                            "packages `{first}` and `{pn}` declare marketplace `{m}` \
+                             with different sources ({other} vs {d})"
+                        );
+                        self.invalid(pn, &skey, &skey, &detail);
+                    }
+                    Some(_) => {}
+                    None => {
+                        seen.insert(m, (d, pn));
+                    }
+                }
+            }
+        }
+    }
+
     fn packages(&mut self) {
         let repo = self.inp.repo;
+        self.claude_plugins();
         for (pn, p) in &repo.packages {
             if let Some(ProviderConfig::Script(s)) = p.providers.get("script")
                 && s.check.is_none()
@@ -496,6 +620,10 @@ impl Linter<'_> {
                             ("detail", "`fetch` needs a `url`"),
                             ("file", &file),
                             ("line", &line),
+                            (
+                                "hint",
+                                "Set `fetch = { url = \"https://...\", sha256 = \"...\" }`.",
+                            ),
                         ],
                     )
                     .with_provenance(prov(&format!("package:{pn}"), &file, at));

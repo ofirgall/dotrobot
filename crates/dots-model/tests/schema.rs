@@ -496,3 +496,70 @@ fn min_rev_must_be_7_to_40_hex() {
         assert!(m.contains("`min_rev") && m.contains("hex"), "{m}");
     }
 }
+
+#[test]
+fn claude_plugin_loads_a_github_and_a_directory_package() {
+    let loaded = load_provider(
+        "[providers.claude-plugin]\nplugin = \"markdown-preview\"\n\
+         marketplace = \"claude-markdown-viewer\"\n\
+         source = { github = \"ofirgall/claude-markdown-viewer\", ref = \"main\" }\n\
+         min_rev = \"206f930\"\npin_on_commit = true\nenabled = false\n",
+    )
+    .unwrap_or_else(|e| panic!("{:#?}", e.errors));
+    let ProviderConfig::ClaudePlugin(c) =
+        &loaded.value.packages["herdr"].providers["claude-plugin"]
+    else {
+        panic!()
+    };
+    assert_eq!(c.plugin.as_deref(), Some("markdown-preview"));
+    assert_eq!(c.marketplace.as_deref(), Some("claude-markdown-viewer"));
+    let s = c.source.as_ref().unwrap();
+    assert_eq!(s.github.as_deref(), Some("ofirgall/claude-markdown-viewer"));
+    assert_eq!(s.git_ref.as_deref(), Some("main"));
+    assert_eq!(c.enabled, Some(false));
+    assert_eq!(c.min_rev.as_deref(), Some("206f930"));
+    assert!(c.pin_on_commit);
+
+    let loaded = load_provider(
+        "[providers.claude-plugin]\nmarketplace = \"ofir-mods\"\n\
+         source = { directory = \"~/.claude/mods\" }\n",
+    )
+    .unwrap_or_else(|e| panic!("{:#?}", e.errors));
+    let ProviderConfig::ClaudePlugin(c) =
+        &loaded.value.packages["herdr"].providers["claude-plugin"]
+    else {
+        panic!()
+    };
+    assert_eq!(c.plugin, None);
+    assert_eq!(
+        c.source.as_ref().unwrap().directory.as_deref(),
+        Some("~/.claude/mods")
+    );
+    assert_eq!(c.enabled, None);
+}
+
+#[test]
+fn claude_plugin_min_rev_rules() {
+    let m = provider_error(
+        "[providers.claude-plugin]\nmarketplace = \"m\"\nsource = { github = \"o/r\" }\n\
+         pin_on_commit = true\n",
+    );
+    assert!(
+        m.contains("`pin_on_commit`") && m.contains("`min_rev`"),
+        "{m}"
+    );
+    let m = provider_error(
+        "[providers.claude-plugin]\nmarketplace = \"m\"\nsource = { github = \"o/r\" }\n\
+         min_rev = \"4b5811\"\n",
+    );
+    assert!(m.contains("`min_rev") && m.contains("hex"), "{m}");
+}
+
+#[test]
+fn claude_plugin_rejects_an_unknown_source_key() {
+    let e = load_provider(
+        "[providers.claude-plugin]\nmarketplace = \"m\"\nsource = { gitlab = \"o/r\" }\n",
+    )
+    .expect_err("should fail to load");
+    assert!(!e.errors.is_empty());
+}

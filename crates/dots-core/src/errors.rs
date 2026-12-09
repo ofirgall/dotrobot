@@ -277,6 +277,18 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "claude-marketplace-conflict",
+        "marketplace {marketplace} is declared from {settings} in the settings of {dir}, the package declares {declared}",
+        "Claude drops a marketplace whose registered source differs from the one the user settings declare. Make `extraKnownMarketplaces.{marketplace}` in that settings.json match the package's source, or remove the entry; dots never edits that key.",
+        []
+    ),
+    def!(
+        "claude-settings-restored",
+        "`{command}` changed {file}; dots restored its previous content",
+        "dots changes a Claude settings.json only by a claude-plugin package's own `enabledPlugins` entry. If a running Claude session saved an edit to that file during the command, make it again.",
+        []
+    ),
+    def!(
         "run-as-root",
         "dots is running under sudo (as root, for {user})",
         "Run `dots apply --with-sudo` without sudo: dots asks for the password itself and runs only the steps that need root as root. To run as root anyway, set DOTS_ALLOW_SUDO=1.",

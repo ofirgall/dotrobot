@@ -303,6 +303,7 @@ pub fn load_with(
         providers::ScriptInputs {
             tags: &rc.m.machine.tags,
             settings: &settings,
+            machine_provider: &rc.m.machine.provider,
         },
     );
     assemble(rc, registry, pctx, policy)

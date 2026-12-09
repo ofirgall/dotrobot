@@ -137,6 +137,38 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
                 s = s.opt("vsix", v);
             }
         }
+        // `plugin` is always set (default: the native name). `source_kind` is `github` or
+        // `directory` and `source` the repo or the raw path (`~` kept); `ref` only for github.
+        Some(ProviderConfig::ClaudePlugin(c)) => {
+            // `native` is the plugin id `<plugin>@<marketplace>` once the loader has set it.
+            let default = native.split_once('@').map_or(native, |(p, _)| p);
+            s = s.opt("plugin", c.plugin.as_deref().unwrap_or(default));
+            if let Some(m) = &c.marketplace {
+                s = s.opt("marketplace", m);
+            }
+            if let Some(src) = &c.source {
+                match (&src.github, &src.directory) {
+                    (Some(g), None) => {
+                        s = s.opt("source_kind", "github").opt("source", g);
+                        if let Some(r) = &src.git_ref {
+                            s = s.opt("ref", r);
+                        }
+                    }
+                    (None, Some(d)) => {
+                        s = s.opt("source_kind", "directory").opt("source", d);
+                    }
+                    // Both or neither: `dots lint` rejects it; forward nothing.
+                    _ => {}
+                }
+            }
+            s = s.opt("enabled", b(c.enabled.unwrap_or(true)));
+            if let Some(m) = &c.min_rev {
+                s = s.opt("min_rev", m);
+            }
+            if c.pin_on_commit {
+                s = s.opt("pin_on_commit", "true");
+            }
+        }
         Some(ProviderConfig::BrowserExt(c)) => {
             let sep = dots_providers::font::LIST_SEP.to_string();
             for (k, v) in [

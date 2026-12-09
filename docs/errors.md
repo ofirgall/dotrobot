@@ -247,6 +247,16 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: {package}: min_rev {min_rev} could not be checked ({reason})
 - Hint: The package is left as it is. Check the network and the repository url, then run the command again.
 
+## `claude-marketplace-conflict`
+
+- Message: marketplace {marketplace} is declared from {settings} in the settings of {dir}, the package declares {declared}
+- Hint: Claude drops a marketplace whose registered source differs from the one the user settings declare. Make `extraKnownMarketplaces.{marketplace}` in that settings.json match the package's source, or remove the entry; dots never edits that key.
+
+## `claude-settings-restored`
+
+- Message: `{command}` changed {file}; dots restored its previous content
+- Hint: dots changes a Claude settings.json only by a claude-plugin package's own `enabledPlugins` entry. If a running Claude session saved an edit to that file during the command, make it again.
+
 ## `run-as-root`
 
 - Message: dots is running under sudo (as root, for {user})

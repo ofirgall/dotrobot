@@ -17,6 +17,8 @@ pub mod brew;
 pub mod browser_ext;
 pub mod bundled;
 pub mod cargo;
+pub mod claude_plugin;
+pub(crate) mod claude_settings;
 pub mod custom;
 pub mod fetch;
 pub mod font;

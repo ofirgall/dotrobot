@@ -37,6 +37,12 @@ pub(crate) fn declared(p: &Prepared, name: &str) -> Option<Declared> {
             ProviderConfig::Git(g) => (g.min_rev.clone()?, g.pin_on_commit, g.branch.clone()),
             ProviderConfig::Cargo(c) => (c.min_rev.clone()?, c.pin_on_commit, c.branch.clone()),
             ProviderConfig::Script(s) => (s.min_rev.clone()?, s.pin_on_commit, None),
+            // The branch a plugin's marketplace follows is its declared `ref`.
+            ProviderConfig::ClaudePlugin(c) => (
+                c.min_rev.clone()?,
+                c.pin_on_commit,
+                c.source.as_ref().and_then(|s| s.git_ref.clone()),
+            ),
             _ => return None,
         };
         let native = choice

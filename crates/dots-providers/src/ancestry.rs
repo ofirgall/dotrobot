@@ -229,6 +229,29 @@ pub(crate) fn on_remote_via(
     is_ancestor(ctx, &bin, repo_dir, &com, &r)
 }
 
+/// The default branch of the remote `url` (`git ls-remote --symref <url> HEAD`), for a mirror,
+/// which has no `HEAD` of its own. `None` offline or when the remote does not say.
+pub(crate) fn remote_default_branch(ctx: &Ctx, url: &str) -> Option<String> {
+    if ctx.offline {
+        return None;
+    }
+    let bin = resolve_bin(&ctx.home)?;
+    let cmd = Cmd::new(&bin)
+        .args(["ls-remote", "--symref", url, "HEAD"])
+        .envs(&command_env(ctx, bin.parent()))
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .timeout(Some(ctx.query_timeout));
+    let out = ctx.runner.run(&cmd).ok()?;
+    if !out.success() {
+        return None;
+    }
+    out.stdout.lines().find_map(|l| {
+        let r = l.strip_prefix("ref: refs/heads/")?;
+        let (branch, _) = r.split_once(char::is_whitespace)?;
+        Some(branch.to_string())
+    })
+}
+
 /// The branch `repo_dir`'s current branch tracks on its remote (`origin/main` gives `main`),
 /// else the current branch name. `None` for a detached HEAD.
 pub(crate) fn upstream_branch(ctx: &Ctx, repo_dir: &Path) -> Option<String> {

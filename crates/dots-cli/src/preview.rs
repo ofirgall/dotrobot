@@ -439,6 +439,7 @@ pub fn run(
         crate::providers::ScriptInputs {
             tags: &rc.m.machine.tags,
             settings: &settings,
+            machine_provider: &rc.m.machine.provider,
         },
     );
     let (installed, failed, _) = installed_cached(&registry, &pctx, Some(&policy), None);

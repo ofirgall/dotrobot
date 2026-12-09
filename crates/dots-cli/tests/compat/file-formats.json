@@ -284,6 +284,8 @@
       "platform_extra.list-or-edit": {"types":"list"},
       "platform_extra.list-or-edit[]": {"types":"string"},
       "profile": {"types":"string"},
+      "provider": {"types":"table"},
+      "provider.*": {"types":"open"},
       "root": {"types":"string"},
       "schema": {"types":"integer"},
       "settings": {"types":"table"},
@@ -570,6 +572,29 @@
       "requires_sudo": {"types":"boolean"},
       "rev": {"types":"string"},
       "shim": {"types":"string"},
+      "when": {"types":"string"}
+    }
+  },
+  "toml:provider.claude-plugin": {
+    "version": 1,
+    "shape": {
+      "": {"types":"table"},
+      "[platform.*]": {"types":"partial-copy"},
+      "bin": {"types":"string"},
+      "bins": {"types":"list"},
+      "bins[]": {"types":"string"},
+      "enabled": {"types":"boolean"},
+      "marketplace": {"types":"string"},
+      "min_rev": {"types":"string"},
+      "name": {"types":"string"},
+      "pin_on_commit": {"types":"boolean"},
+      "plugin": {"types":"string"},
+      "requires_sudo": {"types":"boolean"},
+      "shim": {"types":"string"},
+      "source": {"types":"table"},
+      "source.directory": {"types":"string"},
+      "source.github": {"types":"string"},
+      "source.ref": {"types":"string"},
       "when": {"types":"string"}
     }
   },

@@ -473,3 +473,104 @@ alone, and the file goes with its last extension. Firefox has no `external`
   `apply`) closes it as `auto`. It only exists where the browser is installed.
 - **Settings** that live in browser storage (Vimium options, Tampermonkey scripts) stay a
   manual action in the same package, with the export file shipped next to it.
+
+## `claude-plugin`
+
+Claude Code plugins, installed in every Claude config dir of the machine, so a marketplace source,
+a plugin's enablement and its minimum commit declared in the repo reach every machine with
+`dots apply`.
+
+```toml
+# packages/markdown-preview/package.toml: a plugin from a GitHub marketplace
+schema = 1
+name = "markdown-preview"
+
+[providers.claude-plugin]
+marketplace   = "claude-markdown-viewer"
+source        = { github = "ofirgall/claude-markdown-viewer" }   # optional: ref = "main"
+min_rev       = "206f930"        # the installed plugin must contain this commit
+pin_on_commit = true             # the pre-commit hook raises it (see `dots pin --from-build`)
+```
+
+```toml
+# packages/question-frame/package.toml: a plugin from a marketplace in a local directory
+schema = 1
+name = "question-frame"
+
+[providers.claude-plugin]
+plugin      = "question-frame"           # the name in the marketplace (default: the package name)
+marketplace = "ofir-mods"
+source      = { directory = "~/.claude/mods" }
+```
+
+- **Keys.** `marketplace` and `source` are required. `source` is exactly one of
+  `{ github = "owner/repo", ref = "..." }` (`ref` optional) or `{ directory = "<path>" }` (`~` is
+  expanded). `enabled` (default `true`) is the plugin's `enabledPlugins` value; `enabled = false`
+  installs the plugin and keeps it off. `min_rev` and `pin_on_commit` take the meaning of
+  [`min_rev`](#min_rev-the-commit-your-config-needs).
+- **Native name.** The package's native name is Claude's own id, `<plugin>@<marketplace>`
+  (`markdown-preview@claude-markdown-viewer`): that is the name in `dots.lock`, plans and
+  `dots outdated`.
+- **Config dirs.** dots acts on every config dir it finds, with no setting: `~/.claude`,
+  `$CLAUDE_CONFIG_DIR` when it points elsewhere, and every cswap profile (each directory under
+  `<cswap root>/sessions/`). The cswap root is found as cswap finds it: `~/.claude-swap-backup` on
+  macOS and Windows; on Linux `$XDG_DATA_HOME/claude-swap` (an absolute value; default
+  `~/.local/share/claude-swap`) and then the legacy `~/.claude-swap-backup`. Dirs that resolve to
+  the same directory count once. Every `claude` command runs with `CLAUDE_CONFIG_DIR` set to its
+  dir. A package is installed only when the plugin is installed, its marketplace is registered
+  from the declared source and `enabledPlugins` matches `enabled` in every dir; the plan's step
+  names the dirs it will change.
+- **Overrides.** `[provider.claude-plugin]` in `dots.toml` and in the machine config takes
+  `config_dirs` (paths or globs, `~` expanded, existing dirs only), added to the discovered
+  ones, and `discover = false` to use `config_dirs` alone. The machine config replaces the
+  repo's value per key.
+
+  ```toml
+  [provider.claude-plugin]
+  discover    = false
+  config_dirs = ["~/.claude", "~/.claude-swap-backup/sessions/*"]
+  ```
+
+- **What dots runs**, per dir:
+  - `claude plugin marketplace add <source> --scope local`, run from `<state>/claude-plugin/scope`
+    (a directory dots owns, so the registration lands in a `local` settings scope there and never
+    in your `settings.json`);
+  - `claude plugin install <plugin>@<marketplace> --scope user`;
+  - when the marketplace is registered from another source, the plan shows an upgrade with the
+    reason `marketplace <name> is registered from <registered> in <dir>, repo wants <declared>`.
+    Apply removes that registration (from dots' scope only), registers the declared source,
+    installs the plugin and runs `claude plugin update`;
+  - for `min_rev` (below): `claude plugin marketplace update <marketplace>` and
+    `claude plugin update <plugin>@<marketplace>`.
+- **The one settings key dots writes.** `enabledPlugins.<plugin>@<marketplace>` in each dir's
+  `settings.json`, set to `enabled`; the plan shows `not enabled in <dir>` (or
+  `enabled in <dir>, repo disables it`) as an upgrade until it matches. The edit keeps the rest of
+  the file byte for byte (format-preserving), follows a link to its target (a `settings.json`
+  linked into your repo is edited there, so `git diff` shows that one line) and happens once per
+  target file when several dirs link to the same one. dots never touches `extraKnownMarketplaces`
+  or `pluginConfigs`.
+- **Settings guard.** If a `claude` command changes a user `settings.json` in any other way, dots
+  restores the previous content and warns `claude-settings-restored`, naming the command and the
+  file. A running Claude session that saved the file during the command can cause this; make the
+  edit again.
+- **Marketplace conflict.** When a dir's `extraKnownMarketplaces` declares the package's
+  marketplace with a different source, Claude drops the registration, so the plan warns
+  `claude-marketplace-conflict` naming the dir and both sources. dots does not edit that key: make
+  it match or remove it.
+- **`min_rev`, github sources only.** The installed commit is the one the config dir's registry
+  (`plugins/installed_plugins.json`) records for the plugin; ancestry is read from a bare mirror
+  of the `github` repo that dots fetches, like the cargo provider does. A commit that does not
+  contain `min_rev` in some dir is an upgrade (`built <commit> is older than min_rev <rev> (<dir>)`)
+  that refreshes the marketplace and updates the plugin there; if the commit still misses it the
+  action fails with `min-rev-not-reached` naming the dir and the commit. A failed fetch or
+  `--offline` leaves the package alone with `min-rev-unchecked`. `dots pin --from-build` reads the
+  built commit from `~/.claude` (else the first config dir found).
+- **Directory sources have no `min_rev`.** `dots lint` rejects it, naming the package: put the
+  minimum on the package that owns the directory (git, script) and list it in `requires`. Lint also
+  rejects a `source` with both or neither of `github` and `directory`, and two packages that
+  declare the same `marketplace` with different sources.
+- **No pinned version.** `claude plugin update` moves a plugin to its marketplace's tip, so a
+  `version` other than `latest` is not supported.
+- **Removal.** Removing the package uninstalls the plugin and removes its `enabledPlugins` entry in
+  every dir. The marketplace registration (from dots' scope) goes only when no remaining package
+  declares that marketplace; other `settings.json` content is left as it is.

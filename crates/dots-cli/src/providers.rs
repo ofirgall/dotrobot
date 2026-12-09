@@ -14,6 +14,7 @@ use dots_providers::apt::AptProvider;
 use dots_providers::archive::ArchiveProvider;
 use dots_providers::brew::BrewProvider;
 use dots_providers::cargo::CargoProvider;
+use dots_providers::claude_plugin::{ClaudePluginProvider, ClaudeWarning, ConfigDirOptions};
 use dots_providers::custom::{CustomDef, CustomProvider};
 use dots_providers::git::{GitOpts, GitProvider};
 use dots_providers::mas::MasProvider;
@@ -24,6 +25,7 @@ use dots_providers::vscode_ext::VscodeExtProvider;
 use dots_providers::winget::WingetProvider;
 use dots_providers::{Ctx, Registry};
 use dots_resolve::InstalledMap;
+use serde_json::Value;
 
 /// The execution context for provider calls: the log directory for the run, the cache dir and
 /// the process environment.
@@ -150,6 +152,34 @@ fn enabled(ctx: &Ctx, id: &str) -> bool {
     }
 }
 
+/// `[provider.claude-plugin]`: `config_dirs` (paths or globs) and `discover` (`false`: those
+/// dirs alone). `dots.toml` gives the repo's values; the machine config's own table replaces
+/// them per key.
+pub fn claude_plugin_options(
+    repo: &std::collections::BTreeMap<String, Value>,
+    machine: &std::collections::BTreeMap<String, Value>,
+) -> ConfigDirOptions {
+    let mut out = ConfigDirOptions::default();
+    for table in [repo.get("claude-plugin"), machine.get("claude-plugin")] {
+        if let Some(dirs) = table
+            .and_then(|t| t.get("config_dirs"))
+            .and_then(Value::as_array)
+        {
+            out.config_dirs = dirs
+                .iter()
+                .filter_map(|d| d.as_str().map(str::to_string))
+                .collect();
+        }
+        if let Some(d) = table
+            .and_then(|t| t.get("discover"))
+            .and_then(Value::as_bool)
+        {
+            out.discover = d;
+        }
+    }
+    out
+}
+
 /// What a script provider reads from the machine: its package's settings become
 /// `DOTS_SETTING_<KEY>` and the machine tags `DOTS_TAGS`. Secrets are included (a script may
 /// need its token) and, like every setting value here, are never written to logs or reports.
@@ -157,6 +187,8 @@ fn enabled(ctx: &Ctx, id: &str) -> bool {
 pub struct ScriptInputs<'a> {
     pub tags: &'a [String],
     pub settings: &'a dots_config::Settings,
+    /// `[provider.<id>]` of the machine config.
+    pub machine_provider: &'a std::collections::BTreeMap<String, Value>,
 }
 
 /// A setting value as an environment variable: lists newline-joined, bools `1`/`0`.
@@ -212,6 +244,12 @@ pub fn shared_registry(ctx: &Ctx) -> Registry {
     }
     if enabled(ctx, "font") {
         r.register(Box::new(dots_providers::font::FontProvider::for_ctx(ctx)));
+    }
+    if enabled(ctx, "claude-plugin") {
+        r.register(Box::new(ClaudePluginProvider::for_ctx(
+            ctx,
+            ConfigDirOptions::default(),
+        )));
     }
     if enabled(ctx, "browser-ext") {
         r.register(Box::new(
@@ -487,6 +525,12 @@ pub fn registry_with_handles(
     let Some(repo) = repo else {
         return (reg, handles);
     };
+    if enabled(ctx, "claude-plugin") {
+        reg.register(Box::new(ClaudePluginProvider::for_ctx(
+            ctx,
+            claude_plugin_options(&repo.manifest.provider, inputs.machine_provider),
+        )));
+    }
     let lock = dots_lock::Lock::load(&root.join(dots_lock::FILE)).unwrap_or_default();
     if enabled(ctx, "font") {
         // Font archives are checked against the hash the lock recorded for the same tag.
@@ -1107,6 +1151,32 @@ pub fn take_query_warnings() -> Vec<dots_core::report::Diagnostic> {
         })
         .collect();
     out.extend(
+        dots_providers::claude_plugin::take_claude_warnings()
+            .into_iter()
+            .map(|w| match w {
+                ClaudeWarning::MarketplaceConflict {
+                    marketplace,
+                    dir,
+                    settings,
+                    declared,
+                } => dots_core::report::Diagnostic::from_code(
+                    "claude-marketplace-conflict",
+                    &[
+                        ("marketplace", &marketplace),
+                        ("dir", &dir),
+                        ("settings", &settings),
+                        ("declared", &declared),
+                    ],
+                ),
+                ClaudeWarning::SettingsRestored { command, file } => {
+                    dots_core::report::Diagnostic::from_code(
+                        "claude-settings-restored",
+                        &[("command", &command), ("file", &file)],
+                    )
+                }
+            }),
+    );
+    out.extend(
         dots_providers::take_min_rev_unchecked()
             .into_iter()
             .map(|w| {
@@ -1552,5 +1622,48 @@ mod offers_tests {
         };
         let offers = LiveOffers::with_candidates(&reg, &ctx, vec![cand("a")]);
         assert_eq!(offers.offered("brew", "a", "a", &Spec::new("a")), None);
+    }
+}
+
+#[cfg(test)]
+mod claude_plugin_options_tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::{Value, json};
+
+    use super::claude_plugin_options;
+
+    fn table(v: Value) -> BTreeMap<String, Value> {
+        BTreeMap::from([("claude-plugin".to_string(), v)])
+    }
+
+    #[test]
+    fn machine_values_replace_the_repos_per_key() {
+        let repo = table(json!({ "config_dirs": ["~/a"], "discover": true }));
+        let none = BTreeMap::new();
+        let o = claude_plugin_options(&repo, &none);
+        assert_eq!(
+            (o.config_dirs.as_slice(), o.discover),
+            (&["~/a".to_string()][..], true)
+        );
+        // The machine sets only `discover`: the repo's dirs stay.
+        let o = claude_plugin_options(&repo, &table(json!({ "discover": false })));
+        assert_eq!(
+            (o.config_dirs.as_slice(), o.discover),
+            (&["~/a".to_string()][..], false)
+        );
+        // The machine sets dirs: they replace the repo's list, `discover` stays.
+        let o = claude_plugin_options(&repo, &table(json!({ "config_dirs": ["~/b", "~/c"] })));
+        assert_eq!(o.config_dirs, ["~/b", "~/c"]);
+        assert!(o.discover);
+        // The repo sets nothing: the machine's values alone.
+        let o = claude_plugin_options(
+            &none,
+            &table(json!({ "discover": false, "config_dirs": ["~/only"] })),
+        );
+        assert_eq!(
+            (o.config_dirs.as_slice(), o.discover),
+            (&["~/only".to_string()][..], false)
+        );
     }
 }

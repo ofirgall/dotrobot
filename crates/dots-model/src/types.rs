@@ -252,7 +252,15 @@ impl Package {
     /// Build the typed `providers` map from the raw tables. Called by the loader.
     pub(crate) fn finish(&mut self) -> Result<(), String> {
         for (id, v) in std::mem::take(&mut self.raw_providers) {
-            let cfg = ProviderConfig::from_value(&id, v).map_err(|e| format!("{id}: {e}"))?;
+            let mut cfg = ProviderConfig::from_value(&id, v).map_err(|e| format!("{id}: {e}"))?;
+            // A plugin's native name is Claude's own id, `<plugin>@<marketplace>` (the plugin
+            // defaults to the package name): the key `installed()` reports.
+            if let ProviderConfig::ClaudePlugin(c) = &mut cfg
+                && c.name.is_none()
+                && let Some(m) = &c.marketplace
+            {
+                c.name = Some(format!("{}@{m}", c.plugin.as_deref().unwrap_or(&self.name)));
+            }
             if let ProviderConfig::Custom { table, .. } = &cfg
                 && table
                     .as_object()
@@ -514,6 +522,28 @@ provider_struct!(PlainProvider {
 // a path) and is not an executable the package puts on PATH; `vsix` installs a local `.vsix`
 // file (the hand-off from `archive`) instead of a marketplace id.
 provider_struct!(VscodeExt { vsix: Option<String> });
+/// `source = { github = "owner/repo", ref = "..." }` or `{ directory = "<path>" }` of a
+/// `claude-plugin` package: the marketplace's source. Exactly one kind is valid (`dots lint`
+/// checks); `~` in `directory` is expanded where it is used, like git `dst`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ClaudePluginSource {
+    pub github: Option<String>,
+    #[serde(rename = "ref")]
+    pub git_ref: Option<String>,
+    pub directory: Option<String>,
+}
+// `claude-plugin`: `plugin` is the plugin's name in its marketplace (default: the package's
+// native name); `enabled` defaults to true; `min_rev` and `pin_on_commit` apply to a `github`
+// source only.
+provider_struct!(ClaudePlugin {
+    plugin: Option<String>,
+    marketplace: Option<String>,
+    source: Option<ClaudePluginSource>,
+    enabled: Option<bool>,
+    min_rev: Option<String>,
+    pin_on_commit: bool,
+});
 provider_struct!(BrowserExt {
     chrome: Option<String>,
     edge: Option<String>,
@@ -560,6 +590,7 @@ pub enum ProviderConfig {
         config: PlainProvider,
     },
     VscodeExt(VscodeExt),
+    ClaudePlugin(ClaudePlugin),
     BrowserExt(BrowserExt),
     AgentSkill(AgentSkill),
     Font(Font),
@@ -585,6 +616,7 @@ impl ProviderConfig {
             Self::Script(_) => "script",
             Self::Plain { id, .. } | Self::Custom { id, .. } => id,
             Self::VscodeExt(_) => "vscode-ext",
+            Self::ClaudePlugin(_) => "claude-plugin",
             Self::BrowserExt(_) => "browser-ext",
             Self::AgentSkill(_) => "agent-skill",
             Self::Font(_) => "font",
@@ -630,6 +662,7 @@ impl ProviderConfig {
                 c.bin = None;
                 c
             }
+            Self::ClaudePlugin(p) => c!(p),
             Self::BrowserExt(p) => c!(p),
             Self::AgentSkill(p) => c!(p),
             Self::Font(p) => c!(p),
@@ -696,6 +729,7 @@ impl ProviderConfig {
                 }
             }
             "vscode-ext" => Self::VscodeExt(serde_json::from_value(v)?),
+            "claude-plugin" => Self::ClaudePlugin(serde_json::from_value(v)?),
             "browser-ext" => Self::BrowserExt(serde_json::from_value(v)?),
             "agent-skill" => Self::AgentSkill(serde_json::from_value(v)?),
             "font" => Self::Font(serde_json::from_value(v)?),
@@ -757,6 +791,8 @@ pub struct MachineFile {
     pub platform_extra: Option<ListSpec>,
     pub facts: BTreeMap<String, Value>,
     pub settings: SettingValues,
+    /// `[provider.<id>]`: options that replace the repo's own, key by key.
+    pub provider: BTreeMap<String, Value>,
 }
 
 // ------------------------------------------------------- system settings, services

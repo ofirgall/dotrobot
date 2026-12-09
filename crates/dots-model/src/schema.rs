@@ -419,6 +419,12 @@ fn check_min_rev(env: &Env, st: &mut State, id: &str, t: &dyn toml_edit::TableLi
         }
         return;
     };
+    // A plugin's floor follows its github marketplace: no branch, rev or repo key to require
+    // (the source kinds are checked by `dots lint`, which knows the package).
+    if id == "claude-plugin" {
+        check_min_rev_hex(env, st, m);
+        return;
+    }
     if get("rev").is_some() {
         invalid(
             env,
@@ -445,6 +451,10 @@ fn check_min_rev(env: &Env, st: &mut State, id: &str, t: &dyn toml_edit::TableLi
             format!("Add `{need}` ({why}), or remove `min_rev`."),
         );
     }
+    check_min_rev_hex(env, st, m);
+}
+
+fn check_min_rev_hex(env: &Env, st: &mut State, m: &Item) {
     if let Some(v) = m.as_str()
         && !((7..=40).contains(&v.len()) && v.bytes().all(|c| c.is_ascii_hexdigit()))
     {
@@ -462,7 +472,7 @@ fn check_min_rev(env: &Env, st: &mut State, id: &str, t: &dyn toml_edit::TableLi
 /// Rules that relate several keys of one built-in provider, which the per-key schema cannot
 /// state. Each error names the offending keys so the author knows what to remove.
 fn check_provider_rules(env: &Env, st: &mut State, id: &str, item: &Item) {
-    if id != "git" && id != "cargo" && id != "script" {
+    if !matches!(id, "git" | "cargo" | "script" | "claude-plugin") {
         return;
     }
     let Some(t) = item.as_table_like() else {
@@ -470,7 +480,7 @@ fn check_provider_rules(env: &Env, st: &mut State, id: &str, item: &Item) {
     };
     let get = |k: &str| t.get(k);
     check_min_rev(env, st, id, t);
-    if id == "script" {
+    if id == "script" || id == "claude-plugin" {
         return;
     }
     // A branch is a moving ref and a rev is a fixed one: declaring both has no meaning.

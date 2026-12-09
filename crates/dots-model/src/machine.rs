@@ -24,6 +24,8 @@ pub struct MachineConfig {
     pub platform_extra: Vec<String>,
     pub facts: BTreeMap<String, Value>,
     pub settings: SettingValues,
+    /// `[provider.<id>]` tables, merged per key (profile first, then the local file).
+    pub provider: BTreeMap<String, Value>,
     /// `[settings]` of the committed profile alone (scope 5 of the settings precedence).
     pub profile_settings: SettingValues,
     /// `[settings]` of the local `machine.toml` alone (scope 6).
@@ -155,6 +157,18 @@ impl MachineConfig {
         list(&f.platform_extra, &mut self.platform_extra);
         for (k, v) in &f.facts {
             self.facts.insert(k.clone(), v.clone());
+        }
+        for (id, table) in &f.provider {
+            match (self.provider.get_mut(id), table) {
+                (Some(Value::Object(have)), Value::Object(new)) => {
+                    for (k, v) in new {
+                        have.insert(k.clone(), v.clone());
+                    }
+                }
+                _ => {
+                    self.provider.insert(id.clone(), table.clone());
+                }
+            }
         }
         for (pkg, values) in &f.settings {
             let entry = self.settings.entry(pkg.clone()).or_default();

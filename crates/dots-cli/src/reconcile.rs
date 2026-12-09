@@ -179,6 +179,7 @@ pub(crate) fn prepare(
         providers::ScriptInputs {
             tags: &rc.m.machine.tags,
             settings: &settings,
+            machine_provider: &rc.m.machine.provider,
         },
     );
     let (installed, problems) = providers::installed_with_problems(&registry, &pctx);

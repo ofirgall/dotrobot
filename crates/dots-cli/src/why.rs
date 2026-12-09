@@ -36,6 +36,7 @@ pub fn run(ctx: &Context, pkg: &str) -> Report {
                 providers::ScriptInputs {
                     tags: &rc.m.machine.tags,
                     settings: &settings,
+                    machine_provider: &rc.m.machine.provider,
                 },
             );
             let (installed, _, _) =

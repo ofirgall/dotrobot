@@ -128,6 +128,21 @@ const SCOOP: Ty = provider!(
 );
 const WINGET: Ty = provider!(("id", Ty::Str), ("override", Ty::Str), ("args", STRS));
 const VSCODE_EXT: Ty = provider!(("vsix", Ty::Path));
+const CLAUDE_PLUGIN: Ty = provider!(
+    ("plugin", Ty::Str),
+    ("marketplace", Ty::Str),
+    (
+        "source",
+        Ty::Table(&[
+            ("github", Ty::Str),
+            ("ref", Ty::Str),
+            ("directory", Ty::Str)
+        ])
+    ),
+    ("enabled", Ty::Bool),
+    ("min_rev", Ty::Str),
+    ("pin_on_commit", Ty::Bool)
+);
 const BROWSER_EXT: Ty = provider!(
     ("chrome", Ty::Str),
     ("edge", Ty::Str),
@@ -170,6 +185,7 @@ pub fn provider_ty(id: &str) -> Option<&'static Ty> {
         "scoop" => &SCOOP,
         "mas" | "pacman" | "dnf" => &PLAIN,
         "vscode-ext" => &VSCODE_EXT,
+        "claude-plugin" => &CLAUDE_PLUGIN,
         "browser-ext" => &BROWSER_EXT,
         "agent-skill" => &AGENT_SKILL,
         "font" => &FONT,
@@ -194,6 +210,7 @@ pub const BUILTIN_PROVIDERS: &[&str] = &[
     "pacman",
     "dnf",
     "vscode-ext",
+    "claude-plugin",
     "browser-ext",
     "agent-skill",
     "font",
@@ -417,4 +434,6 @@ pub const MACHINE: Ty = Ty::Table(&[
     ("platform_extra", Ty::ListEdit(&Ty::Str)),
     ("facts", Ty::Map(&Ty::Any)),
     ("settings", SETTING_VALUES),
+    // Per-provider options that override the repo's `dots.toml` `[provider.<id>]`, key by key.
+    ("provider", Ty::Map(&Ty::Open)),
 ]);
