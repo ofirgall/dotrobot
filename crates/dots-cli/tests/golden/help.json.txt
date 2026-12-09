@@ -9,7 +9,7 @@ Set up and change this machine:
   apply        Make this machine match the repo
   plan         Show what apply would do
   upgrade      Upgrade packages
-  pin          Pin a package to a version
+  pin          Pin a package to a version, or raise its min_rev
   unpin        Remove a pin
   remove       Remove a package or an entry from the repo
   migrate      Move a package to another provider

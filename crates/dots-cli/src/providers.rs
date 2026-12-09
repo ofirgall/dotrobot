@@ -227,7 +227,7 @@ pub fn shared_registry(ctx: &Ctx) -> Registry {
     r
 }
 
-fn script_config(s: &dots_model::Script, bins: Vec<String>) -> ScriptConfig {
+fn script_config(s: &dots_model::Script, bins: Vec<String>, home: &Path) -> ScriptConfig {
     ScriptConfig {
         check: s.check.clone(),
         version: s.version.clone(),
@@ -241,6 +241,8 @@ fn script_config(s: &dots_model::Script, bins: Vec<String>) -> ScriptConfig {
         versionless: s.versionless,
         timeout: s.timeout.clone(),
         lock: s.lock.clone(),
+        repo: s.repo.as_deref().map(|r| expand_dst(r, home)),
+        min_rev: s.min_rev.clone(),
         bins,
         fetch: s.fetch.as_ref().and_then(|f| {
             Some(dots_providers::script::FetchSpec {
@@ -522,9 +524,12 @@ pub fn registry_with_handles(
                     };
                     // An invalid script table is a lint matter; the package just has no
                     // script provider.
-                    if let Ok(p) =
-                        ScriptProvider::new(name, script_config(s, pkg.bins.clone()), env, facts)
-                    {
+                    if let Ok(p) = ScriptProvider::new(
+                        name,
+                        script_config(s, pkg.bins.clone(), &dirs.home),
+                        env,
+                        facts,
+                    ) {
                         let pin = lock
                             .content_for(&fetch_item(name))
                             .and_then(|c| c.sha256.clone());
@@ -597,6 +602,7 @@ pub fn registry_with_handles(
                             uninstall: g.uninstall.clone(),
                             shell: g.shell.clone(),
                             timeout: g.timeout.clone(),
+                            min_rev: g.min_rev.clone(),
                         };
                         reg.register_for(
                             name,
@@ -1025,9 +1031,10 @@ impl QueryProblems {
     }
 }
 
-/// The `version` / `latest` queries that timed out since the last call, as warnings.
+/// The `version` / `latest` queries that timed out since the last call, and the `min_rev`s that
+/// could not be checked, as warnings.
 pub fn take_query_warnings() -> Vec<dots_core::report::Diagnostic> {
-    dots_providers::take_query_timeouts()
+    let mut out: Vec<_> = dots_providers::take_query_timeouts()
         .into_iter()
         .map(|t| {
             dots_core::report::Diagnostic::from_code(
@@ -1039,7 +1046,22 @@ pub fn take_query_warnings() -> Vec<dots_core::report::Diagnostic> {
                 ],
             )
         })
-        .collect()
+        .collect();
+    out.extend(
+        dots_providers::take_min_rev_unchecked()
+            .into_iter()
+            .map(|w| {
+                dots_core::report::Diagnostic::from_code(
+                    "min-rev-unchecked",
+                    &[
+                        ("package", &w.package),
+                        ("min_rev", &w.min_rev),
+                        ("reason", &w.reason),
+                    ],
+                )
+            }),
+    );
+    out
 }
 
 /// One batched `installed()` call per provider instance, with the queries that timed out. A

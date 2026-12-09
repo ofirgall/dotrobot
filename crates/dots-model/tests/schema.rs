@@ -417,3 +417,82 @@ fn git_check_uninstall_shell_need_build() {
         );
     }
 }
+
+const GIT_MIN: &str = "[providers.git]\nurl = \"u\"\nbuild = \"make\"\nbranch = \"master\"\n";
+
+#[test]
+fn min_rev_loads_on_git_cargo_and_script() {
+    let loaded = load_provider(&format!(
+        "{GIT_MIN}min_rev = \"4b58117\"\npin_on_commit = true\n\n\
+         [providers.cargo]\ngit = \"u\"\nbranch = \"master\"\nmin_rev = \"c615c7a\"\n\n\
+         [providers.script]\ncheck = \"true\"\nrepo = \"~/.local/share/kvim-envs/main/lazy/KoalaVim\"\n\
+         min_rev = \"c615c7a0123456789abcdef0123456789abcdef0\"\npin_on_commit = true\n"
+    ))
+    .unwrap_or_else(|e| panic!("{:#?}", e.errors));
+    let p = &loaded.value.packages["herdr"].providers;
+    let ProviderConfig::Git(g) = &p["git"] else {
+        panic!()
+    };
+    assert_eq!(g.min_rev.as_deref(), Some("4b58117"));
+    assert!(g.pin_on_commit);
+    let ProviderConfig::Cargo(c) = &p["cargo"] else {
+        panic!()
+    };
+    assert_eq!(c.min_rev.as_deref(), Some("c615c7a"));
+    assert!(!c.pin_on_commit);
+    let ProviderConfig::Script(s) = &p["script"] else {
+        panic!()
+    };
+    assert_eq!(
+        s.repo.as_deref(),
+        Some("~/.local/share/kvim-envs/main/lazy/KoalaVim")
+    );
+    assert!(s.min_rev.is_some() && s.pin_on_commit);
+}
+
+#[test]
+fn min_rev_with_rev_is_rejected() {
+    // `rev` and `min_rev` both set; `branch` is absent, so the branch rule fires too.
+    let e =
+        load_provider("[providers.cargo]\ngit = \"u\"\nrev = \"abc1234\"\nmin_rev = \"4b58117\"\n")
+            .expect_err("should fail to load");
+    assert!(
+        e.errors
+            .iter()
+            .any(|d| d.message.contains("`min_rev` and `rev`")),
+        "{:#?}",
+        e.errors
+    );
+}
+
+#[test]
+fn min_rev_without_a_branch_is_rejected() {
+    let m =
+        provider_error("[providers.git]\nurl = \"u\"\nbuild = \"make\"\nmin_rev = \"4b58117\"\n");
+    assert!(m.contains("`min_rev`") && m.contains("`branch`"), "{m}");
+    let m = provider_error("[providers.cargo]\ngit = \"u\"\nmin_rev = \"4b58117\"\n");
+    assert!(m.contains("`min_rev`") && m.contains("`branch`"), "{m}");
+}
+
+#[test]
+fn script_min_rev_without_repo_is_rejected() {
+    let m = provider_error("[providers.script]\ncheck = \"true\"\nmin_rev = \"4b58117\"\n");
+    assert!(m.contains("`min_rev`") && m.contains("`repo`"), "{m}");
+}
+
+#[test]
+fn pin_on_commit_without_min_rev_is_rejected() {
+    let m = provider_error(&format!("{GIT_MIN}pin_on_commit = true\n"));
+    assert!(
+        m.contains("`pin_on_commit`") && m.contains("`min_rev`"),
+        "{m}"
+    );
+}
+
+#[test]
+fn min_rev_must_be_7_to_40_hex() {
+    for bad in ["4b5811", "4b58117zz", &"a".repeat(41)] {
+        let m = provider_error(&format!("{GIT_MIN}min_rev = \"{bad}\"\n"));
+        assert!(m.contains("`min_rev") && m.contains("hex"), "{m}");
+    }
+}

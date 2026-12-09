@@ -1049,3 +1049,139 @@ fn a_hung_latest_is_no_answer_with_a_warning() {
     let t = dots_providers::take_query_timeouts();
     assert!(t.iter().any(|t| t.what == "latest"), "{t:?}");
 }
+
+// ------------------------------------------------------------- min_rev
+
+mod min_rev {
+    use super::*;
+    use dots_testkit::GitRepo;
+
+    /// An origin repo `a <- b <- c`, and a script package whose `version` prints the commit in
+    /// `$DOTS_STATE/commit` and whose `upgrade` writes `writes` there.
+    struct Fx {
+        sb: Sandbox,
+        _up: tempfile::TempDir,
+        ids: Vec<String>,
+        repo: PathBuf,
+    }
+
+    fn fx() -> Fx {
+        let up = tempfile::tempdir().unwrap();
+        let g = GitRepo::init(&up.path().join("r"));
+        let ids = ["a", "b", "c"]
+            .iter()
+            .map(|n| {
+                g.write(&format!("{n}.txt"), n);
+                g.commit(n)
+            })
+            .collect();
+        Fx {
+            sb: sandbox(),
+            repo: g.dir.clone(),
+            _up: up,
+            ids,
+        }
+    }
+
+    impl Fx {
+        fn provider(&self, min_rev: &str, writes: &str) -> ScriptProvider {
+            let mut c = cfg(
+                &format!("printf '%s\\n' {writes} > \"$DOTS_STATE/commit\""),
+                "test -f \"$DOTS_STATE/commit\"",
+            );
+            c.version = Some("cat \"$DOTS_STATE/commit\"".into());
+            c.repo = Some(self.repo.clone());
+            c.min_rev = Some(min_rev.to_string());
+            provider(&self.sb, c)
+        }
+
+        fn set(&self, text: &str) {
+            fs::write(self.sb.state.join("commit"), format!("{text}\n")).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_version_behind_min_rev_is_stale_dirty_or_not() {
+        let f = fx();
+        let p = f.provider(&f.ids[2][..7], &f.ids[2]);
+        let spec = Spec::new("kv");
+        f.set(&f.ids[0]);
+        let want = format!(
+            "built {} is older than min_rev {}",
+            &f.ids[0][..7],
+            &f.ids[2][..7]
+        );
+        assert_eq!(p.stale_reason(&f.sb.ctx, &spec).unwrap(), want);
+        f.set(&format!("{}-dirty", &f.ids[0][..7]));
+        assert_eq!(p.stale_reason(&f.sb.ctx, &spec).unwrap(), want);
+        // At or past the minimum, dirty or not: satisfied.
+        f.set(&format!("{}-dirty", &f.ids[2][..7]));
+        assert_eq!(p.stale_reason(&f.sb.ctx, &spec), None);
+        f.set(&f.ids[2]);
+        assert_eq!(p.stale_reason(&f.sb.ctx, &spec), None);
+        let p = f.provider(&f.ids[0][..7], &f.ids[2]);
+        assert_eq!(p.stale_reason(&f.sb.ctx, &spec), None);
+    }
+
+    #[test]
+    fn an_upgrade_runs_and_must_reach_min_rev() {
+        let f = fx();
+        f.set(&f.ids[0]);
+        let op = Op {
+            kind: OpKind::Upgrade,
+            spec: Spec::new("kv"),
+            version: None,
+        };
+        let p = f.provider(&f.ids[2][..7], &f.ids[2]);
+        let a = p.plan(std::slice::from_ref(&op)).unwrap();
+        assert!(p.exec(&f.sb.ctx, &a[0]).unwrap().success);
+        assert_eq!(p.stale_reason(&f.sb.ctx, &op.spec), None);
+
+        // An `upgrade` that lands on `b`: the action fails and names both commits.
+        let p = f.provider(&f.ids[2][..7], &f.ids[1]);
+        let a = p.plan(std::slice::from_ref(&op)).unwrap();
+        match p.exec(&f.sb.ctx, &a[0]) {
+            Err(ProviderError::Coded { code, message, .. }) => {
+                assert_eq!(code, "min-rev-not-reached");
+                assert_eq!(
+                    message,
+                    format!(
+                        "kv: reached {}, which does not contain min_rev {}",
+                        &f.ids[1][..7],
+                        &f.ids[2][..7]
+                    )
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_version_that_is_not_a_commit_is_unknown() {
+        let f = fx();
+        let p = f.provider(&f.ids[2][..7], &f.ids[2]);
+        f.set("1.2.3-beta");
+        assert_eq!(p.stale_reason(&f.sb.ctx, &Spec::new("kv")), None);
+        let w = dots_providers::take_min_rev_unchecked();
+        let w = w
+            .iter()
+            .find(|w| w.package == "kv" && w.min_rev == f.ids[2][..7])
+            .unwrap_or_else(|| panic!("{w:?}"));
+        assert!(w.reason.contains("not a commit"), "{w:?}");
+    }
+
+    #[test]
+    fn the_built_commit_keeps_the_dirty_flag_and_the_remote_is_the_repos_upstream() {
+        let f = fx();
+        let p = f.provider(&f.ids[0][..7], &f.ids[2]);
+        let spec = Spec::new("kv");
+        f.set(&format!("{}-dirty", &f.ids[1][..7]));
+        let b = p.built_commit(&f.sb.ctx, &spec).unwrap();
+        assert_eq!(b.commit, f.ids[1][..7]);
+        assert!(b.dirty);
+        f.set(&f.ids[1]);
+        assert!(!p.built_commit(&f.sb.ctx, &spec).unwrap().dirty);
+        // The origin repo has no upstream of its own: the remote cannot be told.
+        assert_eq!(p.commit_on_remote(&f.sb.ctx, &spec, &f.ids[1], ""), None);
+    }
+}

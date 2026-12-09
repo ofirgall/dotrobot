@@ -402,16 +402,77 @@ fn check(env: &Env, st: &mut State, ty: &Ty, key: &str, item: &Item, plat: bool)
     }
 }
 
+/// `min_rev` and `pin_on_commit`: a commit floor needs a moving ref to follow (`branch`, or
+/// the script's `repo`) and cannot be combined with a fixed `rev`.
+fn check_min_rev(env: &Env, st: &mut State, id: &str, t: &dyn toml_edit::TableLike) {
+    let get = |k: &str| t.get(k);
+    let Some(m) = get("min_rev") else {
+        if let Some(p) = get("pin_on_commit") {
+            invalid(
+                env,
+                st,
+                "pin_on_commit",
+                p,
+                &format!("`pin_on_commit` needs `min_rev` in `[providers.{id}]`"),
+                "Add `min_rev`, or remove `pin_on_commit`.".into(),
+            );
+        }
+        return;
+    };
+    if get("rev").is_some() {
+        invalid(
+            env,
+            st,
+            "min_rev",
+            m,
+            &format!("`min_rev` and `rev` cannot both be set in `[providers.{id}]`"),
+            "Keep `min_rev` for a floor on a branch, or `rev` to pin a commit, and remove the other."
+                .into(),
+        );
+    }
+    let (need, why) = if id == "script" {
+        ("repo", "the directory its commits are read from")
+    } else {
+        ("branch", "the branch it follows")
+    };
+    if get(need).is_none() {
+        invalid(
+            env,
+            st,
+            "min_rev",
+            m,
+            &format!("`min_rev` needs `{need}` in `[providers.{id}]`"),
+            format!("Add `{need}` ({why}), or remove `min_rev`."),
+        );
+    }
+    if let Some(v) = m.as_str()
+        && !((7..=40).contains(&v.len()) && v.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        invalid(
+            env,
+            st,
+            "min_rev",
+            m,
+            &format!("`min_rev = \"{v}\"` is not 7 to 40 hex characters"),
+            "Use an abbreviated or full commit id, for example `4b58117`.".into(),
+        );
+    }
+}
+
 /// Rules that relate several keys of one built-in provider, which the per-key schema cannot
 /// state. Each error names the offending keys so the author knows what to remove.
 fn check_provider_rules(env: &Env, st: &mut State, id: &str, item: &Item) {
-    if id != "git" && id != "cargo" {
+    if id != "git" && id != "cargo" && id != "script" {
         return;
     }
     let Some(t) = item.as_table_like() else {
         return;
     };
     let get = |k: &str| t.get(k);
+    check_min_rev(env, st, id, t);
+    if id == "script" {
+        return;
+    }
     // A branch is a moving ref and a rev is a fixed one: declaring both has no meaning.
     if let (Some(b), Some(_)) = (get("branch"), get("rev")) {
         invalid(

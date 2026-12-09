@@ -159,18 +159,44 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             },
         ),
         Some(Cmd::Pin {
-            pkg,
-            version,
+            args,
+            from_build,
+            staged,
+            allow_downgrade,
             commit,
-        }) => crate::pin::run(
-            ctx,
-            &crate::pin::PinArgs {
-                pkg,
-                version: version.as_deref(),
-                unpin: false,
-                commit: *commit,
-            },
-        ),
+        }) => {
+            if !*from_build && args.len() > 2 {
+                let d = dots_core::Diagnostic::from_code(
+                    "usage-error",
+                    &[
+                        (
+                            "detail",
+                            "pin takes a package and at most one version or commit",
+                        ),
+                        ("help", "dots pin --help"),
+                    ],
+                );
+                return Report::failure("pin", dots_core::ExitCode::Usage, vec![d]);
+            }
+            let (pkg, version, pkgs): (&str, Option<&str>, &[String]) = if *from_build {
+                ("", None, args.as_slice())
+            } else {
+                (args[0].as_str(), args.get(1).map(String::as_str), &[][..])
+            };
+            crate::pin::run(
+                ctx,
+                &crate::pin::PinArgs {
+                    pkg,
+                    version,
+                    unpin: false,
+                    commit: *commit,
+                    from_build: *from_build,
+                    staged: *staged,
+                    allow_downgrade: *allow_downgrade,
+                    pkgs,
+                },
+            )
+        }
         Some(Cmd::Unpin { pkg, commit }) => crate::pin::run(
             ctx,
             &crate::pin::PinArgs {
@@ -178,6 +204,10 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
                 version: None,
                 unpin: true,
                 commit: *commit,
+                from_build: false,
+                staged: false,
+                allow_downgrade: false,
+                pkgs: &[],
             },
         ),
         Some(Cmd::Init {

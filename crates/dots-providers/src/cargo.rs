@@ -322,10 +322,46 @@ impl Provider for CargoProvider {
         Ok(map)
     }
 
+    fn built_commit(
+        &self,
+        ctx: &Ctx,
+        spec: &Spec,
+    ) -> std::result::Result<crate::BuiltCommit, String> {
+        let raw = installed_source(&cargo_home(&ctx.home, &ctx.env), &spec.name)
+            .ok_or("it is not in cargo's install record")?;
+        installed_commit_of(&raw)
+            .map(|c| crate::BuiltCommit {
+                commit: c.to_string(),
+                dirty: false,
+            })
+            .ok_or_else(|| "the install record has no git commit".to_string())
+    }
+
+    fn commit_contains(
+        &self,
+        ctx: &Ctx,
+        spec: &Spec,
+        min_rev: &str,
+        commit: &str,
+    ) -> crate::Containment {
+        match spec.get("git") {
+            Some(url) => min_rev_containment(ctx, url, min_rev, commit),
+            None => crate::Containment::Unknown("the crate has no `git` url".into()),
+        }
+    }
+
+    fn commit_on_remote(&self, ctx: &Ctx, spec: &Spec, commit: &str, branch: &str) -> Option<bool> {
+        let url = spec.get("git")?;
+        let dir = crate::ancestry::mirror(ctx, url).ok()?;
+        crate::ancestry::on_remote_via(ctx, &dir, Some(url), commit, branch)
+    }
+
     fn stale_reason(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
         let wanted = Wanted::of(spec)?;
         let raw = installed_source(&cargo_home(&ctx.home, &ctx.env), &spec.name)?;
-        wanted.mismatch(&raw)
+        wanted
+            .mismatch(&raw)
+            .or_else(|| min_rev_reason(ctx, spec, &raw))
     }
 
     fn plan(&self, ops: &[Op]) -> Result<Vec<Action>> {
@@ -463,6 +499,17 @@ impl Provider for CargoProvider {
             }
         }
         if out.success && !ctx.dry_run {
+            for op in &action.ops {
+                if matches!(op.kind, OpKind::Install | OpKind::Upgrade)
+                    && let Some(m) = op.spec.get("min_rev")
+                    && let Some(url) = op.spec.get("git")
+                    && let Some(raw) = installed_source(&home, &op.spec.name)
+                    && let Some(reached) = installed_commit_of(&raw)
+                {
+                    let c = min_rev_containment(ctx, url, m, reached);
+                    crate::ancestry::require(&op.spec.name, m, reached, c)?;
+                }
+            }
             let revs = home.join(REVS_FILE);
             for op in &action.ops {
                 match op.kind {
@@ -540,6 +587,38 @@ fn installed_source(cargo_home: &Path, name: &str) -> Option<String> {
         let key = l.trim().strip_prefix('"')?.split_once('"')?.0;
         of_key(key)
     })
+}
+
+/// The commit of a git install record (`git+<url>?branch=b#<commit>`).
+fn installed_commit_of(raw: &str) -> Option<&str> {
+    let sha = raw.strip_prefix("git+")?.split_once('#')?.1;
+    (!sha.is_empty()).then_some(sha)
+}
+
+/// Does `commit` contain `min_rev`, asked of the mirror of the crate's `git` url?
+fn min_rev_containment(
+    ctx: &Ctx,
+    url: &str,
+    min_rev: &str,
+    commit: &str,
+) -> crate::ancestry::Containment {
+    use crate::ancestry::{Containment, contains_via, mirror};
+    match mirror(ctx, url) {
+        Ok(dir) => contains_via(ctx, &dir, Some(url), min_rev, commit),
+        Err(e) => Containment::Unknown(e.to_string()),
+    }
+}
+
+/// Why the install recorded as `raw` does not contain the spec's `min_rev`.
+fn min_rev_reason(ctx: &Ctx, spec: &Spec, raw: &str) -> Option<String> {
+    let (m, url) = (spec.get("min_rev")?, spec.get("git")?);
+    let commit = installed_commit_of(raw)?;
+    crate::ancestry::stale_reason(
+        &spec.name,
+        m,
+        commit,
+        min_rev_containment(ctx, url, m, commit),
+    )
 }
 
 /// The sha `refs/heads/<branch>` points at on the remote `url`, or `None` when it cannot be

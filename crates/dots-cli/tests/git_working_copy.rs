@@ -246,3 +246,76 @@ fn remote_moved_is_outdated_and_upgrade_pulls_builds_and_records() {
     let (_, out, _) = run(&b, &["outdated"]);
     assert!(out.contains("up to date"), "{out}");
 }
+
+fn declare_min_rev(b: &Sb, rev: &str) {
+    let p = b.root.join("packages/app/package.toml");
+    let mut t = std::fs::read_to_string(&p).unwrap();
+    t.push_str(&format!("min_rev = \"{rev}\"\n"));
+    std::fs::write(p, t).unwrap();
+}
+
+#[test]
+fn min_rev_behind_is_planned_with_its_reason_and_apply_moves_the_clone() {
+    let (b, _, second) = sandbox("");
+    assert_eq!(run(&b, &["apply", "--yes"]).0, 0);
+    b.remote.write("f", "3");
+    let third = b.remote.commit("three");
+    declare_min_rev(&b, &third[..7]);
+    let (code, out, err) = run(&b, &["plan"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains(&format!(
+            "built {} is older than min_rev {}",
+            &second[..7],
+            &third[..7]
+        )),
+        "{out}"
+    );
+    let (code, out, err) = run(&b, &["apply", "--yes"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(clone_head(&b), third);
+    let (code, out, _) = run(&b, &["plan", "--check"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn min_rev_with_local_changes_fails_and_leaves_the_clone() {
+    let (b, _, second) = sandbox("");
+    assert_eq!(run(&b, &["apply", "--yes"]).0, 0);
+    b.remote.write("f", "3");
+    let third = b.remote.commit("three");
+    declare_min_rev(&b, &third[..7]);
+    let f = b.home.join("workspace/app/f");
+    std::fs::write(&f, "mine").unwrap();
+    let (code, out, err) = run(&b, &["apply", "--yes"]);
+    assert_ne!(code, 0, "{out}{err}");
+    let all = format!("{out}{err}");
+    assert!(all.contains("min-rev-not-reached"), "{all}");
+    assert!(all.contains("local changes, not pulled"), "{all}");
+    assert_eq!(clone_head(&b), second);
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), "mine");
+    assert_eq!(builds(&b), 1);
+}
+
+#[test]
+fn min_rev_that_cannot_be_checked_warns_and_changes_nothing() {
+    let (b, _, _) = sandbox("");
+    assert_eq!(run(&b, &["apply", "--yes"]).0, 0);
+    let clone = b.home.join("workspace/app");
+    let st = Command::new("git")
+        .arg("-C")
+        .arg(&clone)
+        .args(["remote", "set-url", "origin"])
+        .arg(b.tmp.path().join("gone"))
+        .status()
+        .unwrap();
+    assert!(st.success());
+    declare_min_rev(&b, "1234567");
+    let (code, out, err) = run(&b, &["plan", "--check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let all = format!("{out}{err}");
+    assert!(
+        all.contains("app: min_rev 1234567 could not be checked (fetch failed"),
+        "{all}"
+    );
+}

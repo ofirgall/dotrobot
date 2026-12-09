@@ -850,3 +850,157 @@ fn a_branch_install_on_another_branch_is_stale_and_ls_remote_never_prompts() {
 fn p_latest(ctx: &Ctx, spec: &Spec) {
     let _ = CargoProvider::with_bin("/c/cargo").latest(ctx, std::slice::from_ref(spec));
 }
+
+// ------------------------------------------------------------- min_rev
+
+mod min_rev {
+    use super::*;
+    use dots_testkit::GitRepo;
+
+    struct Fx {
+        _tmp: tempfile::TempDir,
+        up: GitRepo,
+        ids: Vec<String>,
+        ctx: Ctx,
+    }
+
+    /// An origin repo `a <- b <- c` on `main` and a cargo home whose install record says
+    /// `herdr` was built from `built` of it.
+    fn fx(built: usize) -> Fx {
+        let tmp = tempfile::tempdir().unwrap();
+        let up = GitRepo::init(&tmp.path().join("up"));
+        let ids: Vec<String> = ["a", "b", "c"]
+            .iter()
+            .map(|n| {
+                up.write(&format!("{n}.txt"), n);
+                up.commit(n)
+            })
+            .collect();
+        let ch = tmp.path().join(".cargo");
+        std::fs::create_dir_all(&ch).unwrap();
+        std::fs::write(
+            ch.join(".crates2.json"),
+            format!(
+                "{{\"installs\":{{\"herdr 0.8.2 (git+{}?branch=main#{})\":{{\"bins\":[\"herdr\"],\"features\":[]}}}}}}",
+                up.dir.display(),
+                ids[built]
+            ),
+        )
+        .unwrap();
+        let mut env = BTreeMap::new();
+        let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        env.insert("GIT_CONFIG_GLOBAL".to_string(), null.to_string());
+        env.insert("GIT_CONFIG_NOSYSTEM".to_string(), "1".to_string());
+        let ctx = Ctx {
+            home: tmp.path().into(),
+            cache_dir: tmp.path().join("cache"),
+            log_dir: tmp.path().join("logs"),
+            env,
+            runner: Arc::new(RealRunner),
+            ..Ctx::default()
+        };
+        Fx {
+            _tmp: tmp,
+            up,
+            ids,
+            ctx,
+        }
+    }
+
+    impl Fx {
+        fn spec(&self, min_rev: &str) -> Spec {
+            Spec::new("herdr")
+                .opt("git", &self.up.dir.to_string_lossy())
+                .opt("branch", "main")
+                .opt("min_rev", min_rev)
+        }
+    }
+
+    #[test]
+    fn an_install_behind_min_rev_is_stale_and_one_that_contains_it_is_not() {
+        let f = fx(0);
+        let p = CargoProvider::with_bin("/c/cargo");
+        assert_eq!(
+            p.stale_reason(&f.ctx, &f.spec(&f.ids[2][..7])).unwrap(),
+            format!(
+                "built {} is older than min_rev {}",
+                &f.ids[0][..7],
+                &f.ids[2][..7]
+            )
+        );
+        // The same or an older minimum is satisfied.
+        assert_eq!(p.stale_reason(&f.ctx, &f.spec(&f.ids[0])), None);
+        let f = fx(2);
+        assert_eq!(p.stale_reason(&f.ctx, &f.spec(&f.ids[1])), None);
+        assert_eq!(p.stale_reason(&f.ctx, &f.spec(&f.ids[2][..7])), None);
+    }
+
+    #[test]
+    fn an_unreachable_url_is_unknown_not_stale() {
+        let f = fx(0);
+        // The commit is not in the repository and the repository is gone: the fetch fails.
+        let spec = f.spec("1234567");
+        std::fs::remove_dir_all(f.up.dir.join(".git")).unwrap();
+        let p = CargoProvider::with_bin("/c/cargo");
+        assert_eq!(p.stale_reason(&f.ctx, &spec), None);
+        let w = dots_providers::take_min_rev_unchecked();
+        assert!(
+            w.iter()
+                .any(|w| w.package == "herdr" && w.min_rev == "1234567"),
+            "{w:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_branch_upgrade_that_stays_below_min_rev_fails() {
+        // The fake cargo "installs" from the recorded commit and never moves it.
+        let f = fx(0);
+        let p = CargoProvider::with_bin("/c/cargo");
+        let spec = f.spec(&f.ids[2]);
+        let a = p
+            .plan(&[Op {
+                kind: OpKind::Upgrade,
+                spec,
+                version: None,
+            }])
+            .unwrap()
+            .remove(0);
+        // `true` stands for cargo: it exits 0 and leaves `.crates2.json` as it was.
+        let mut a = a;
+        a.argv = vec!["true".to_string()];
+        match p.exec(&f.ctx, &a) {
+            Err(dots_providers::ProviderError::Coded { code, message, .. }) => {
+                assert_eq!(code, "min-rev-not-reached");
+                assert_eq!(
+                    message,
+                    format!(
+                        "herdr: reached {}, which does not contain min_rev {}",
+                        &f.ids[0][..7],
+                        &f.ids[2][..7]
+                    )
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_built_commit_and_its_place_on_the_remote_are_readable() {
+        let f = fx(1);
+        let p = CargoProvider::with_bin("/c/cargo");
+        let spec = f.spec(&f.ids[0]);
+        let built = p.built_commit(&f.ctx, &spec).unwrap();
+        assert_eq!(built.commit, f.ids[1]);
+        assert!(!built.dirty);
+        assert_eq!(
+            p.commit_contains(&f.ctx, &spec, &f.ids[2][..7], &f.ids[1]),
+            dots_providers::Containment::No
+        );
+        assert_eq!(
+            p.commit_on_remote(&f.ctx, &spec, &f.ids[1], "main"),
+            Some(true)
+        );
+        assert!(p.built_commit(&f.ctx, &Spec::new("other")).is_err());
+    }
+}

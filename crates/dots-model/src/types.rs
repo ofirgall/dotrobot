@@ -417,7 +417,7 @@ macro_rules! provider_struct {
 
 provider_struct!(Brew { cask: bool, tap: Option<String> });
 provider_struct!(Apt { ppa: Option<String>, repo: Option<AptRepo>, pin: Option<AptPin> });
-provider_struct!(Cargo { locked: Option<bool>, git: Option<String>, rev: Option<String>, branch: Option<String>, features: Vec<String>, path: Option<String>, git_fetch_with_cli: bool });
+provider_struct!(Cargo { locked: Option<bool>, git: Option<String>, rev: Option<String>, branch: Option<String>, features: Vec<String>, path: Option<String>, git_fetch_with_cli: bool, min_rev: Option<String>, pin_on_commit: bool });
 provider_struct!(Uv { kind: Option<String>, python: Option<String>, requirements: Option<String>, path: Option<String>, git: Option<String>, rev: Option<String>, git_fetch_with_cli: bool, break_system_packages: bool });
 provider_struct!(Npm {});
 // `dst` is the clone folder (default `<data>/git/<name>`); `branch` makes the clone a working
@@ -432,6 +432,8 @@ provider_struct!(GitProvider {
     uninstall: Option<String>,
     shell: Option<String>,
     timeout: Option<String>,
+    min_rev: Option<String>,
+    pin_on_commit: bool,
 });
 // `archive` and its alias `github-release`. `source = "github:owner/repo"` (or the older `repo`)
 // picks a GitHub release; `asset` is a regex or a table keyed `<os>-<arch>`; `sha256` a hash
@@ -462,6 +464,11 @@ provider_struct!(Script {
     timeout: Option<String>,
     lock: Option<String>,
     fetch: Option<ScriptFetch>,
+    // A clone whose history answers "does the installed `version` contain `min_rev`"; `~` is
+    // expanded against the effective home where it is used, like git `dst`.
+    repo: Option<String>,
+    min_rev: Option<String>,
+    pin_on_commit: bool,
 });
 
 /// `repo = { ppa }` or `{ url, suite, components, key, fingerprint }` of an apt package.

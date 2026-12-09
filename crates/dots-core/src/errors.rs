@@ -253,6 +253,30 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "min-rev-not-reached",
+        "{detail}",
+        "`min_rev` is the oldest commit the repo's config works with. Push or merge a commit that contains it to the package's `branch`, commit or stash the local changes in the clone, or lower `min_rev`.",
+        []
+    ),
+    def!(
+        "min-rev-downgrade",
+        "{package}: min_rev would go down from {from} to {to} ({detail})",
+        "Pass --allow-downgrade to write it anyway, or pin a commit that contains {from}. Machines already past the new minimum keep their build.",
+        []
+    ),
+    def!(
+        "min-rev-incomparable",
+        "{package}: cannot tell whether {to} is newer than min_rev {from} ({detail})",
+        "Check the network and that {to} exists in the package's repository, or pass --allow-downgrade to write it without the check.",
+        []
+    ),
+    def!(
+        "min-rev-unchecked",
+        "{package}: min_rev {min_rev} could not be checked ({reason})",
+        "The package is left as it is. Check the network and the repository url, then run the command again.",
+        []
+    ),
+    def!(
         "run-as-root",
         "dots is running under sudo (as root, for {user})",
         "Run `dots apply --with-sudo` without sudo: dots asks for the password itself and runs only the steps that need root as root. To run as root anyway, set DOTS_ALLOW_SUDO=1.",

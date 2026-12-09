@@ -66,6 +66,10 @@ pub struct ScriptConfig {
     /// Declared executables the package puts in `DOTS_BIN`.
     pub bins: Vec<String>,
     pub fetch: Option<FetchSpec>,
+    /// The clone `version`'s commit is checked against `min_rev` in (`~` already expanded).
+    pub repo: Option<PathBuf>,
+    /// The oldest commit `version` may report (change `pin-config-dependencies`).
+    pub min_rev: Option<String>,
 }
 
 impl ScriptConfig {
@@ -798,6 +802,71 @@ impl ScriptProvider {
         ))
     }
 
+    /// The commit `version` reports, a `-dirty` suffix dropped (the commit still counts).
+    /// `Err(reason)` when it cannot be read.
+    fn reported_commit(&self, ctx: &Ctx) -> std::result::Result<String, String> {
+        self.reported_build(ctx).map(|b| b.commit)
+    }
+
+    /// [`Self::reported_commit`] with the `-dirty` flag kept.
+    fn reported_build(&self, ctx: &Ctx) -> std::result::Result<crate::BuiltCommit, String> {
+        let version = self
+            .cfg
+            .version
+            .as_deref()
+            .filter(|_| !self.cfg.versionless)
+            .ok_or("the package declares no `version`")?;
+        let shell = self
+            .shell_path()
+            .ok_or_else(|| format!("no `{}` found", self.shell_kind()))?;
+        let argv = self.shell_argv(&shell, &self.resolve_text(version));
+        let cmd = self
+            .query_cmd(ctx, &argv, None)
+            .map_err(|e| e.to_string())?;
+        let out = ctx.runner.run(&cmd).map_err(|e| e.to_string())?;
+        if out.timed_out {
+            self.query_timed_out(ctx, "version");
+            return Err("`version` timed out".into());
+        }
+        let line = out
+            .stdout
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .unwrap_or("");
+        let id = line.strip_suffix("-dirty").unwrap_or(line);
+        let dirty = id.len() != line.len();
+        if !out.success()
+            || !(7..=40).contains(&id.len())
+            || !id.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(format!("`version` printed `{line}`, not a commit"));
+        }
+        Ok(crate::BuiltCommit {
+            commit: id.to_string(),
+            dirty,
+        })
+    }
+
+    /// Does what `version` reports contain `min_rev` (in `repo`)?
+    fn min_rev_containment(
+        &self,
+        ctx: &Ctx,
+        min_rev: &str,
+    ) -> (String, crate::ancestry::Containment) {
+        use crate::ancestry::Containment;
+        let Some(repo) = &self.cfg.repo else {
+            return (String::new(), Containment::Unknown("no `repo`".into()));
+        };
+        match self.reported_commit(ctx) {
+            Ok(c) => {
+                let r = crate::ancestry::contains(ctx, repo, min_rev, &c);
+                (c, r)
+            }
+            Err(why) => (String::new(), Containment::Unknown(why)),
+        }
+    }
+
     /// Run `check` (not via `installed`, which also asks for the version).
     fn run_check(&self, ctx: &Ctx, shell: &Path, version_wanted: Option<&str>) -> Result<Output> {
         let text = self.resolve_text(self.cfg.check.as_deref().unwrap_or("false"));
@@ -1001,6 +1070,52 @@ impl Provider for ScriptProvider {
         Ok(map)
     }
 
+    fn built_commit(
+        &self,
+        ctx: &Ctx,
+        spec: &Spec,
+    ) -> std::result::Result<crate::BuiltCommit, String> {
+        if spec.name != self.pkg {
+            return Err("not this script's package".into());
+        }
+        self.reported_build(ctx)
+    }
+
+    fn commit_contains(
+        &self,
+        ctx: &Ctx,
+        _spec: &Spec,
+        min_rev: &str,
+        commit: &str,
+    ) -> crate::Containment {
+        match &self.cfg.repo {
+            Some(repo) => crate::ancestry::contains(ctx, repo, min_rev, commit),
+            None => crate::Containment::Unknown("no `repo`".into()),
+        }
+    }
+
+    fn commit_on_remote(
+        &self,
+        ctx: &Ctx,
+        _spec: &Spec,
+        commit: &str,
+        _branch: &str,
+    ) -> Option<bool> {
+        // A script declares no branch: the upstream of `repo`'s checkout is the remote line.
+        let repo = self.cfg.repo.as_ref()?;
+        let branch = crate::ancestry::upstream_branch(ctx, repo)?;
+        crate::ancestry::on_remote(ctx, repo, commit, &branch)
+    }
+
+    fn stale_reason(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
+        let m = self.cfg.min_rev.as_deref()?;
+        if spec.name != self.pkg {
+            return None;
+        }
+        let (commit, c) = self.min_rev_containment(ctx, m);
+        crate::ancestry::stale_reason(&self.pkg, m, &commit, c)
+    }
+
     fn plan(&self, ops: &[Op]) -> Result<Vec<Action>> {
         let shell = self
             .shell_path()
@@ -1067,7 +1182,7 @@ impl Provider for ScriptProvider {
             None
         };
         let action = &action;
-        self.run_logged(
+        let out = self.run_logged(
             ctx,
             &Run {
                 argv: &action.argv,
@@ -1077,7 +1192,15 @@ impl Provider for ScriptProvider {
                 check: matches!(action.kind, OpKind::Install | OpKind::Upgrade),
                 extra_env: &[],
             },
-        )
+        )?;
+        if out.success
+            && matches!(action.kind, OpKind::Install | OpKind::Upgrade)
+            && let Some(m) = self.cfg.min_rev.as_deref()
+        {
+            let (reached, c) = self.min_rev_containment(ctx, m);
+            crate::ancestry::require(&self.pkg, m, &reached, c)?;
+        }
+        Ok(out)
     }
 
     fn bins(&self, _ctx: &Ctx, installed: &BTreeMap<String, Installed>) -> Result<Vec<BinEntry>> {

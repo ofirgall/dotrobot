@@ -1071,7 +1071,25 @@ fn pin_data_schema() -> Value {
                     "commands": { "type": "array", "items": { "type": "string" } }
                 }
             },
-            "commit": { "type": ["string", "null"] }
+            "commit": { "type": ["string", "null"] },
+            // `min_rev` packages (and every `--from-build` run): one row per package. `to` is the
+            // new `min_rev` (null when unchanged or removed), `kept_reason` why it was kept.
+            "packages": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["name", "from", "to", "kept_reason"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "from": { "type": "string" },
+                        "to": { "type": ["string", "null"] },
+                        "kept_reason": { "type": ["string", "null"] }
+                    }
+                }
+            },
+            "staged": { "type": "boolean" },
+            // Why a `--from-build` run did nothing at all (`DOTS_NO_PIN`, a merge in progress).
+            "skipped": { "type": ["string", "null"] }
         }
     })
 }

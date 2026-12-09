@@ -111,6 +111,66 @@ While at least one desired entry has `poke = true`, `dots apply` runs `dots watc
 - `--json` of both commands has `checked_at: { "installed": <RFC 3339 UTC or null>, "latest": <RFC 3339 UTC or null> }`: the oldest fetch time among the cached answers the report used.
 - `--refresh` (on `status`, `outdated`, `doctor`, `todo`, `bins`, `which`) ignores every TTL, ask the providers again and rewrite the caches (`--offline` skips the latest-version fetch).
 
+## `dots pin` and `dots unpin`
+
+```
+dots pin <pkg> [<version>|<commit>] [--allow-downgrade] [--commit]
+dots pin --from-build [<pkg>...] [--staged]
+dots unpin <pkg> [--commit]
+```
+
+For most providers `dots pin <pkg> <version>` writes `version` into `package.toml` and
+`dots pin <pkg>` pins the installed version. A package that declares `min_rev` (git working
+copies, cargo git crates and script packages with `repo`, see
+[providers](providers.md#min_rev-the-commit-your-config-needs)) takes a commit instead, and only
+`min_rev` is written (the rest of the file keeps its bytes):
+
+- `dots pin <pkg> <commit>` sets `min_rev`. Raising needs no flag: the new commit must contain the
+  old one. Lowering (older or diverged) fails with `min-rev-downgrade`, and a commit dots cannot
+  compare (unknown to the repo, offline) with `min-rev-incomparable`; `--allow-downgrade` writes
+  it anyway. A value that is not a commit is `pin-unsupported`.
+- `dots pin <pkg>` raises `min_rev` to the commit installed here, with the rules of
+  `--from-build` below.
+- `dots unpin <pkg>` removes `min_rev` and `pin_on_commit`.
+- `--commit` commits the change as `dots: pin <pkg> min_rev <sha7>` like the other pins.
+
+`dots pin --from-build [<pkg>...]` raises `min_rev` of every package with `pin_on_commit = true`
+(or of the named ones) to the commit this machine **built**, read from what the provider
+recorded (the build receipt, cargo's install record, the script's `version`), not from the
+clone's HEAD. A package is kept as it is, with one line, when the build:
+
+```
+herdr-app: min_rev 4b58117 -> 9c1d2e3         # raised
+herdr-app: build of 9c1d2e3 has local changes (-dirty), kept
+herdr-app: 9c1d2e3 is not on origin/master, kept
+herdr-app: built 2bffc21 is older than min_rev 4b58117, kept
+herdr-app: built 2bffc21 and min_rev 4b58117 have diverged, kept
+herdr-app: built 4b58117 is min_rev, kept          # nothing to raise
+herdr-app: no build to read (...), kept
+herdr-app: cannot compare built 2bffc21 with min_rev 4b58117 (...), kept
+```
+
+Kept is never an error: the exit code is 0 and the commit goes through. A package named
+explicitly that has no `min_rev` is `pin-unsupported`.
+
+`--staged` is for a pre-commit hook. It writes the new `min_rev` into the git index copy of
+`package.toml` (made from the staged blob, only that line replaced) and into the working-tree
+file, so a partial commit gets the pin and nothing else and the next commit does not revert it.
+If the staged `min_rev` already differs from `HEAD`'s, a hand edit wins and the package is kept
+(`min_rev is changed in the staged package.toml (a hand edit), kept`). During a merge, rebase or
+cherry-pick it does nothing (`pin --from-build --staged does not run during a merge`).
+`DOTS_NO_PIN=1` skips `--from-build` for one commit (`DOTS_NO_PIN=1 git commit ...`); another
+running dots makes it skip too. dots does not install the hook; the repo's pre-commit hook gets
+one line:
+
+```sh
+dots pin --from-build --staged
+```
+
+`--json` (`dots/pin@1`) keeps its old fields and adds `packages: [{name, from, to, kept_reason}]`
+(`to` is null when kept, `kept_reason` null when written), `staged` (bool) and `skipped` (a
+reason string when the whole run was skipped, else null).
+
 ## `dots apply`, `dots upgrade` and sudo steps
 
 `dots apply` has three modes for the steps that need root (see "Sudo steps" in `providers.md`):

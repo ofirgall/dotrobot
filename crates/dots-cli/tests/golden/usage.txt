@@ -22,7 +22,8 @@ Usage: dots ui [--no-mouse]
 
 Usage: dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only]
 
-Usage: dots pin <pkg> [<version>] [--commit]
+Usage: dots pin <pkg> [<version>|<commit>] [--allow-downgrade] [--commit]
+       dots pin --from-build [<pkg>...] [--staged]
 
 Usage: dots unpin <pkg> [--commit]
 

@@ -30,6 +30,7 @@ use std::sync::Mutex;
 use dots_facts::Facts;
 use serde_json::{Value, json};
 
+use crate::ancestry::{self, Containment};
 use crate::cargo::{command_env, exec_action, first_file, resolve_bare};
 use crate::script::{Run, ScriptConfig, ScriptEnv, ScriptProvider, shell_quote};
 use crate::verify::hex_sha256;
@@ -84,6 +85,8 @@ pub struct GitOpts {
     pub uninstall: Option<String>,
     pub shell: Option<String>,
     pub timeout: Option<String>,
+    /// The oldest commit the build may be built from (change `pin-config-dependencies`).
+    pub min_rev: Option<String>,
 }
 
 impl GitOpts {
@@ -96,6 +99,7 @@ impl GitOpts {
             uninstall: pick("uninstall", &base.uninstall),
             shell: pick("shell", &base.shell),
             timeout: pick("timeout", &base.timeout),
+            min_rev: pick("min_rev", &base.min_rev),
         }
     }
 
@@ -475,23 +479,40 @@ impl Provider for GitProvider {
 
     fn stale_reason(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
         let o = self.opts_for(spec);
-        o.build.as_ref()?;
+        if o.build.is_none() && o.min_rev.is_none() {
+            return None;
+        }
         let repo = self.resolve(spec).ok()?;
-        let r = read_receipts(ctx).remove(&spec.name)?;
+        // What counts as installed: what was last built, else what is checked out.
+        let receipt = match o.build {
+            Some(_) => Some(read_receipts(ctx).remove(&spec.name)?),
+            None => None,
+        };
         let bin = resolve_bin(&ctx.home)?;
         let head = read_head(&repo.dest.join(".git"))?.0;
-        let reason = if head != r.commit {
-            format!(
-                "HEAD {} differs from built {}",
-                &head[..7.min(head.len())],
-                &r.commit[..7.min(r.commit.len())]
-            )
-        } else if !r.state.is_empty()
-            && self
-                .fingerprint(ctx, &bin, &repo.dest)
-                .is_some_and(|f| f != r.state)
-        {
-            "uncommitted changes since the build".to_string()
+        let installed = receipt.as_ref().map_or(&head, |r| &r.commit);
+        let below_min = o.min_rev.as_deref().and_then(|m| {
+            let c = ancestry::contains(ctx, &repo.dest, m, installed);
+            ancestry::stale_reason(&spec.name, m, installed, c)
+        });
+        let reason = if let Some(why) = below_min {
+            why
+        } else if let Some(r) = &receipt {
+            if head != r.commit {
+                format!(
+                    "HEAD {} differs from built {}",
+                    &head[..7.min(head.len())],
+                    &r.commit[..7.min(r.commit.len())]
+                )
+            } else if !r.state.is_empty()
+                && self
+                    .fingerprint(ctx, &bin, &repo.dest)
+                    .is_some_and(|f| f != r.state)
+            {
+                "uncommitted changes since the build".to_string()
+            } else {
+                return None;
+            }
         } else {
             return None;
         };
@@ -499,6 +520,43 @@ impl Provider for GitProvider {
             Some(l) => format!("{reason}; {l}"),
             None => reason,
         })
+    }
+
+    fn built_commit(
+        &self,
+        ctx: &Ctx,
+        spec: &Spec,
+    ) -> std::result::Result<crate::BuiltCommit, String> {
+        let o = self.opts_for(spec);
+        if o.build.is_some() {
+            return read_receipts(ctx)
+                .remove(&spec.name)
+                .map(|r| crate::BuiltCommit {
+                    commit: r.commit,
+                    dirty: r.dirty,
+                })
+                .ok_or_else(|| "no build is recorded for it on this machine".to_string());
+        }
+        // Without a `build` the checkout is the install.
+        let repo = self.resolve(spec).map_err(|e| e.to_string())?;
+        read_head(&repo.dest.join(".git"))
+            .map(|(commit, _)| crate::BuiltCommit {
+                commit,
+                dirty: false,
+            })
+            .ok_or_else(|| format!("{} is not a clone", repo.dest.display()))
+    }
+
+    fn commit_contains(&self, ctx: &Ctx, spec: &Spec, min_rev: &str, commit: &str) -> Containment {
+        match self.resolve(spec) {
+            Ok(r) => ancestry::contains(ctx, &r.dest, min_rev, commit),
+            Err(e) => Containment::Unknown(e.to_string()),
+        }
+    }
+
+    fn commit_on_remote(&self, ctx: &Ctx, spec: &Spec, commit: &str, branch: &str) -> Option<bool> {
+        let r = self.resolve(spec).ok()?;
+        ancestry::on_remote(ctx, &r.dest, commit, branch)
     }
 
     fn step_note(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
@@ -900,6 +958,19 @@ impl GitProvider {
         }
         let argv = self.script_argv(&git.to_string_lossy(), op, &repo, o)?;
         let runner = self.runner(&op.spec.name, &repo.dest, o)?;
+        // A clone that will not be pulled is built as it is, unless it has to reach `min_rev`:
+        // then it stays as it is, and the action fails.
+        if let Some(m) = o.min_rev.as_deref()
+            && repo.dest.join(".git").exists()
+            && let Some(why) = self.pull_state(ctx, &git, &repo.dest, o).label()
+            && let Some((head, _)) = read_head(&repo.dest.join(".git"))
+            && matches!(
+                ancestry::contains(ctx, &repo.dest, m, &head),
+                Containment::No | Containment::Diverged
+            )
+        {
+            return Err(ancestry::not_movable(&op.spec.name, m, &why));
+        }
         // Whether the user's edits are in the build, read before anything moves.
         let dirty = repo.dest.join(".git").exists()
             && self.is_dirty(ctx, &git, &repo.dest).unwrap_or(false);
@@ -938,6 +1009,13 @@ impl GitProvider {
                     state: self.fingerprint(ctx, &git, &repo.dest).unwrap_or_default(),
                 }),
             )?;
+        }
+        if out.success
+            && let Some(m) = o.min_rev.as_deref()
+            && let Some((reached, _)) = read_head(&repo.dest.join(".git"))
+        {
+            let c = ancestry::contains(ctx, &repo.dest, m, &reached);
+            ancestry::require(&op.spec.name, m, &reached, c)?;
         }
         Ok(out)
     }

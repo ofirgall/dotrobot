@@ -81,6 +81,12 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
             if c.git_fetch_with_cli {
                 s = s.opt("git_fetch_with_cli", "true");
             }
+            if let Some(m) = &c.min_rev {
+                s = s.opt("min_rev", m);
+            }
+            if c.pin_on_commit {
+                s = s.opt("pin_on_commit", "true");
+            }
         }
         Some(ProviderConfig::Uv(c)) => {
             if let Some(k) = &c.kind {
@@ -200,6 +206,23 @@ pub fn spec_for_in(native: &str, cfg: Option<&ProviderConfig>, pkg_dir: Option<&
                 if let Some(v) = v {
                     s = s.opt(k, v);
                 }
+            }
+            if let Some(m) = &c.min_rev {
+                s = s.opt("min_rev", m);
+            }
+            if c.pin_on_commit {
+                s = s.opt("pin_on_commit", "true");
+            }
+        }
+        Some(ProviderConfig::Script(c)) => {
+            if let Some(r) = &c.repo {
+                s = s.opt("repo", r);
+            }
+            if let Some(m) = &c.min_rev {
+                s = s.opt("min_rev", m);
+            }
+            if c.pin_on_commit {
+                s = s.opt("pin_on_commit", "true");
             }
         }
         // A user-defined provider: its block's own keys (`source`, ...) are options the

@@ -25,6 +25,11 @@ pub struct PinArgs<'a> {
     pub version: Option<&'a str>,
     pub unpin: bool,
     pub commit: bool,
+    /// `--from-build`: raise `min_rev` of `pkgs` (every `pin_on_commit` package when empty).
+    pub from_build: bool,
+    pub staged: bool,
+    pub allow_downgrade: bool,
+    pub pkgs: &'a [String],
 }
 
 fn command(a: &PinArgs<'_>) -> &'static str {
@@ -280,6 +285,9 @@ fn pin_blocked(p: &Prepared, name: &str, version: &str, shown: &str) -> Option<D
 
 pub fn run(ctx: &Context, a: &PinArgs<'_>) -> Report {
     let cmd = command(a);
+    if a.from_build {
+        return crate::pin_rev::from_build(ctx, a);
+    }
     let _ = ctx.dirs.ensure_all();
     let lock = match RunLock::acquire(&ctx.dirs.run_lock()) {
         Ok(l) => l,
@@ -314,6 +322,12 @@ pub fn run(ctx: &Context, a: &PinArgs<'_>) -> Report {
             ),
         );
     };
+    // A provider that takes `min_rev` pins that, not `version`.
+    if let Some(d) = crate::pin_rev::declared(&p, a.pkg) {
+        let r = crate::pin_rev::single(&p, ctx, a, &d, &run_id);
+        drop(lock);
+        return r;
+    }
     let file: PathBuf = pkg.dir.join("package.toml");
     let shown = format!("packages/{}/package.toml", a.pkg);
     let choice = p.resolution.get(a.pkg).and_then(|r| r.chosen_provider());

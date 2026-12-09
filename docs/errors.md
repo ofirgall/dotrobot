@@ -227,6 +227,26 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: the {what} query of `{package}` did not finish within {timeout}; its version is unknown
 - Hint: Raise the limit with DOTS_QUERY_TIMEOUT (e.g. `DOTS_QUERY_TIMEOUT=5m`), or fix the command in the package's `{what}`.
 
+## `min-rev-not-reached`
+
+- Message: {detail}
+- Hint: `min_rev` is the oldest commit the repo's config works with. Push or merge a commit that contains it to the package's `branch`, commit or stash the local changes in the clone, or lower `min_rev`.
+
+## `min-rev-downgrade`
+
+- Message: {package}: min_rev would go down from {from} to {to} ({detail})
+- Hint: Pass --allow-downgrade to write it anyway, or pin a commit that contains {from}. Machines already past the new minimum keep their build.
+
+## `min-rev-incomparable`
+
+- Message: {package}: cannot tell whether {to} is newer than min_rev {from} ({detail})
+- Hint: Check the network and that {to} exists in the package's repository, or pass --allow-downgrade to write it without the check.
+
+## `min-rev-unchecked`
+
+- Message: {package}: min_rev {min_rev} could not be checked ({reason})
+- Hint: The package is left as it is. Check the network and the repository url, then run the command again.
+
 ## `run-as-root`
 
 - Message: dots is running under sudo (as root, for {user})

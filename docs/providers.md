@@ -199,12 +199,79 @@ check  = "test -d /Applications/App.app"
 - **Shared packages.** A package from someone else's repo lists `build`, `check` and `uninstall`
   in the code review, and a source with `scripts = "deny"` refuses it.
 
+### `min_rev`: the commit your config needs
+
+A followed `branch` is satisfied by any commit, so a machine that pulls new config keeps an old
+build. When the repo's config only works with a build that has some commit (herdr-app mods call
+its newer APIs), declare it:
+
+```toml
+[providers.git]
+url    = "git@github.com:me/app.git"
+dst    = "~/workspace/app"
+branch = "master"
+build  = "make install"
+min_rev = "4b58117"              # the install must contain this commit
+pin_on_commit = true             # the pre-commit hook raises it (see `dots pin --from-build`)
+```
+
+`min_rev` is a **minimum**: an install whose commit contains `min_rev` satisfies the spec,
+one that does not is wrong, and `dots apply` moves it forward with the working-copy rules above
+(fast-forward only, never a reset; a clone with local changes is not pulled and the action fails
+with `min-rev-not-reached`). A clone that is ahead of `min_rev` is left alone, so the machine you
+develop on never fights the pin. If the branch tip does not contain `min_rev` either, the action
+also fails with `min-rev-not-reached`. It takes 7 to 40 hex characters.
+
+The same key exists on the other two providers that build from git:
+
+```toml
+[providers.cargo]                # a crate from a fork
+git     = "https://github.com/me/kv"
+branch  = "master"
+min_rev = "c615c7a"
+pin_on_commit = true
+
+[providers.script]               # a package whose version is a commit of a repo you already have
+check   = "test -d ~/.local/share/kvim-envs/main/lazy/KoalaVim"
+version = "git -C ~/.local/share/kvim-envs/main/lazy/KoalaVim rev-parse --short HEAD"
+install = "scripts/install.sh"
+repo    = "~/.local/share/kvim-envs/main/lazy/KoalaVim"   # where ancestry is read
+min_rev = "c615c7a"
+pin_on_commit = true
+```
+
+- **Script packages** need `repo`, and their `version` must print a commit (a `-dirty` suffix is
+  allowed; it only matters to `dots pin`). `install` or `upgrade` is what moves the commit, so
+  they must bring `repo` forward; afterwards the version is read again and `min-rev-not-reached`
+  fails the action when it still misses `min_rev`.
+- **Where ancestry is read.** "Contains" is `git merge-base --is-ancestor`, read from the
+  working copy (git), from `repo` (script), or, for cargo where you have no clone, from a bare
+  mirror dots keeps under `<cache>/dots/git-revs/<hash>.git`. When the commit is not known
+  locally dots runs `git fetch origin` once (per url and run, within the query timeout).
+- **Unknown is not satisfied, and not a failure.** With `--offline`, or when the fetch fails or
+  the commit does not exist on the remote, the package is left as it is and the run warns
+  `min-rev-unchecked`.
+- **No rollback.** Lowering `min_rev` (or removing it) does not move any machine back. To roll
+  back a bad build, revert it in the fork and pin the revert commit: it is a descendant, so every
+  machine moves forward onto it.
+- **A tool needed by `check`.** A script whose `check` runs a tool that only a recent build has
+  (kv-env runs `kv check`, which needs a new kv) needs that tool pinned first: give the tool its
+  own `min_rev` and list it in `requires`, so it is installed first. The `check` itself must
+  tolerate the old tool (fail, not hang or crash), because it also runs before the tool moved.
+- **Lint.** `min_rev` with `rev`, `min_rev` without `branch` (script: without `repo`),
+  `pin_on_commit` without `min_rev`, and a `min_rev` that is not 7 to 40 hex characters are errors.
+  Other providers reject both keys as unknown. `branch` with `rev` stays an error.
+
+Raise it by hand with `dots pin <pkg> <commit>`, or from the commit this machine built with
+`dots pin --from-build` (see [commands](commands.md#dots-pin-and-dots-unpin)).
+
 ## Provider options worth knowing
 
 - **cargo `branch`.** `[providers.cargo] git = "…", branch = "fork-v0.9.x"` installs with
   `cargo install --git … --branch …` and follows the branch: `dots outdated` lists the crate when
   the remote branch tip is not the commit cargo recorded at install, and the upgrade reinstalls
-  with `--force`. Use `rev` instead for a fixed commit; `branch` and `rev` cannot be combined.
+  with `--force`. Use `rev` instead for a fixed commit; `branch` and `rev` cannot be combined. `min_rev` (with `branch`) makes the crate a
+  minimum instead; see [`min_rev`](#min_rev-the-commit-your-config-needs).
 - **cargo `locked`.** `cargo install` runs with `--locked` by default. Set `[providers.cargo] locked = false` for an old crate whose lockfile no longer builds with the current rustc. If a `--locked` install fails with a compile error, the failure message suggests it.
 - **uv `kind = "lib", python = "system"`.** On an externally managed python (PEP 668, e.g. Ubuntu 24.04, detected by the `EXTERNALLY-MANAGED` marker in the stdlib dir) the install fails with a message suggesting `kind = "venv"`. To install into the system python anyway, opt in with `break_system_packages = true`: `dots` passes `--break-system-packages` and uses sudo only when the target directory is not writable.
 

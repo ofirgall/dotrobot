@@ -59,7 +59,9 @@ const CARGO: Ty = provider!(
     ("branch", Ty::Str),
     ("features", STRS),
     ("path", Ty::Path),
-    ("git_fetch_with_cli", Ty::Bool)
+    ("git_fetch_with_cli", Ty::Bool),
+    ("min_rev", Ty::Str),
+    ("pin_on_commit", Ty::Bool)
 );
 const UV: Ty = provider!(
     ("kind", Ty::Str),
@@ -81,7 +83,9 @@ const GIT: Ty = provider!(
     ("check", Ty::Cmd),
     ("uninstall", Ty::Cmd),
     ("shell", Ty::Enum(&["bash", "sh", "pwsh"])),
-    ("timeout", Ty::Str)
+    ("timeout", Ty::Str),
+    ("min_rev", Ty::Str),
+    ("pin_on_commit", Ty::Bool)
 );
 const REMOTE_VALUE: Ty = Ty::Table(&[("url", Ty::Str), ("parse", Ty::Str)]);
 const ARCHIVE: Ty = provider!(
@@ -111,7 +115,10 @@ const SCRIPT: Ty = provider!(
     ("versionless", Ty::Bool),
     ("timeout", Ty::Str),
     ("lock", Ty::Str),
-    ("fetch", Ty::Table(&[("url", Ty::Str), ("sha256", Ty::Str)]))
+    ("fetch", Ty::Table(&[("url", Ty::Str), ("sha256", Ty::Str)])),
+    ("repo", Ty::Str),
+    ("min_rev", Ty::Str),
+    ("pin_on_commit", Ty::Bool)
 );
 const PLAIN: Ty = provider!(("id", Ty::Str));
 const SCOOP: Ty = provider!(

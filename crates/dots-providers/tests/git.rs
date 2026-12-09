@@ -393,6 +393,13 @@ mod working_copy {
             git(&work, &["rev-parse", "HEAD"])
         }
 
+        /// Back on `main`, push a new tip.
+        fn remote_moves_on_main(&self) -> String {
+            let work = self.root.join("work");
+            git(&work, &["checkout", "-q", "main"]);
+            self.remote_moves()
+        }
+
         fn log_text(&self) -> String {
             std::fs::read_to_string(self.ctx.log_dir.join("app.build.log")).unwrap_or_default()
         }
@@ -802,5 +809,195 @@ mod working_copy {
             !text.contains("4f67db6") && !text.contains("detach"),
             "{text}"
         );
+    }
+
+    // ---------------------------------------------------------------- min_rev
+
+    /// An installed build at `second`, and a provider that declares `min_rev`.
+    fn with_min_rev(f: &Fx, min_rev: &str) -> (GitProvider, GitOpts) {
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        let o = GitOpts {
+            min_rev: Some(min_rev.to_string()),
+            ..o
+        };
+        (f.provider(o.clone()), o)
+    }
+
+    #[test]
+    fn min_rev_build_is_behind() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        assert!(
+            f.run(&f.provider(o.clone()), OpKind::Install, &o)
+                .unwrap()
+                .success
+        );
+        let third = f.remote_moves();
+        let o = GitOpts {
+            min_rev: Some(third[..7].to_string()),
+            ..o
+        };
+        let p = f.provider(o.clone());
+        // The clone does not have `third` yet: the plan fetches before deciding.
+        assert_eq!(
+            p.stale_reason(&f.ctx, &f.spec(&o)).unwrap(),
+            format!(
+                "built {} is older than min_rev {}",
+                &f.second[..7],
+                &third[..7]
+            )
+        );
+        // Clean and on its branch: the upgrade fast-forwards and builds.
+        assert!(f.run(&p, OpKind::Upgrade, &o).unwrap().success);
+        assert_eq!(f.head(), third);
+        assert_eq!(f.builds(), 2);
+        assert_eq!(
+            p.installed(&f.ctx).unwrap()["app"].source.as_deref(),
+            Some(third.as_str())
+        );
+        assert_eq!(p.stale_reason(&f.ctx, &f.spec(&o)), None);
+    }
+
+    #[test]
+    fn min_rev_build_is_ahead() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let first = git(&f.root.join("work"), &["rev-parse", "HEAD~1"]);
+        let (p, o) = with_min_rev(&f, &first[..7]);
+        assert_eq!(p.stale_reason(&f.ctx, &f.spec(&o)), None);
+        // Equal counts as satisfied too.
+        let (p, o) = (
+            f.provider(GitOpts {
+                min_rev: Some(f.second.clone()),
+                ..o
+            }),
+            f.opts(),
+        );
+        assert_eq!(p.stale_reason(&f.ctx, &f.spec(&o)), None);
+    }
+
+    #[test]
+    fn min_rev_behind_with_local_changes_fails_and_leaves_the_clone() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        assert!(
+            f.run(&f.provider(o.clone()), OpKind::Install, &o)
+                .unwrap()
+                .success
+        );
+        let third = f.remote_moves();
+        let o = GitOpts {
+            min_rev: Some(third[..7].to_string()),
+            ..o
+        };
+        let p = f.provider(o.clone());
+        std::fs::write(f.dst.join("f"), "my edit").unwrap();
+        assert_eq!(
+            p.stale_reason(&f.ctx, &f.spec(&o)).unwrap(),
+            format!(
+                "built {} is older than min_rev {}; local changes, not pulled",
+                &f.second[..7],
+                &third[..7]
+            )
+        );
+        match f.run(&p, OpKind::Upgrade, &o) {
+            Err(ProviderError::Coded { code, message, .. }) => {
+                assert_eq!(code, "min-rev-not-reached");
+                assert!(message.starts_with("app: "), "{message}");
+                assert!(message.contains(&third[..7]), "{message}");
+                assert!(message.contains("local changes, not pulled"), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(f.head(), f.second);
+        assert_eq!(std::fs::read_to_string(f.dst.join("f")).unwrap(), "my edit");
+        assert_eq!(f.builds(), 1, "the clone must not be built");
+    }
+
+    #[test]
+    fn min_rev_branch_tip_does_not_contain_the_minimum() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let o = f.opts();
+        assert!(
+            f.run(&f.provider(o.clone()), OpKind::Install, &o)
+                .unwrap()
+                .success
+        );
+        // A commit on another branch: `main` never contains it.
+        let work = f.root.join("work");
+        git(&work, &["checkout", "-q", "-b", "side", "HEAD~1"]);
+        std::fs::write(work.join("s"), "side").unwrap();
+        git(&work, &["add", "s"]);
+        git(&work, &["commit", "-q", "-m", "side"]);
+        let side = git(&work, &["rev-parse", "HEAD"]);
+        git(&work, &["push", "-q", f.url(), "side"]);
+        f.remote_moves_on_main();
+        let o = GitOpts {
+            min_rev: Some(side[..7].to_string()),
+            ..o
+        };
+        let p = f.provider(o.clone());
+        assert_eq!(
+            p.stale_reason(&f.ctx, &f.spec(&o)).unwrap(),
+            format!(
+                "built {} has diverged from min_rev {}",
+                &f.second[..7],
+                &side[..7]
+            )
+        );
+        match f.run(&p, OpKind::Upgrade, &o) {
+            Err(ProviderError::Coded { code, message, .. }) => {
+                assert_eq!(code, "min-rev-not-reached");
+                let tip = f.head();
+                assert_eq!(
+                    message,
+                    format!(
+                        "app: reached {}, which does not contain min_rev {}",
+                        &tip[..7],
+                        &side[..7]
+                    )
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn min_rev_unknown_commit_warns_and_changes_nothing() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        let (p, o) = with_min_rev(&f, "1234567");
+        git(
+            &f.dst,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                f.root.join("gone").to_str().unwrap(),
+            ],
+        );
+        assert_eq!(p.stale_reason(&f.ctx, &f.spec(&o)), None);
+        let w = dots_providers::take_min_rev_unchecked();
+        let w = w
+            .iter()
+            .find(|w| w.package == "app" && w.min_rev == "1234567")
+            .unwrap_or_else(|| panic!("{w:?}"));
+        assert!(w.reason.contains("fetch failed"), "{w:?}");
+        assert_eq!(f.builds(), 1);
     }
 }

@@ -212,11 +212,26 @@ pub enum Cmd {
         #[arg(long)]
         sudo_only: bool,
     },
-    /// Pin a package to a version
-    #[command(override_usage = "dots pin <pkg> [<version>] [--commit]")]
+    /// Pin a package to a version, or raise its min_rev
+    #[command(
+        override_usage = "dots pin <pkg> [<version>|<commit>] [--allow-downgrade] [--commit]\n       dots pin --from-build [<pkg>...] [--staged]"
+    )]
     Pin {
-        pkg: String,
-        version: Option<String>,
+        /// `<pkg> [<version>|<commit>]`, or with `--from-build` the packages to raise
+        #[arg(
+            required_unless_present = "from_build",
+            value_name = "pkg | version|commit"
+        )]
+        args: Vec<String>,
+        /// Raise min_rev of the `pin_on_commit` packages (or the named ones) to the built commit
+        #[arg(long, conflicts_with_all = ["commit", "allow_downgrade"])]
+        from_build: bool,
+        /// With --from-build: write the change into the git index too (for a pre-commit hook)
+        #[arg(long, requires = "from_build")]
+        staged: bool,
+        /// Let min_rev go down
+        #[arg(long)]
+        allow_downgrade: bool,
         #[arg(long)]
         commit: bool,
     },

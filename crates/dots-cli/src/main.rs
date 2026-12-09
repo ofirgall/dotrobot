@@ -28,6 +28,8 @@ mod outdated;
 mod override_cmd;
 mod patches;
 mod pin;
+mod pin_git;
+mod pin_rev;
 mod preview;
 mod providers;
 mod pull;

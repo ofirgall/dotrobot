@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use dots_facts::Facts;
 
+pub(crate) mod ancestry;
+pub use ancestry::Containment;
 pub mod apt;
 pub mod apt_repo;
 pub mod archive;
@@ -66,6 +68,43 @@ pub fn take_query_timeouts() -> Vec<QueryTimeout> {
         .lock()
         .map(|mut v| std::mem::take(&mut *v))
         .unwrap_or_default()
+}
+
+/// A `min_rev` that could not be checked (a fetch that failed, an unreadable `version`): the
+/// package is left as it is and the plan warns (change `pin-config-dependencies`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MinRevUnchecked {
+    pub package: String,
+    pub min_rev: String,
+    pub reason: String,
+}
+
+static MIN_REV_UNCHECKED: Mutex<Vec<MinRevUnchecked>> = Mutex::new(Vec::new());
+
+pub(crate) fn record_min_rev_unchecked(w: MinRevUnchecked) {
+    if let Ok(mut v) = MIN_REV_UNCHECKED.lock()
+        && !v
+            .iter()
+            .any(|x| x.package == w.package && x.min_rev == w.min_rev)
+    {
+        v.push(w);
+    }
+}
+
+/// Take the [`MinRevUnchecked`]s recorded since the last call.
+pub fn take_min_rev_unchecked() -> Vec<MinRevUnchecked> {
+    MIN_REV_UNCHECKED
+        .lock()
+        .map(|mut v| std::mem::take(&mut *v))
+        .unwrap_or_default()
+}
+
+/// The commit an install was built from, as the provider recorded it (`dots pin --from-build`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltCommit {
+    pub commit: String,
+    /// The build had local changes (git receipt `dirty`, a `-dirty` suffix of a script's `version`).
+    pub dirty: bool,
 }
 
 pub type Result<T> = std::result::Result<T, ProviderError>;
@@ -330,6 +369,28 @@ pub trait Provider: Send + Sync {
     /// must read local state only. Default: never.
     fn stale_reason(&self, ctx: &Ctx, spec: &Spec) -> Option<String> {
         let _ = (ctx, spec);
+        None
+    }
+
+    /// The commit `spec`'s install was built from, for the providers that take `min_rev` (git: the
+    /// build receipt, cargo: the install record, script: what `version` reports). `Err(reason)`
+    /// when it is not installed, cannot be read or the provider has no commits. Local state only.
+    fn built_commit(&self, ctx: &Ctx, spec: &Spec) -> std::result::Result<BuiltCommit, String> {
+        let _ = (ctx, spec);
+        Err("this provider does not record commits".into())
+    }
+
+    /// Does `commit` contain `min_rev`, asked of the repository that fits the provider (the
+    /// clone for git, `repo` for script, a mirror of the crate's url for cargo)? May fetch.
+    fn commit_contains(&self, ctx: &Ctx, spec: &Spec, min_rev: &str, commit: &str) -> Containment {
+        let _ = (ctx, spec, min_rev, commit);
+        Containment::Unknown("this provider does not record commits".into())
+    }
+
+    /// Is `commit` contained in the remote's `branch` (script: the upstream of `repo`)? `None`
+    /// when it cannot be told. May fetch.
+    fn commit_on_remote(&self, ctx: &Ctx, spec: &Spec, commit: &str, branch: &str) -> Option<bool> {
+        let _ = (ctx, spec, commit, branch);
         None
     }
 
