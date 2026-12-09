@@ -26,7 +26,7 @@
 ## 5. Docs and acceptance
 
 - [x] 5.1 `docs/providers.md` section for `claude-plugin` (keys, config dir discovery and cswap, `config_dirs` / `discover`, the one settings key dots writes and what it never touches, the conflict warning, `min_rev` on github only), CHANGELOG entry. Verify the examples with `dots lint` on a temp repo.
-- [ ] 5.2 Acceptance on the author's Mac: dotfiles get packages for `markdown-preview` (github, `min_rev` + `pin_on_commit`), `prismantis` and the `ofir-mods` plugins as in design.md Migration Plan, no `config_dirs`; `dots plan` lists `~/.claude` and both cswap profiles; `dots apply` brings profile 1 its missing `prismantis`; `claude plugin marketplace list` and `enabledPlugins` in each dir match the packages; `git -C ~/dotfiles status` is clean afterwards; a pushed commit in `~/workspace/personal/claude-markdown-viewer`, installed with `dots upgrade markdown-preview`, raises `min_rev` on the next dotfiles commit.
+- [x] 5.2 Acceptance on the author's Mac: dotfiles get packages for `markdown-preview` (github, `min_rev` + `pin_on_commit`), `prismantis` and the `ofir-mods` plugins as in design.md Migration Plan, no `config_dirs`; `dots plan` lists `~/.claude` and both cswap profiles; `dots apply` brings profile 1 its missing `prismantis`; `claude plugin marketplace list` and `enabledPlugins` in each dir match the packages; `git -C ~/dotfiles status` is clean afterwards; a pushed commit in `~/workspace/personal/claude-markdown-viewer`, installed with `dots upgrade markdown-preview`, raises `min_rev` on the next dotfiles commit.
 
 ## Workflow follow-up
 

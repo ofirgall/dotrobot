@@ -252,6 +252,43 @@ pub(crate) fn remote_default_branch(ctx: &Ctx, url: &str) -> Option<String> {
     })
 }
 
+/// The commit the remote `url` has at `git_ref` (a branch or tag; the remote's default branch
+/// when `None`), from `git ls-remote`. `None` offline, without git, or when the remote does not
+/// answer or has no such ref. Never prompts.
+pub(crate) fn remote_tip(ctx: &Ctx, url: &str, git_ref: Option<&str>) -> Option<String> {
+    if ctx.offline {
+        return None;
+    }
+    let branch = match git_ref {
+        Some(r) => r.to_string(),
+        None => remote_default_branch(ctx, url)?,
+    };
+    let bin = resolve_bin(&ctx.home)?;
+    let cmd = Cmd::new(&bin)
+        .args([
+            "ls-remote",
+            url,
+            &format!("refs/heads/{branch}"),
+            &format!("refs/tags/{branch}"),
+            &format!("refs/tags/{branch}^{{}}"),
+        ])
+        .envs(&command_env(ctx, bin.parent()))
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .timeout(Some(ctx.query_timeout));
+    let out = ctx.runner.run(&cmd).ok().filter(|o| o.success())?;
+    let sha_of = |want: String| {
+        out.stdout.lines().find_map(|l| {
+            let (sha, name) = l.split_once(char::is_whitespace)?;
+            (name.trim() == want).then(|| sha.to_string())
+        })
+    };
+    // A branch, else a tag (the commit an annotated tag points at, when it is peeled).
+    let sha = sha_of(format!("refs/heads/{branch}"))
+        .or_else(|| sha_of(format!("refs/tags/{branch}^{{}}")))
+        .or_else(|| sha_of(format!("refs/tags/{branch}")))?;
+    (sha.len() >= 7 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some(sha)
+}
+
 /// The branch `repo_dir`'s current branch tracks on its remote (`origin/main` gives `main`),
 /// else the current branch name. `None` for a detached HEAD.
 pub(crate) fn upstream_branch(ctx: &Ctx, repo_dir: &Path) -> Option<String> {

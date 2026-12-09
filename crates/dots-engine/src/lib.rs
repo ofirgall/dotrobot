@@ -40,7 +40,7 @@ pub use phases::{
 pub use plan::{
     Batch, Inputs, PkgStep, Plan, Scope, StepKind, SudoItem, Switch, branch_outdated,
     decide_package, follows_branch, installed_commit, latest_unknowable, plan, select, sudo_reason,
-    tracks_branch, tracks_cargo_branch,
+    tracks_branch, tracks_cargo_branch, tracks_plugin_tip,
 };
 pub use render::{plan_json, plan_text};
 pub use shims::{OwnedShim, ShimDecl, ShimState, ShimStep, ShimStepResult};

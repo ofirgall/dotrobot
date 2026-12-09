@@ -252,6 +252,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: marketplace {marketplace} is declared from {settings} in the settings of {dir}, the package declares {declared}
 - Hint: Claude drops a marketplace whose registered source differs from the one the user settings declare. Make `extraKnownMarketplaces.{marketplace}` in that settings.json match the package's source, or remove the entry; dots never edits that key.
 
+## `claude-plugin-tip-not-reached`
+
+- Message: {package}: {dir} is at {reached}, not at {tip}, the newest commit of its marketplace ({reason})
+- Hint: The marketplace may not have fetched the commit yet. Run `dots upgrade {package}` again later.
+
 ## `claude-settings-restored`
 
 - Message: `{command}` changed {file}; dots restored its previous content

@@ -1168,6 +1168,22 @@ pub fn take_query_warnings() -> Vec<dots_core::report::Diagnostic> {
                         ("declared", &declared),
                     ],
                 ),
+                ClaudeWarning::TipNotReached {
+                    package,
+                    dir,
+                    reached,
+                    tip,
+                    reason,
+                } => dots_core::report::Diagnostic::from_code(
+                    "claude-plugin-tip-not-reached",
+                    &[
+                        ("package", &package),
+                        ("dir", &dir),
+                        ("reached", &reached),
+                        ("tip", &tip),
+                        ("reason", &reason),
+                    ],
+                ),
                 ClaudeWarning::SettingsRestored { command, file } => {
                     dots_core::report::Diagnostic::from_code(
                         "claude-settings-restored",
@@ -1365,6 +1381,33 @@ impl dots_resolve::OfferSource for LiveOffers<'_> {
         if dots_engine::latest_unknowable(spec) {
             return None;
         }
+        self.lookup(provider, pkg, native, spec)
+    }
+}
+
+impl LiveOffers<'_> {
+    /// The marketplace's newest commit of a `github` claude plugin, which `offered` hides from
+    /// every comparison: only `dots upgrade` asks for it.
+    pub fn offered_tip(
+        &self,
+        provider: &str,
+        pkg: &str,
+        native: &str,
+        spec: &dots_providers::Spec,
+    ) -> Option<String> {
+        if !dots_engine::tracks_plugin_tip(spec) {
+            return None;
+        }
+        self.lookup(provider, pkg, native, spec)
+    }
+
+    fn lookup(
+        &self,
+        provider: &str,
+        pkg: &str,
+        native: &str,
+        spec: &dots_providers::Spec,
+    ) -> Option<String> {
         let key = (provider.to_string(), native.to_string());
         if let Some(v) = self.seen.borrow().get(&key) {
             return v.clone();

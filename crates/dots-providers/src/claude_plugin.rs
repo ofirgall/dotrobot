@@ -625,6 +625,19 @@ pub enum ClaudeWarning {
         /// The file that was restored (the link's target), displayed with `~`.
         file: String,
     },
+    /// `claude-plugin-tip-not-reached`: `dots upgrade` could not bring a config dir to the
+    /// marketplace's newest commit (the marketplace has not fetched it yet, or could not be
+    /// refreshed).
+    TipNotReached {
+        package: String,
+        /// The dir, displayed with `~`.
+        dir: String,
+        /// The commit the dir is at (7 characters).
+        reached: String,
+        /// The commit `dots upgrade` was after (7 characters).
+        tip: String,
+        reason: String,
+    },
 }
 
 static WARNINGS: Mutex<Vec<ClaudeWarning>> = Mutex::new(Vec::new());
@@ -842,6 +855,35 @@ fn check_min_rev(
             e.behind = stale_reason(&spec.name, m, &commit, c);
         }
     }
+}
+
+/// The spec option `dots upgrade` sets on the op of a plugin it moves: the commit the
+/// marketplace offers (`git ls-remote`). Never set by `apply`.
+pub const UPGRADE_TO: &str = "upgrade_to";
+
+/// How [`ClaudePluginProvider::move_to_tip`] ended.
+enum Moved {
+    Done,
+    /// `plugin marketplace update` failed: the dir was not moved.
+    Unrefreshed,
+    Failed,
+}
+
+/// Do two commit ids (full or abbreviated, at least 7 characters) name different commits?
+fn commits_differ(a: &str, b: &str) -> bool {
+    let n = a.len().min(b.len());
+    n >= 7 && !a[..n].eq_ignore_ascii_case(&b[..n])
+}
+
+fn tip_not_reached(ctx: &Ctx, spec: &Spec, dir: &Path, reached: &str, tip: &str, why: String) {
+    let short = |s: &str| s[..s.len().min(7)].to_string();
+    record_warning(ClaudeWarning::TipNotReached {
+        package: spec.name.clone(),
+        dir: display_dir(&ctx.home, dir),
+        reached: short(reached),
+        tip: short(tip),
+        reason: why,
+    });
 }
 
 fn record_conflicts(evals: &[DirEval], wanted: &Wanted, home: &Path) {
@@ -1189,7 +1231,30 @@ impl ClaudePluginProvider {
         }
         // Dirs whose marketplace could not be refreshed: their commit is not judged afterwards.
         let mut unrefreshed: Vec<PathBuf> = Vec::new();
-        for e in evals.iter().filter(|e| !e.clean()) {
+        // `dots upgrade` names the marketplace's newest commit (`upgrade_to`): every dir that has
+        // the plugin from the declared source at another commit moves to it.
+        let tip = spec.get(UPGRADE_TO).filter(|_| {
+            matches!(
+                wanted.as_ref().map(|w| &w.source),
+                Some(Source::Github { .. })
+            )
+        });
+        let at_other_commit = |e: &DirEval, s: &DirState| {
+            tip.is_some_and(|t| {
+                e.plugin_installed
+                    && e.registration == Registration::Matches
+                    && s.plugins
+                        .get(&id)
+                        .and_then(|p| p.commit.as_deref())
+                        .is_none_or(|c| commits_differ(c, t))
+            })
+        };
+        let mut tip_dirs: Vec<PathBuf> = Vec::new();
+        for (e, state) in evals.iter().zip(&states) {
+            let to_tip = at_other_commit(e, state);
+            if e.clean() && !to_tip {
+                continue;
+            }
             let registration_changes = e.registration != Registration::Matches;
             if let (Some(w), true) = (&wanted, registration_changes) {
                 let src = source_arg(&w.source);
@@ -1216,43 +1281,35 @@ impl ClaudePluginProvider {
             {
                 return Ok(false);
             }
-            if e.behind.is_some()
+            if (e.behind.is_some() || to_tip)
                 && let Some(w) = &wanted
             {
-                // Behind `min_rev`: refresh the marketplace, then move the plugin to its tip.
-                if !run.call(
-                    &e.dir,
-                    false,
-                    &["plugin", "marketplace", "update", &w.marketplace],
-                )? {
-                    unchecked(
-                        &spec.name,
-                        spec.get("min_rev").unwrap_or_default(),
-                        format!(
+                match Self::move_to_tip(run, &w.marketplace, &e.dir, &id)? {
+                    Moved::Failed => return Ok(false),
+                    Moved::Unrefreshed => {
+                        let why = format!(
                             "`claude plugin marketplace update {}` failed in {}",
                             w.marketplace,
                             display_dir(&ctx.home, &e.dir)
-                        ),
-                    );
-                    unrefreshed.push(e.dir.clone());
-                    continue;
-                }
-                let before = Self::commit_in(ctx, &run.bin, &e.dir, &id);
-                if !run.call(&e.dir, false, &["plugin", "update", &id])? {
-                    return Ok(false);
-                }
-                // `plugin update` compares versions: a newer commit under the same version
-                // ("already at the latest version (1.0.0)") is not installed. Reinstall from
-                // the refreshed marketplace then; `--keep-data` keeps the plugin's data dir.
-                if Self::commit_in(ctx, &run.bin, &e.dir, &id) == before
-                    && !(run.call(&e.dir, false, &["plugin", "uninstall", &id, "--keep-data"])?
-                        && run.call(
-                            &e.dir,
-                            false,
-                            &["plugin", "install", &id, "--scope", "user"],
-                        )?)
-                {
-                    return Ok(false);
+                        );
+                        if let Some(m) = spec.get("min_rev").filter(|_| e.behind.is_some()) {
+                            unchecked(&spec.name, m, why);
+                        } else if let Some(t) = tip {
+                            let at = state
+                                .plugins
+                                .get(&id)
+                                .and_then(|p| p.commit.clone())
+                                .unwrap_or_default();
+                            tip_not_reached(ctx, spec, &e.dir, &at, t, why);
+                        }
+                        unrefreshed.push(e.dir.clone());
+                        continue;
+                    }
+                    Moved::Done => {
+                        if to_tip {
+                            tip_dirs.push(e.dir.clone());
+                        }
+                    }
                 }
             }
         }
@@ -1273,6 +1330,25 @@ impl ClaudePluginProvider {
                 for r in reasons(&evals, w, &ctx.home) {
                     run.log.push_str(&format!("# still stale: {r}\n"));
                     ok = false;
+                }
+                if let (Source::Github { repo, .. }, Some(t)) = (&w.source, tip) {
+                    for s in after.iter().filter(|s| tip_dirs.contains(&s.dir)) {
+                        let Some(c) = s.plugins.get(&id).and_then(|p| p.commit.as_deref()) else {
+                            continue;
+                        };
+                        if !commits_differ(c, t) {
+                            continue;
+                        }
+                        // A dir that moved past the target (it descends from it) is fine.
+                        let why = match repo_containment(ctx, repo, t, c) {
+                            Containment::Yes => continue,
+                            Containment::Unknown(why) => why,
+                            _ => "the marketplace does not offer that commit yet (it has not \
+                                  fetched it)"
+                                .to_string(),
+                        };
+                        tip_not_reached(ctx, spec, &s.dir, c, t, why);
+                    }
                 }
                 if ok && let Some(m) = spec.get("min_rev") {
                     let per = min_rev_per_dir(ctx, spec, w, &after, &evals);
@@ -1304,6 +1380,30 @@ impl ClaudePluginProvider {
             }
         }
         Ok(ok)
+    }
+
+    /// Bring the plugin of `dir` to its marketplace's tip: refresh the marketplace, `plugin
+    /// update`, and reinstall (`--keep-data`) when the registry commit did not move (`plugin
+    /// update` compares versions, and a newer commit keeps the version).
+    fn move_to_tip(run: &mut Run<'_>, marketplace: &str, dir: &Path, id: &str) -> Result<Moved> {
+        if !run.call(
+            dir,
+            false,
+            &["plugin", "marketplace", "update", marketplace],
+        )? {
+            return Ok(Moved::Unrefreshed);
+        }
+        let before = Self::commit_in(run.ctx, &run.bin, dir, id);
+        if !run.call(dir, false, &["plugin", "update", id])? {
+            return Ok(Moved::Failed);
+        }
+        if Self::commit_in(run.ctx, &run.bin, dir, id) == before
+            && !(run.call(dir, false, &["plugin", "uninstall", id, "--keep-data"])?
+                && run.call(dir, false, &["plugin", "install", id, "--scope", "user"])?)
+        {
+            return Ok(Moved::Failed);
+        }
+        Ok(Moved::Done)
     }
 
     /// The registry commit of `id` in `dir`, read fresh (the per-run state is dropped first).
@@ -1420,8 +1520,25 @@ impl Provider for ClaudePluginProvider {
         Ok(out)
     }
 
-    fn latest(&self, _ctx: &Ctx, _specs: &[Spec]) -> Result<BTreeMap<String, Latest>> {
-        Ok(BTreeMap::new())
+    /// The newest commit of a `github` plugin's marketplace: the tip of the declared `ref`, or
+    /// of the remote's default branch (`git ls-remote`). Nothing offline, for a directory
+    /// source, or when the remote does not answer. It names a commit, not a version.
+    fn latest(&self, ctx: &Ctx, specs: &[Spec]) -> Result<BTreeMap<String, Latest>> {
+        let mut out = BTreeMap::new();
+        for s in specs {
+            let Ok(Wanted {
+                source: Source::Github { repo, git_ref },
+                ..
+            }) = Wanted::from_spec(s, &ctx.home)
+            else {
+                continue;
+            };
+            let url = github_url(ctx, &repo);
+            if let Some(version) = crate::ancestry::remote_tip(ctx, &url, git_ref.as_deref()) {
+                out.insert(s.name.clone(), Latest { version });
+            }
+        }
+        Ok(out)
     }
 
     fn plan(&self, ops: &[Op]) -> Result<Vec<Action>> {

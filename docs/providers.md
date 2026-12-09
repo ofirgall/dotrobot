@@ -568,6 +568,11 @@ source      = { directory = "~/.claude/mods" }
   action fails with `min-rev-not-reached` naming the dir and the commit. A failed fetch or
   `--offline` leaves the package alone with `min-rev-unchecked`. `dots pin --from-build` reads the
   built commit from `~/.claude` (else the first config dir found).
+- **`dots upgrade`, github sources only.** `dots upgrade <pkg>` moves the plugin to the newest
+  commit of its marketplace's `ref` (or the remote's default branch), asked with `git ls-remote`,
+  in every config dir at another commit, the way a `min_rev` miss is moved (a marketplace the
+  remote has not fetched yet leaves a dir behind with `claude-plugin-tip-not-reached`, a warning);
+  `plan` and `apply` never chase the tip.
 - **Directory sources have no `min_rev`.** `dots lint` rejects it, naming the package: put the
   minimum on the package that owns the directory (git, script) and list it in `requires`. Lint also
   rejects a `source` with both or neither of `github` and `directory`, and two packages that

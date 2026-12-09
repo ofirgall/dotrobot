@@ -86,8 +86,13 @@ fn sandbox(installed: usize) -> Sb {
 }
 
 fn run(b: &Sb, args: &[&str]) -> (i32, String) {
+    run_env(b, args, &[])
+}
+
+fn run_env(b: &Sb, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
     let o = Command::new(env!("CARGO_BIN_EXE_dots"))
         .env_clear()
+        .envs(env.iter().copied())
         .envs(dots_testkit::system_env())
         .env("PATH", dots_testkit::system_path())
         .env("HOME", &b.home)
@@ -188,4 +193,50 @@ fn an_upgrade_that_stays_behind_fails_with_min_rev_not_reached() {
     assert!(out.contains("min-rev-not-reached"), "{out}");
     assert!(out.contains("~/.claude"), "{out}");
     assert!(out.contains(&b.commits[0][..7]), "{out}");
+}
+
+/// The commit `~/.claude` has the plugin installed at.
+fn installed_commit(b: &Sb) -> String {
+    let v: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(b.home.join(".claude/plugins/installed_plugins.json")).unwrap(),
+    )
+    .unwrap();
+    v["plugins"]["pm@mk"][0]["gitCommitSha"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn upgrade_moves_a_github_plugin_to_the_marketplace_tip() {
+    // Installed at the second commit; the origin's tip is the third. The fake CLI lands
+    // `FAKE_TIP` when the plugin is reinstalled, as the real one lands the marketplace's tip.
+    let b = sandbox(1);
+    let tip = b.commits[2].clone();
+    let env = [("FAKE_TIP", tip.as_str())];
+    // `plan` does not chase the tip: min_rev is met and nothing else differs.
+    let (code, out) = run_env(&b, &["plan", "--json"], &env);
+    assert_eq!(code, 0, "{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(
+        v["data"]["steps"].as_array().is_none_or(Vec::is_empty),
+        "{out}"
+    );
+    assert_eq!(installed_commit(&b), b.commits[1]);
+
+    let (code, out) = run_env(&b, &["upgrade", "pm"], &env);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(installed_commit(&b), tip, "{out}");
+    // The lock row the upgrade wrote leaves the next plan empty.
+    let (code, out) = run_env(&b, &["plan", "--json"], &env);
+    assert_eq!(code, 0, "{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(
+        v["data"]["steps"].as_array().is_none_or(Vec::is_empty),
+        "{out}"
+    );
+
+    let (code, out) = run_env(&b, &["upgrade", "pm"], &env);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("already at the newest commit"), "{out}");
 }

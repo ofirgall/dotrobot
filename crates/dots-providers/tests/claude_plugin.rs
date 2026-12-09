@@ -919,3 +919,180 @@ fn from_build_reads_the_default_dir_else_the_first_and_asks_the_mirror() {
     let none = min_spec("absent", "abcdef1");
     assert!(w3.provider.built_commit(&w3.ctx, &none).is_err());
 }
+
+// -- dots upgrade: the marketplace's newest commit -----------------------------------------------
+
+/// `spec` as the op of `dots upgrade`, which names the commit to move to.
+fn to_tip(spec: Spec, tip: &str) -> Spec {
+    spec.opt(dots_providers::claude_plugin::UPGRADE_TO, tip)
+}
+
+fn commit_of(w: &World, dir: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(w.home.join(dir).join("plugins/installed_plugins.json")).unwrap(),
+    )
+    .unwrap();
+    v["plugins"]["tip@mk"][0]["gitCommitSha"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn latest_of_a_github_plugin_is_the_tip_of_the_default_branch() {
+    let (w, o) = behind_world("tip", Fake::default());
+    let github = min_spec("tip", c7(&o.ids[0]));
+    let dir = spec("directory", w.home.to_str().unwrap());
+    let missing_ref = min_spec("tip", c7(&o.ids[0])).opt("ref", "no-such-branch");
+    let got = w
+        .provider
+        .latest(&w.ctx, &[github, dir, missing_ref])
+        .unwrap();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got["tip@mk"].version, o.ids[2]);
+    // Offline: nothing.
+    let mut off = w.ctx.clone();
+    off.offline = true;
+    assert!(
+        w.provider
+            .latest(&off, &[min_spec("tip", c7(&o.ids[0]))])
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn upgrade_moves_every_dir_that_is_not_at_the_tip() {
+    let handle = Arc::new(Mutex::new(None));
+    let (w, o) = behind_world(
+        "tip",
+        Fake {
+            update_to: handle.clone(),
+            update_noop: true,
+            ..Fake::default()
+        },
+    );
+    install_at(&w, &[(".claude", &o.ids[0]), ("p1", &o.ids[1])], "tip");
+    *handle.lock().unwrap() = Some(o.ids[2].clone());
+    let want = to_tip(
+        Spec::new("tip@mk")
+            .opt("plugin", "tip")
+            .opt("marketplace", MARKET)
+            .opt("source_kind", "github")
+            .opt("source", "o/r"),
+        &o.ids[2],
+    );
+    let out = run(
+        &w,
+        op(OpKind::Upgrade, want.clone()),
+        std::slice::from_ref(&want),
+    );
+    assert!(
+        out.success,
+        "{:?}",
+        std::fs::read_to_string(out.log.unwrap())
+    );
+    assert_eq!(commit_of(&w, ".claude"), o.ids[2]);
+    assert_eq!(commit_of(&w, "p1"), o.ids[2]);
+    for d in [".claude", "p1"] {
+        assert!(
+            sequence(&w).contains(&format!("{d} plugin install tip@mk --scope user")),
+            "{:?}",
+            sequence(&w)
+        );
+    }
+    // A second run finds nothing to move.
+    let before = sequence(&w).len();
+    let out = run(
+        &w,
+        op(OpKind::Upgrade, want.clone()),
+        std::slice::from_ref(&want),
+    );
+    assert!(out.success);
+    assert_eq!(sequence(&w).len(), before);
+}
+
+#[test]
+fn upgrade_leaves_a_dir_at_the_tip_alone_and_apply_never_chases_it() {
+    let handle = Arc::new(Mutex::new(None));
+    let (w, o) = behind_world(
+        "tip",
+        Fake {
+            update_to: handle.clone(),
+            ..Fake::default()
+        },
+    );
+    install_at(&w, &[(".claude", &o.ids[0]), ("p1", &o.ids[2])], "tip");
+    *handle.lock().unwrap() = Some(o.ids[2].clone());
+    let plain = Spec::new("tip@mk")
+        .opt("plugin", "tip")
+        .opt("marketplace", MARKET)
+        .opt("source_kind", "github")
+        .opt("source", "o/r");
+    // Without the upgrade marker an install of a clean package runs nothing.
+    let out = run(
+        &w,
+        op(OpKind::Install, plain.clone()),
+        std::slice::from_ref(&plain),
+    );
+    assert!(out.success);
+    assert!(sequence(&w).is_empty(), "{:?}", sequence(&w));
+    let want = to_tip(plain, &o.ids[2]);
+    let out = run(
+        &w,
+        op(OpKind::Upgrade, want.clone()),
+        std::slice::from_ref(&want),
+    );
+    assert!(out.success);
+    assert_eq!(
+        sequence(&w),
+        [
+            ".claude plugin marketplace update mk",
+            ".claude plugin update tip@mk"
+        ]
+    );
+    assert_eq!(commit_of(&w, ".claude"), o.ids[2]);
+}
+
+#[test]
+fn upgrade_that_the_marketplace_has_not_fetched_yet_warns() {
+    let _g = UNCHECKED.lock().unwrap();
+    let handle = Arc::new(Mutex::new(None));
+    let (w, o) = behind_world(
+        "tip",
+        Fake {
+            update_to: handle.clone(),
+            ..Fake::default()
+        },
+    );
+    install_at(&w, &[(".claude", &o.ids[0]), ("p1", &o.ids[0])], "tip");
+    // The marketplace still serves `two`; the upgrade was after `three`.
+    *handle.lock().unwrap() = Some(o.ids[1].clone());
+    let want = to_tip(
+        Spec::new("tip@mk")
+            .opt("plugin", "tip")
+            .opt("marketplace", MARKET)
+            .opt("source_kind", "github")
+            .opt("source", "o/r"),
+        &o.ids[2],
+    );
+    let _ = take_claude_warnings();
+    let out = run(
+        &w,
+        op(OpKind::Upgrade, want.clone()),
+        std::slice::from_ref(&want),
+    );
+    assert!(out.success);
+    let warned: Vec<ClaudeWarning> = take_claude_warnings()
+        .into_iter()
+        .filter(
+            |w| matches!(w, ClaudeWarning::TipNotReached { package, .. } if package == "tip@mk"),
+        )
+        .collect();
+    assert_eq!(warned.len(), 2, "{warned:?}");
+    assert!(matches!(
+        &warned[0],
+        ClaudeWarning::TipNotReached { reached, tip, .. }
+            if reached == c7(&o.ids[1]) && tip == c7(&o.ids[2])
+    ));
+}

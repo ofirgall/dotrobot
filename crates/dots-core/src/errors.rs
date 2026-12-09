@@ -283,6 +283,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "claude-plugin-tip-not-reached",
+        "{package}: {dir} is at {reached}, not at {tip}, the newest commit of its marketplace ({reason})",
+        "The marketplace may not have fetched the commit yet. Run `dots upgrade {package}` again later.",
+        []
+    ),
+    def!(
         "claude-settings-restored",
         "`{command}` changed {file}; dots restored its previous content",
         "dots changes a Claude settings.json only by a claude-plugin package's own `enabledPlugins` entry. If a running Claude session saved an edit to that file during the command, make it again.",

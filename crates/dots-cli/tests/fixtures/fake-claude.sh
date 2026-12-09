@@ -50,6 +50,11 @@ case "$1 $2 $3" in
     echo "$3 is already installed"
   else
     echo "$3 1.0.0" >> "$R/plugins"
+    # $FAKE_TIP: a fresh install lands the marketplace's newest commit in the registry.
+    if [ -n "$FAKE_TIP" ]; then
+      mkdir -p "$D/plugins"
+      printf '{"version":2,"plugins":{"%s":[{"scope":"user","gitCommitSha":"%s"}]}}\n' "$3" "$FAKE_TIP" > "$D/plugins/installed_plugins.json"
+    fi
     echo installed
   fi ;;
 "plugin update "*)

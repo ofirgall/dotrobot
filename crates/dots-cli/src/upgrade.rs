@@ -100,7 +100,12 @@ fn verdict(p: &Prepared, offers: &LiveOffers<'_>, name: &str, into_spec: bool) -
     let pkg = p.rc.repo.packages.get(name);
     let cfg = pkg.and_then(|k| k.providers.get(&choice.id));
     let spec = spec_for_in(&choice.native_name, cfg, pkg.map(|k| k.dir.as_path()));
-    let offered = offers.offered(&choice.id, name, &choice.native_name, &spec);
+    let tip = dots_engine::tracks_plugin_tip(&spec);
+    let offered = if tip {
+        offers.offered_tip(&choice.id, name, &choice.native_name, &spec)
+    } else {
+        offers.offered(&choice.id, name, &choice.native_name, &spec)
+    };
     let exact = exact_of(p, &choice.id, name);
     let mv = |ask: Option<String>, to: Option<String>| {
         Verdict::Move(Move {
@@ -111,6 +116,16 @@ fn verdict(p: &Prepared, offers: &LiveOffers<'_>, name: &str, into_spec: bool) -
         })
     };
 
+    if tip {
+        // A plugin keeps its version across commits: the registry's commit is what moves.
+        return match (&offered, &inst.source) {
+            (Some(o), Some(s)) if !dots_engine::branch_outdated(s, o) => {
+                Verdict::Skip("already at the newest commit".into())
+            }
+            (Some(o), _) => mv(None, Some(o.clone())),
+            (None, _) => Verdict::Skip("the newest commit could not be determined".into()),
+        };
+    }
     if dots_engine::follows_branch(&spec) {
         // A working copy follows its branch: any other commit than the built one is newer.
         let have = if dots_engine::tracks_branch(&spec) {

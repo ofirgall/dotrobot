@@ -620,8 +620,20 @@ fn plan_hooks(inp: &Inputs<'_>, plan: &Plan) -> Vec<HookStep> {
 /// A crate or tool built from a git url: there is no registry to ask for a "latest", so it is
 /// never outdated on that account (a moved `rev` pin is caught by `stale_reason`). A local
 /// `path` source reports its own working-tree version instead.
+///
+/// A `github` claude plugin is hidden the same way: its "latest" is a commit (the marketplace's
+/// tip), which only `dots upgrade` asks for ([`tracks_plugin_tip`]); a version comparison, a
+/// plan or `outdated` never chases it.
 pub fn latest_unknowable(spec: &dots_providers::Spec) -> bool {
-    spec.opts.contains_key("git") && !spec.opts.contains_key("path") && !tracks_cargo_branch(spec)
+    (spec.opts.contains_key("git") && !spec.opts.contains_key("path") && !tracks_cargo_branch(spec))
+        || tracks_plugin_tip(spec)
+}
+
+/// A claude plugin from a `github` marketplace: its offered "latest" is the marketplace's
+/// newest commit (the plugin keeps its version across commits), compared by identity with the
+/// registry's `gitCommitSha`. Only `dots upgrade` moves it there.
+pub fn tracks_plugin_tip(spec: &dots_providers::Spec) -> bool {
+    spec.opts.get("source_kind").map(String::as_str) == Some("github")
 }
 
 /// A cargo crate installed from a git `branch` (no pinned `rev`, no local `path`): its latest is
@@ -1006,6 +1018,16 @@ fn plan_packages(
         // until then it keeps such a package apart from the ordinary ones.
         let sudo_hint = sudo.is_some() || uv_system;
         let min_rev = spec.get("min_rev").map(|m| m[..m.len().min(7)].to_string());
+        // `dots upgrade` of a github claude plugin names the commit to move every dir to.
+        let mut spec = spec;
+        if tracks_plugin_tip(&spec)
+            && let Some(to) = inp
+                .locks
+                .and_then(|l| l.upgrade.get(name))
+                .and_then(|t| t.to.clone())
+        {
+            spec.opts.insert("upgrade_to".into(), to);
+        }
         let op = Op {
             kind: op_kind,
             spec,
