@@ -319,6 +319,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "old-copy-taken-over",
+        "`{package}`: {detail}",
+        "Nothing to do: the new install now owns the {provider} package, so removing the old copy would have removed it.",
+        []
+    ),
+    def!(
         "plan-failed",
         "cannot plan `{package}`: {detail}",
         "Run `dots why {package}` to see the provider choice, or change the package's version or provider.",

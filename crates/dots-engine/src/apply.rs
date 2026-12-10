@@ -2158,7 +2158,31 @@ fn apply_switch(
         detail: sw.keep.clone(),
     };
     let provider = inp.registry.get_for(&sw.provider, package);
-    if let (None, Some(provider)) = (&sw.keep, provider) {
+    // The new install may have taken the old copy over (`cargo install --path .` replaces the
+    // record of a git-source install of the same crate): ask the old provider again, fresh, and
+    // remove only what dots planned to remove.
+    let taken_over = match (&sw.keep, provider) {
+        (None, Some(provider)) if !sw.remove.is_empty() => {
+            old_copy_changed(provider.installed(ctx).ok().as_ref(), sw)
+        }
+        _ => None,
+    };
+    if let Some(why) = &taken_over {
+        result.detail = Some(why.clone());
+        run.warnings.push(Diagnostic::from_code(
+            "old-copy-taken-over",
+            &[
+                ("package", package),
+                ("provider", &sw.provider),
+                ("detail", why),
+            ],
+        ));
+        if replaced_reason.is_some() {
+            run.state.packages.remove(package);
+            run.save();
+        }
+    }
+    if let (None, None, Some(provider)) = (&sw.keep, &taken_over, provider) {
         let mut failure: Option<String> = None;
         // Reverse dependencies the package manager would take along: leave those alone.
         for a in sw
@@ -2228,7 +2252,8 @@ fn apply_switch(
             }
         }
     }
-    if let (false, Some(why), None) = (result.removed, &result.detail, &sw.keep) {
+    if let (false, Some(why), None, None) = (result.removed, &result.detail, &sw.keep, &taken_over)
+    {
         run.warnings.push(Diagnostic::from_code(
             "action-failed",
             &[
@@ -2254,6 +2279,30 @@ fn apply_switch(
         run.save();
     }
     run.removals.push(result);
+}
+
+/// Is the old provider's copy no longer the one the plan meant to remove? `now` is a fresh
+/// `installed()` of that provider (`None`: it could not be asked, so the plan stands). `Some`
+/// says why the removal must be skipped: the native package is gone, or its version or source
+/// changed (the new install replaced it).
+fn old_copy_changed(
+    now: Option<&BTreeMap<String, dots_providers::Installed>>,
+    sw: &crate::plan::Switch,
+) -> Option<String> {
+    let now = now?;
+    match now.get(&sw.native) {
+        None => Some(format!(
+            "the {} copy is already gone; not removed",
+            sw.provider
+        )),
+        Some(i) if Some(&i.version) != sw.version.as_ref() || i.source != sw.source => {
+            Some(format!(
+                "the {} copy was taken over by the new install; not removed",
+                sw.provider
+            ))
+        }
+        Some(_) => None,
+    }
 }
 
 /// Create, repair or remove one shim and update the ledger. `Err` is the reason it failed.

@@ -107,6 +107,10 @@ pub struct Switch {
     pub native: String,
     /// The version the old provider has installed (`None`: it is not installed any more).
     pub version: Option<String>,
+    /// Where that copy came from (the provider's `Installed.source`: a git url and commit, a
+    /// local path). Checked again right before the removal, so an install that took the native
+    /// package over is not removed with the old copy.
+    pub source: Option<String>,
     /// The removal, run after the new install succeeded. Empty when the copy stays.
     pub remove: Vec<Action>,
     /// Why the old copy stays (dots did not install it, another package wants it, the provider
@@ -1243,6 +1247,7 @@ fn untracked_copy(inp: &Inputs<'_>, name: &str) -> Option<Switch> {
             provider: id.clone(),
             native,
             version: Some(i.version.clone()),
+            source: i.source.clone(),
             remove: Vec::new(),
             keep: Some("it was not installed by dots, so dots leaves it".into()),
             lock_rows: Vec::new(),
@@ -1290,15 +1295,12 @@ fn plan_switch(
         .filter(|r| r.provider == provider)
         .map(|r| r.platform.clone())
         .collect();
-    let version = inp
-        .installed
-        .get(&provider)
-        .and_then(|m| m.get(&native))
-        .map(|i| i.version.clone());
+    let old = inp.installed.get(&provider).and_then(|m| m.get(&native));
     let mut sw = Switch {
         provider: provider.clone(),
         native: native.clone(),
-        version,
+        version: old.map(|i| i.version.clone()),
+        source: old.and_then(|i| i.source.clone()),
         remove: Vec::new(),
         keep: None,
         lock_rows,

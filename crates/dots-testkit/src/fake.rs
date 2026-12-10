@@ -41,6 +41,9 @@ struct State {
     query_fails: bool,
     /// The source (a git rev) an install or upgrade of the name leaves behind.
     source_after: BTreeMap<String, String>,
+    /// Another fake's record of `name` that an install of `name` here overwrites (a `cargo
+    /// install --path .` replaces the record of a git-source install).
+    takes_over: BTreeMap<String, (Arc<Mutex<State>>, Installed)>,
 }
 
 /// Cloneable handle; clones share state, so tests keep one to inspect after handing another over.
@@ -136,6 +139,13 @@ impl Runner for FakeBackend {
                         .unwrap_or_else(|| "1.0.0".to_string());
                     let pinned = st.installed.get(&name).is_some_and(|i| i.pinned);
                     let source = st.source_after.get(&name).cloned();
+                    if let Some((other, rec)) = st.takes_over.get(&name) {
+                        other
+                            .lock()
+                            .unwrap()
+                            .installed
+                            .insert(name.clone(), rec.clone());
+                    }
                     st.installed.insert(
                         name,
                         Installed {
@@ -257,6 +267,29 @@ impl FakeProvider {
         self
     }
 
+    /// An install of `name` here overwrites `other`'s record of `name` with `version` built from
+    /// `source`: the new install took the old provider's native package over.
+    pub fn with_install_taking_over(
+        self,
+        other: &FakeProvider,
+        name: &str,
+        version: &str,
+        source: &str,
+    ) -> Self {
+        self.state.lock().unwrap().takes_over.insert(
+            name.into(),
+            (
+                other.state.clone(),
+                Installed {
+                    version: version.into(),
+                    pinned: false,
+                    source: Some(source.into()),
+                },
+            ),
+        );
+        self
+    }
+
     /// The `installed` query fails (the provider "could not be queried").
     pub fn failing_query(self) -> Self {
         self.state.lock().unwrap().query_fails = true;
@@ -284,6 +317,13 @@ impl FakeProvider {
                 source: None,
             },
         );
+    }
+
+    /// The installed `name` came from `source` (a git url, a path).
+    pub fn set_source(&self, name: &str, source: &str) {
+        if let Some(i) = self.state.lock().unwrap().installed.get_mut(name) {
+            i.source = Some(source.into());
+        }
     }
 
     /// Actions executed so far.

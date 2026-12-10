@@ -3148,6 +3148,47 @@ fn a_provider_switch_installs_the_new_copy_then_removes_the_one_dots_installed()
     );
 }
 
+/// The new install replaces the old provider's record of the same native package (cargo git
+/// build then `cargo install --path .`): removing "the old copy" would remove the new one.
+#[test]
+fn a_switch_does_not_remove_an_old_copy_the_new_install_took_over() {
+    let sb = sandbox(&[("fzf", "[providers.brew]")], &[]);
+    own(&sb, "fzf", "apt", "0.44.1");
+    let apt = FakeProvider::new("apt").with_installed("fzf", "0.44.1");
+    apt.set_source("fzf", "https://example.com/fzf#abc1234");
+    let brew = FakeProvider::new("brew")
+        .with_latest("fzf", "0.60.0")
+        .with_install_taking_over(&apt, "fzf", "0.44.1", "/work/fzf");
+    let reg = registry(&[&apt, &brew]);
+    let mut case = Case::new(&sb, &reg, &NoFiles);
+    case.lock.upsert(lock_row("fzf", "apt", "0.44.1"));
+
+    let r = case.apply(true);
+    assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+    assert!(apt.executed().is_empty(), "{:?}", apt.executed());
+    assert!(apt.snapshot_installed().contains_key("fzf"), "not removed");
+    assert_eq!(r.removals.len(), 1);
+    assert!(!r.removals[0].removed);
+    assert!(
+        r.removals[0]
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("taken over by the new install; not removed")),
+        "{:?}",
+        r.removals
+    );
+    assert!(
+        r.warnings.iter().any(|w| w.code == "old-copy-taken-over"),
+        "{:#?}",
+        r.warnings
+    );
+    assert!(r.todos.is_empty(), "{:?}", r.todos);
+    // The old provider's lock row is still dropped, and state follows the new provider.
+    assert_eq!(r.lock_drops.len(), 1);
+    let (state, _) = State::load(&sb.dirs.state_json());
+    assert_eq!(state.packages["fzf"].provider, "brew");
+}
+
 #[test]
 fn a_failed_new_install_leaves_the_old_copy_alone() {
     let sb = sandbox(&[("fzf", "[providers.brew]")], &[]);

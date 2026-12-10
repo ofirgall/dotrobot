@@ -282,6 +282,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: `{package}` {action} via {provider} failed: {detail}
 - Hint: See the log: {log}. Fix the cause, then re-run `dots apply {package}`.
 
+## `old-copy-taken-over`
+
+- Message: `{package}`: {detail}
+- Hint: Nothing to do: the new install now owns the {provider} package, so removing the old copy would have removed it.
+
 ## `plan-failed`
 
 - Message: cannot plan `{package}`: {detail}
