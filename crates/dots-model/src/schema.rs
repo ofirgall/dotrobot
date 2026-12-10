@@ -172,6 +172,8 @@ pub struct State {
     pub escape_hatch: Vec<String>,
     /// Every `[platform."<key>"]` key seen, with the key's byte span.
     pub platform_keys: Vec<(String, Option<std::ops::Range<usize>>)>,
+    /// Inside a package's `[providers.<id>]` table: an unknown key may come from a newer dots.
+    pub in_provider: bool,
 }
 
 /// Validate a whole document against `ty`.
@@ -365,7 +367,9 @@ fn check(env: &Env, st: &mut State, ty: &Ty, key: &str, item: &Item, plat: bool)
             };
             for (id, v) in t.iter() {
                 let pty = (env.provider_ty)(id).unwrap_or(&Ty::Open);
+                st.in_provider = true;
                 check(env, st, pty, id, v, plat);
+                st.in_provider = false;
                 if !plat {
                     check_provider_rules(env, st, id, v);
                 }
@@ -571,6 +575,11 @@ fn unknown_key(
             v.sort_unstable();
             format!("Valid keys here: {}.", v.join(", "))
         }
+    };
+    let hint = if st.in_provider {
+        format!("{hint} Or upgrade dots, if the repo uses a newer key.")
+    } else {
+        hint
     };
     st.diags.report(
         false,

@@ -85,6 +85,12 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Hint: Install or enable one of the candidate providers, or declare another provider for `{package}`.
 - Provenance: `file`
 
+## `provider-unknown`
+
+- Message: package `{package}` uses provider `{provider}`, which this build of dots ({version}) does not know
+- Hint: Upgrade dots (the repo may need a newer version than `requires_dots` says), or fix the provider name.
+- Provenance: `file`
+
 ## `provider-unavailable`
 
 - Message: provider `{provider}` is not available on this machine

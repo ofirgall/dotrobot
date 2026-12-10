@@ -49,3 +49,32 @@ pub(crate) fn cycle_at(repo: &dots_model::Repo, cycle: &[String]) -> At {
     let i = pkg.after.iter().position(|a| a == next)?;
     pkg.spans.get(&format!("after.{i}")).copied()
 }
+
+/// Is `id` (a key of a package's `[providers]`) a provider this build has never heard of: not
+/// built in, not bundled, and not declared by the repo (`[providers.<id>]` in `dots.toml` or a
+/// package that defines it itself)? Such a package comes from a newer dots, or has a typo.
+/// Providers this build knows but cannot use here (compiled out, wrong platform) are not unknown.
+pub(crate) fn provider_unknown(repo: &dots_model::Repo, id: &str) -> bool {
+    use dots_providers::bundled;
+    !(dots_model::BUILTIN_PROVIDERS.contains(&id)
+        || bundled::is_bundled(id)
+        || repo.manifest.providers.contains_key(id)
+        || repo
+            .packages
+            .values()
+            .any(|p| p.provider_defs.contains_key(id)))
+}
+
+/// The `provider-unknown` error for package `pkg` naming provider `id`.
+pub(crate) fn provider_unknown_diag(pkg: &str, id: &str, file: &str, at: At) -> Diagnostic {
+    Diagnostic::from_code(
+        "provider-unknown",
+        &[
+            ("package", pkg),
+            ("provider", id),
+            ("version", env!("CARGO_PKG_VERSION")),
+            ("file", file),
+        ],
+    )
+    .with_provenance(prov_at(&format!("package:{pkg}"), file, at))
+}

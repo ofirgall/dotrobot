@@ -103,6 +103,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         ["file"]
     ),
     def!(
+        "provider-unknown",
+        "package `{package}` uses provider `{provider}`, which this build of dots ({version}) does not know",
+        "Upgrade dots (the repo may need a newer version than `requires_dots` says), or fix the provider name.",
+        ["file"]
+    ),
+    def!(
         "provider-unavailable",
         "provider `{provider}` is not available on this machine",
         "Run `dots doctor`, or choose another provider with `dots migrate {package} --to <provider>`.",

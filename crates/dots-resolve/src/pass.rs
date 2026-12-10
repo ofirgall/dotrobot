@@ -729,6 +729,16 @@ impl<'a> Pass<'a> {
                 && !self.eval_when(name, w, &file, when_at)
             {
                 ev.skip = Some(SkipReason::WhenFalse(w.clone()));
+            } else if self.inp.providers.get_for(id, name).is_none()
+                && crate::diag::provider_unknown(self.inp.repo, id)
+            {
+                self.error(crate::diag::provider_unknown_diag(
+                    name,
+                    id,
+                    &file,
+                    pkg.spans.get(&format!("providers.{id}")).copied(),
+                ));
+                ev.skip = Some(SkipReason::Unavailable("unknown provider".into()));
             } else {
                 match self.availability(id, name) {
                     Err(reason) => ev.skip = Some(SkipReason::Unavailable(reason)),

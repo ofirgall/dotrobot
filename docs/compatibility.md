@@ -54,6 +54,12 @@ replaced on update; review that diff, it is the record of the break.
 - TOML files: the loader rejects unknown keys, so a new key is additive for the schema but old
   dots refuses a repo that uses it. Use `requires_dots` in `dots.toml` when a repo starts
   using a new key.
+- Bump the minor version on main when a change adds a repo-visible key or provider, so
+  `requires_dots` can gate it. An unreleased feature never shares a version with builds that
+  lack it: a build from before the feature would pass `requires_dots = ">=<version>"` and then
+  fail on the new key, or skip the new provider. (A provider id this build does not know is
+  the `provider-unknown` error, and an unknown key under a provider table hints at upgrading,
+  but only the version bump makes the failure say "upgrade dots" up front.)
 - State files are JSON read with serde and ignore unknown fields. New fields must have a
   `serde(default)` so older files load.
 - `journal.jsonl` lines carry no `schema` field. Their version is the constant

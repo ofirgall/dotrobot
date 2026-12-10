@@ -1,6 +1,8 @@
 # Changelog
 
-## v1.1.0 (unreleased)
+## v1.2.0 (unreleased)
+
+v1.1.0 was never released: its entries ship in v1.2.0, so `requires_dots = ">=1.2"` is the gate for them.
 
 Sharing: take bundles and packages from someone else's dots repo and keep their updates under your control.
 

@@ -584,6 +584,13 @@ impl Linter<'_> {
                         .with_provenance(prov(&format!("package:{pn}"), &file, at));
                 self.warn(d);
             }
+            for id in p.providers.keys() {
+                if crate::diag::provider_unknown(repo, id) {
+                    let file = format!("packages/{pn}/package.toml");
+                    let at = p.spans.get(&format!("providers.{id}")).copied();
+                    self.error(crate::diag::provider_unknown_diag(pn, id, &file, at));
+                }
+            }
             // `requires_sudo` on a provider whose installs are root steps anyway.
             for (id, cfg) in &p.providers {
                 let root_anyway =

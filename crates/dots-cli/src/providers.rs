@@ -890,7 +890,7 @@ pub fn declared_table_errors(repo: &Repo) -> Vec<dots_core::report::Diagnostic> 
                     line,
                     k,
                     bundled::DEFINITION_KEYS.to_vec(),
-                    " A package names what to install in its own `[providers.<id>]` block (`source = \"owner/repo\"`).",
+                    " A package names what to install in its own `[providers.<id>]` block (`source = \"owner/repo\"`). Or upgrade dots, if the repo uses a newer key.",
                 );
             }
         }
@@ -918,9 +918,9 @@ pub fn declared_table_errors(repo: &Repo) -> Vec<dots_core::report::Diagnostic> 
                 if !bundled::PACKAGE_KEYS.contains(&k.as_str()) {
                     let line = pkg.spans.get(&format!("providers.{id}.{k}")).map(|p| p.0);
                     let extra = if matches!(k.as_str(), "repo" | "url" | "package" | "ext") {
-                        " `source` names what to install (`source = \"owner/repo\"`), `name` the provider's own name for it."
+                        " `source` names what to install (`source = \"owner/repo\"`), `name` the provider's own name for it. Or upgrade dots, if the repo uses a newer key."
                     } else {
-                        ""
+                        " Or upgrade dots, if the repo uses a newer key."
                     };
                     report(file.clone(), line, k, bundled::PACKAGE_KEYS.to_vec(), extra);
                 }
