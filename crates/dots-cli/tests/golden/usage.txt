@@ -32,8 +32,8 @@ Usage: dots remove <pkg> [--commit]
 
 Usage: dots migrate <pkg> --to <provider> [--from <provider>] [--yes]
 
-Usage: dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]
-       dots add bundle|pkg <name> [--copy] [--as <name>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]
+Usage: dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]
+       dots add bundle|pkg <name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]
 
 Usage: dots search <source> [<query>]
 
@@ -41,7 +41,7 @@ Usage: dots sources [--refresh]
 
 Usage: dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--commit]
 
-Usage: dots eject <address> [--dry-run] [--commit]
+Usage: dots eject <address> [--category <path>] [--dry-run] [--commit]
 
 Usage: dots uneject <address> [--dry-run] [--commit]
 

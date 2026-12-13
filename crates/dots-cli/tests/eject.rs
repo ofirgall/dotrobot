@@ -196,12 +196,12 @@ fn eject_a_followed_package_folds_the_override_and_keeps_the_files() {
     assert_eq!(doc["data"]["source"]["rev"], pin.as_str());
 
     // The effective definition is local, with its files and an origin.
-    let pkg = s.read("packages/ghostty/package.toml");
+    let pkg = s.read("packages/flat/ghostty/package.toml");
     assert!(pkg.contains("description = \"My terminal\""), "{pkg}");
     assert!(pkg.contains("mode = \"copy\""), "{pkg}");
     assert!(pkg.contains("[origin]"), "{pkg}");
     assert!(pkg.contains(&format!("rev = \"{pin}\"")), "{pkg}");
-    assert_eq!(s.read("packages/ghostty/config"), "font-size = 13\n");
+    assert_eq!(s.read("packages/flat/ghostty/config"), "font-size = 13\n");
     // No longer imported; the folded override is gone.
     assert!(
         s.read("dots.toml").contains("ejected"),
@@ -240,9 +240,9 @@ fn eject_dry_run_writes_nothing() {
     assert!(
         doc["data"]["written"]
             .to_string()
-            .contains("packages/ghostty/config")
+            .contains("packages/flat/ghostty/config")
     );
-    assert!(!s.exists("packages/ghostty"));
+    assert!(!s.exists("packages/flat/ghostty"));
     assert!(s.exists("overrides/packages/ghostty/override.toml"));
     assert_eq!((s.read("dots.toml"), s.read("dots.lock")), (toml, lock));
 }
@@ -254,7 +254,7 @@ fn eject_by_alias_address_and_bare_name() {
     s.run(&["add", "pkg", &format!("{}:ghostty", path_of(&r)), "--yes"]);
     let (code, doc) = eject(&s, &["friend:ghostty"]);
     assert_eq!(code, 0, "{doc:#}");
-    assert!(s.exists("packages/ghostty/package.toml"));
+    assert!(s.exists("packages/flat/ghostty/package.toml"));
     // Nothing was overridden: the source's file is copied as it is.
     assert_eq!(doc["data"]["regenerated"], false);
 }
@@ -272,11 +272,11 @@ fn eject_a_bundle_keeps_its_members_followed() {
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
     let (code, doc) = eject(&s, &["bundle:cli"]);
     assert_eq!(code, 0, "{doc:#}");
-    let b = s.read("bundles/cli.toml");
+    let b = s.read("bundles/flat/cli.toml");
     assert!(b.contains("[origin]") && b.contains("ghostty"), "{b}");
     assert_eq!(s.run(&["lint"]).code, 0);
     // The member is still supplied by the source.
-    assert!(!s.exists("packages/ghostty"));
+    assert!(!s.exists("packages/flat/ghostty"));
     let why = s.run(&["why", "ghostty"]);
     assert_eq!(why.code, 0, "{}{}", why.stdout, why.stderr);
 }
@@ -310,10 +310,10 @@ fn an_ejected_copy_takes_upstream_changes_through_pull() {
     r.commit("bigger");
     let o = s.run(&["pull", "ghostty", "--yes"]);
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
-    assert_eq!(s.read("packages/ghostty/config"), "font-size = 14\n");
+    assert_eq!(s.read("packages/flat/ghostty/config"), "font-size = 14\n");
     // The local edit survived the merge.
     assert!(
-        s.read("packages/ghostty/package.toml")
+        s.read("packages/flat/ghostty/package.toml")
             .contains("My terminal")
     );
 }
@@ -354,7 +354,7 @@ fn uneject_after_eject_goes_back_to_following_with_the_edits_as_an_override() {
     let (code, doc) = uneject(&s, &["pkg:ghostty"]);
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(doc["data"]["applied"], true);
-    assert!(!s.exists("packages/ghostty"));
+    assert!(!s.exists("packages/flat/ghostty"));
     assert!(
         !s.read("dots.toml").contains("ejected"),
         "{}",
@@ -379,13 +379,13 @@ fn uneject_with_a_hand_edited_linked_file_refuses_and_shows_the_edit() {
     let s = sandbox();
     followed_with_override(&s);
     assert_eq!(eject(&s, &["pkg:ghostty"]).0, 0);
-    s.write("packages/ghostty/config", "font-size = 99\n");
+    s.write("packages/flat/ghostty/config", "font-size = 99\n");
     let toml = s.read("dots.toml");
     let (code, doc) = uneject(&s, &["pkg:ghostty"]);
     assert_ne!(code, 0);
     assert_eq!(codes(&doc), ["uneject-not-expressible"], "{doc:#}");
     let e = &doc["data"]["unexpressible"][0];
-    assert_eq!(e["file"], "packages/ghostty/config");
+    assert_eq!(e["file"], "packages/flat/ghostty/config");
     assert_eq!(e["kind"], "changed");
     let diff = e["diff"].to_string();
     assert!(
@@ -393,12 +393,16 @@ fn uneject_with_a_hand_edited_linked_file_refuses_and_shows_the_edit() {
         "{diff}"
     );
     // Nothing moved.
-    assert!(s.exists("packages/ghostty/package.toml"));
-    assert_eq!(s.read("packages/ghostty/config"), "font-size = 99\n");
+    assert!(s.exists("packages/flat/ghostty/package.toml"));
+    assert_eq!(s.read("packages/flat/ghostty/config"), "font-size = 99\n");
     assert_eq!(s.read("dots.toml"), toml);
     // Plain output shows the edit too.
     let o = s.run(&["uneject", "pkg:ghostty"]);
-    assert!(o.stderr.contains("packages/ghostty/config"), "{}", o.stderr);
+    assert!(
+        o.stderr.contains("packages/flat/ghostty/config"),
+        "{}",
+        o.stderr
+    );
 }
 
 #[test]
@@ -414,9 +418,9 @@ fn uneject_a_plain_copy_creates_the_entry_and_expresses_setting_edits() {
     ]);
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
     // A definition edit: a changed description and an added requirement.
-    let p = s.read("packages/ghostty/package.toml");
+    let p = s.read("packages/flat/ghostty/package.toml");
     s.write(
-        "packages/ghostty/package.toml",
+        "packages/flat/ghostty/package.toml",
         &p.replace(
             "description = \"Terminal\"",
             "description = \"Mine\"\nrequires = [\"fd\"]",
@@ -426,10 +430,10 @@ fn uneject_a_plain_copy_creates_the_entry_and_expresses_setting_edits() {
     let (code, doc) = uneject(&s, &["pkg:ghostty", "--dry-run"]);
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(doc["data"]["source"]["new_entry"], true);
-    assert!(s.exists("packages/ghostty"), "dry run keeps the copy");
+    assert!(s.exists("packages/flat/ghostty"), "dry run keeps the copy");
     let (code, doc) = uneject(&s, &["pkg:ghostty"]);
     assert_eq!(code, 0, "{doc:#}");
-    assert!(!s.exists("packages/ghostty"));
+    assert!(!s.exists("packages/flat/ghostty"));
     assert!(s.read("dots.toml").contains("[[upstream]]"));
     assert!(s.read("dots.toml").contains("pkg:ghostty"));
     let ov = s.read("overrides/packages/ghostty/override.toml");

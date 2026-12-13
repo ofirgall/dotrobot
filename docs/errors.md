@@ -674,6 +674,12 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Hint: Give each file under manual/ its own `id`.
 - Provenance: `file`
 
+## `duplicate-name`
+
+- Message: the {kind} `{name}` is defined twice: {left} and {right}
+- Hint: A name is the only identity, whatever folder the file sits in. Rename or delete one of them.
+- Provenance: `file`
+
 ## `package-missing-manifest`
 
 - Message: {file} has no package.toml; the directory is skipped

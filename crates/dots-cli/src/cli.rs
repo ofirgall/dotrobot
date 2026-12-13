@@ -267,7 +267,7 @@ pub enum Cmd {
     },
     /// Add a bundle or package from a source
     #[command(
-        override_usage = "dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]\n       dots add bundle|pkg <name> [--copy] [--as <name>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]"
+        override_usage = "dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]\n       dots add bundle|pkg <name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]"
     )]
     Add {
         #[arg(num_args = 2, required = true, value_names = ["bundle|pkg", "source:name | name"])]
@@ -276,6 +276,9 @@ pub enum Cmd {
         copy: bool,
         #[arg(long = "as", value_name = "name")]
         as_name: Option<String>,
+        /// Folder under packages/ or bundles/ for a new copy (default: flat)
+        #[arg(long, value_name = "path", value_parser = parse_category)]
+        category: Option<String>,
         #[arg(long)]
         no_deps: bool,
         #[arg(long)]
@@ -318,9 +321,12 @@ pub enum Cmd {
         commit: bool,
     },
     /// Take ownership of a followed item
-    #[command(override_usage = "dots eject <address> [--dry-run] [--commit]")]
+    #[command(override_usage = "dots eject <address> [--category <path>] [--dry-run] [--commit]")]
     Eject {
         address: String,
+        /// Folder under packages/ or bundles/ for the new copy (default: flat)
+        #[arg(long, value_name = "path", value_parser = parse_category)]
+        category: Option<String>,
         #[arg(long)]
         dry_run: bool,
         #[arg(long)]
@@ -463,6 +469,29 @@ pub enum Cmd {
         #[arg(num_args = 0.., trailing_var_arg = true, allow_hyphen_values = true)]
         words: Vec<String>,
     },
+}
+
+/// `--category <path>`: one or more `/`-separated folder names, none empty, `.`, `..` or
+/// starting with `.`, and not absolute.
+fn parse_category(s: &str) -> Result<String, String> {
+    let bad = |why: &str| format!("`{s}` is not a category path: {why}");
+    if s.is_empty() {
+        return Err(bad("it is empty"));
+    }
+    if s.starts_with('/') || s.contains('\\') {
+        return Err(bad(
+            "write folder names separated by `/`, without a leading `/`",
+        ));
+    }
+    for seg in s.split('/') {
+        if seg.is_empty() {
+            return Err(bad("a folder name is empty"));
+        }
+        if seg.starts_with('.') {
+            return Err(bad("a folder name may not be `.`, `..` or start with `.`"));
+        }
+    }
+    Ok(s.to_string())
 }
 
 impl Cmd {

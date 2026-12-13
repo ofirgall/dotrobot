@@ -547,3 +547,36 @@ fn set_and_unset_preserve_formatting() {
         "schema = 1\n\n[settings.a]\nb = [\"x\", \"y\"]\n"
     );
 }
+
+#[test]
+fn stale_setting_in_a_nested_bundle_names_the_nested_file() {
+    let d = base(&[(
+        "bundles/desktop/mac.toml",
+        "schema = 1\n[settings.ghostty]\nnope = 1\n",
+    )]);
+    let s = run(d.path(), &machine("", None, d.path(), &["mac"]));
+    let w: Vec<&str> = s.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(w[0].contains("bundles/desktop/mac.toml"), "{}", w[0]);
+}
+
+#[test]
+fn default_layer_names_the_nested_package_file() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "dots.toml", "schema = 1\n");
+    write(d.path(), "packages/term/ghostty/package.toml", GHOSTTY);
+    let s = run(d.path(), &machine("", None, d.path(), &[]));
+    let files: Vec<String> = s
+        .get("ghostty", "font_size")
+        .unwrap()
+        .layers
+        .iter()
+        .map(|l| l.file.clone())
+        .collect();
+    assert!(
+        files
+            .iter()
+            .any(|f| f == "packages/term/ghostty/package.toml"),
+        "{files:?}"
+    );
+}

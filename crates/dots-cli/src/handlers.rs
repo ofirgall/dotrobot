@@ -75,6 +75,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             target,
             copy,
             as_name,
+            category,
             no_deps,
             dry_run,
             yes,
@@ -86,6 +87,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
                 target,
                 copy: *copy,
                 as_name: as_name.as_deref(),
+                category: category.as_deref(),
                 no_deps: *no_deps,
                 dry_run: *dry_run,
                 yes: *yes,
@@ -114,12 +116,14 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
         ),
         Some(Cmd::Eject {
             address,
+            category,
             dry_run,
             commit,
         }) => crate::eject::eject(
             ctx,
             &crate::eject::Args {
                 address,
+                category: category.as_deref(),
                 dry_run: *dry_run,
                 commit: *commit,
             },
@@ -132,6 +136,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             ctx,
             &crate::eject::Args {
                 address,
+                category: None,
                 dry_run: *dry_run,
                 commit: *commit,
             },

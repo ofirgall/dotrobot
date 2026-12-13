@@ -512,9 +512,11 @@ in `errors[]` (`source-invalid`, `source-unreachable`, `source-not-cached`, `ref
 ## `dots add`: follow or copy
 
 ```
-dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--exclude <pkg>]... [--dry-run] [--yes] [--commit]
+dots add bundle|pkg <source>:<name> [--copy] [--category <path>] [--as <name>] [--exclude <pkg>]... [--dry-run] [--yes] [--commit]
 dots add bundle <name>                       # turn on one of your own bundles on this machine
 ```
+
+`--category <path>` (with `--copy`) writes the copy to `packages/<path>/<name>/` or `bundles/<path>/<name>.toml`. Without it the copy goes to the category `flat`. An item already in your repo keeps its location. See [categories](../README.md#core-concepts).
 
 `<source>` is an address (above) or the alias of an `[[upstream]]` you already follow. The kind is
 spelled out, so `dots add pkg` looks only at packages: a name that is a bundle there fails with
@@ -735,9 +737,9 @@ up-to-date|blocked|unreachable|not-cached|error`, `items`, `blockers`, `review`)
 
 ## `dots eject` and `dots uneject`
 
-`dots eject <address> [--dry-run] [--commit]` turns a followed package or bundle into a copy of
+`dots eject <address> [--category <path>] [--dry-run] [--commit]` turns a followed package or bundle into a copy of
 your own. The address is `pkg:<name>`, `bundle:<name>`, `<alias>:<name>` or a bare name. It writes
-`packages/<key>/` (or `bundles/<key>.toml`) with the source's files at the pinned rev and the
+`packages/<category>/<key>/` (or `bundles/<category>/<key>.toml`; the category is `flat` unless `--category <path>` is given, and an item already in the repo keeps its place) with the source's files at the pinned rev and the
 effective definition: the source's file, its committed `overrides/`, your `--as` rename and this
 repo's `overrides/` of the item folded in (`platform` tables stay as tables). `[origin]` records
 the source, path, rev and tree, so `dots pull <item>` merges later upstream changes into it. The

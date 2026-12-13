@@ -492,6 +492,7 @@ pub fn plan(inp: &Inputs<'_>, run_id: &str) -> Result<Plan, Vec<Diagnostic>> {
         let changed: Vec<String> = plan
             .files
             .iter()
+            .filter(|f| !f.relink)
             .map(|f| f.package.clone())
             .collect::<BTreeSet<_>>()
             .into_iter()

@@ -1072,3 +1072,63 @@ fn reverse_src_need_not_exist() {
     .unwrap();
     assert!(lint_sources("app", &e.root.join("app"), &e.root, &entry).is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_moved_package_relinks_with_no_backup() {
+    let e = env();
+    let old = e.write("pkg/aero/aero.toml", "x");
+    let f = e.file("aero", Mode::Link, ".aero.toml", Some(old), &[], "text");
+    let ctx = e.ctx("r1");
+    apply_all(&[f.clone()], &ctx);
+    let before = fs::read_link(&f.dst).unwrap();
+
+    // git mv pkg/aero pkg/mac/aero
+    fs::create_dir_all(e.root.join("pkg/mac")).unwrap();
+    fs::rename(e.root.join("pkg/aero"), e.root.join("pkg/mac/aero")).unwrap();
+    let mut moved = f.clone();
+    moved.src = Some(e.root.join("pkg/mac/aero/aero.toml"));
+    let ctx = e.ctx("r2");
+
+    let steps = plan(&[moved.clone()], &ctx);
+    assert_eq!(steps[0].action, Action::Update);
+    assert_eq!(steps[0].backup, BackupKind::None);
+    assert_eq!(steps[0].from, Some(FileState::Stale));
+    assert!(steps[0].relink);
+    let out = apply(&steps[0], &ctx);
+    assert_eq!(out.status, OutcomeStatus::Applied);
+    assert!(out.backup.is_none());
+    assert!(!e.state.join("backup/r2").exists(), "no backup made");
+    let after = fs::read_link(&f.dst).unwrap();
+    assert_ne!(before, after);
+    assert!(after.ends_with("pkg/mac/aero/aero.toml"));
+    assert_eq!(status(&[moved.clone()], &ctx)[0].state, FileState::Ok);
+    assert!(plan(&[moved], &ctx)[0].action == Action::Unchanged);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_foreign_symlink_is_still_a_conflict_with_a_backup() {
+    let e = env();
+    let src = e.write("pkg/aero/aero.toml", "x");
+    let f = e.file("aero", Mode::Link, ".aero.toml", Some(src), &[], "text");
+    let ctx = e.ctx("r1");
+    apply_all(&[f.clone()], &ctx);
+    // Someone re-points it at a path dots never recorded.
+    let other = e.write("elsewhere/aero.toml", "y");
+    fs::remove_file(&f.dst).unwrap();
+    std::os::unix::fs::symlink(&other, &f.dst).unwrap();
+    let mut moved = f.clone();
+    moved.src = Some(e.root.join("pkg/mac/aero/aero.toml"));
+    let steps = plan(&[moved], &e.ctx("r2"));
+    assert_eq!(steps[0].action, Action::Replace);
+    assert_eq!(steps[0].backup, BackupKind::Move);
+    assert!(!steps[0].relink);
+
+    // The same link for another package's record is not dots' own for this one either.
+    let mut other_pkg = f;
+    other_pkg.package = "other".into();
+    other_pkg.src = Some(e.root.join("pkg/mac/aero/aero.toml"));
+    let steps = plan(&[other_pkg], &e.ctx("r3"));
+    assert_eq!(steps[0].action, Action::Replace);
+}

@@ -470,6 +470,9 @@ impl Collector<'_> {
 
 /// The package's directory, repo-relative with `/` separators.
 pub fn package_dir(repo: &Repo, pkg: &Package) -> String {
+    if !pkg.rel.is_empty() {
+        return pkg.rel.clone();
+    }
     let rel = pkg.dir.strip_prefix(&repo.root).unwrap_or(&pkg.dir);
     rel.components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -822,4 +825,25 @@ pub fn expand(
     };
     missing.extend(gone);
     (known, missing)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn package_dir_is_the_real_nested_directory() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("packages/dev/rust/fd");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(d.path().join("dots.toml"), "schema = 1\n").unwrap();
+        std::fs::write(dir.join("package.toml"), "schema = 1\nname = \"fd\"\n").unwrap();
+        let repo = Repo::load(d.path()).unwrap().value;
+        let pkg = &repo.packages["fd"];
+        assert_eq!(package_dir(&repo, pkg), "packages/dev/rust/fd");
+        assert_eq!(
+            join(&package_dir(&repo, pkg), "package.toml"),
+            "packages/dev/rust/fd/package.toml"
+        );
+    }
 }

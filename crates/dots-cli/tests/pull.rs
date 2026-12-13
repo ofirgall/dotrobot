@@ -726,7 +726,7 @@ fn copy_pull_merges_upstream_into_local_edits() {
     let s = sandbox();
     let r = copied(&s);
     s.write(
-        "packages/ghostty/config",
+        "packages/flat/ghostty/config",
         "a = 1\nb = 2\nc = 3\nd = 4\ne = mine\n",
     );
     r.write(
@@ -737,10 +737,10 @@ fn copy_pull_merges_upstream_into_local_edits() {
     let (code, doc) = pull_json(&s, &["ghostty", "--yes"]);
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(
-        s.read("packages/ghostty/config"),
+        s.read("packages/flat/ghostty/config"),
         "a = new\nb = 2\nc = 3\nd = 4\ne = mine\n"
     );
-    let toml = s.read("packages/ghostty/package.toml");
+    let toml = s.read("packages/flat/ghostty/package.toml");
     assert!(toml.contains(&format!("rev = \"{new}\"")), "{toml}");
     let tree = r.git(&["rev-parse", "HEAD:packages/ghostty"]);
     assert!(toml.contains(&format!("tree = \"{tree}\"")), "{toml}");
@@ -757,7 +757,7 @@ fn copy_pull_leaves_standard_conflict_markers() {
     let s = sandbox();
     let r = copied(&s);
     s.write(
-        "packages/ghostty/config",
+        "packages/flat/ghostty/config",
         "a = mine\nb = 2\nc = 3\nd = 4\ne = 5\n",
     );
     r.write(
@@ -771,7 +771,7 @@ fn copy_pull_leaves_standard_conflict_markers() {
         codes(&doc).contains(&"pull-merge-conflicts".to_string()),
         "{doc:#}"
     );
-    let text = s.read("packages/ghostty/config");
+    let text = s.read("packages/flat/ghostty/config");
     assert!(
         text.contains("<<<<<<< yours")
             && text.contains("=======")
@@ -788,7 +788,7 @@ fn copy_pull_leaves_standard_conflict_markers() {
     // The origin moved, so a second pull does not merge the same change twice.
     let (_, doc) = pull_json(&s, &["--yes"]);
     assert_eq!(doc["data"]["applied"], false);
-    assert_eq!(s.read("packages/ghostty/config"), text);
+    assert_eq!(s.read("packages/flat/ghostty/config"), text);
 }
 
 #[test]
@@ -796,7 +796,7 @@ fn copy_pull_dry_run_reports_conflicts_and_writes_nothing() {
     let s = sandbox();
     let r = copied(&s);
     s.write(
-        "packages/ghostty/config",
+        "packages/flat/ghostty/config",
         "a = mine\nb = 2\nc = 3\nd = 4\ne = 5\n",
     );
     r.write(
@@ -804,13 +804,13 @@ fn copy_pull_dry_run_reports_conflicts_and_writes_nothing() {
         "a = theirs\nb = 2\nc = 3\nd = 4\ne = 5\n",
     );
     r.commit("upstream edit");
-    let before = s.read("packages/ghostty/config");
-    let toml = s.read("packages/ghostty/package.toml");
+    let before = s.read("packages/flat/ghostty/config");
+    let toml = s.read("packages/flat/ghostty/package.toml");
     let (code, doc) = pull_json(&s, &["--dry-run"]);
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(doc["data"]["sources"][0]["status"], "would-conflict");
-    assert_eq!(s.read("packages/ghostty/config"), before);
-    assert_eq!(s.read("packages/ghostty/package.toml"), toml);
+    assert_eq!(s.read("packages/flat/ghostty/config"), before);
+    assert_eq!(s.read("packages/flat/ghostty/package.toml"), toml);
 }
 
 #[test]
@@ -821,12 +821,12 @@ fn copy_pull_adds_and_removes_files() {
     r.commit("add file");
     let (code, doc) = pull_json(&s, &["--yes"]);
     assert_eq!(code, 0, "{doc:#}");
-    assert_eq!(s.read("packages/ghostty/extra.conf"), "new file\n");
+    assert_eq!(s.read("packages/flat/ghostty/extra.conf"), "new file\n");
     r.remove("packages/ghostty/extra.conf");
     r.commit("remove file");
     let (code, doc) = pull_json(&s, &["--yes"]);
     assert_eq!(code, 0, "{doc:#}");
-    assert!(!s.repo.join("packages/ghostty/extra.conf").exists());
+    assert!(!s.repo.join("packages/flat/ghostty/extra.conf").exists());
 }
 
 #[test]
@@ -836,12 +836,12 @@ fn copy_whose_item_left_the_source_is_kept_with_a_warning() {
     r.remove("packages/ghostty/package.toml");
     r.remove("packages/ghostty/config");
     r.commit("gone");
-    let before = s.read("packages/ghostty/config");
+    let before = s.read("packages/flat/ghostty/config");
     let (code, doc) = pull_json(&s, &["--yes"]);
     assert_eq!(code, 0, "{doc:#}");
     let w = doc["warnings"].to_string();
     assert!(w.contains("pull-gone-upstream"), "{w}");
-    assert_eq!(s.read("packages/ghostty/config"), before);
+    assert_eq!(s.read("packages/flat/ghostty/config"), before);
 }
 
 #[test]
@@ -934,4 +934,28 @@ fn a_patch_that_goes_stale_on_pull_stops_it() {
         "{all}"
     );
     assert_eq!(s.read("dots.lock"), lock);
+}
+
+#[test]
+fn copy_pull_keeps_a_copy_moved_into_a_category() {
+    let s = sandbox();
+    let r = copied(&s);
+    let (from, to) = (
+        s.repo.join("packages/flat/ghostty"),
+        s.repo.join("packages/term/ghostty"),
+    );
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    std::fs::rename(&from, &to).unwrap();
+    r.write(
+        "packages/ghostty/config",
+        "a = new\nb = 2\nc = 3\nd = 4\ne = 5\n",
+    );
+    r.commit("upstream edit");
+    let (code, doc) = pull_json(&s, &["ghostty", "--yes"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert!(
+        s.read("packages/term/ghostty/config")
+            .starts_with("a = new\n")
+    );
+    assert!(!from.exists(), "the pull must not recreate the flat copy");
 }

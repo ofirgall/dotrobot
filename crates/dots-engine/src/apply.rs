@@ -1887,7 +1887,7 @@ fn execute(
         }
         let changed: Vec<String> = files_done
             .iter()
-            .filter(|f| f.ok)
+            .filter(|f| f.ok && !f.step.relink)
             .map(|f| f.step.package.clone())
             .collect::<BTreeSet<_>>()
             .into_iter()

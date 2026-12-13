@@ -416,3 +416,25 @@ fn staged_needs_from_build_and_from_build_takes_no_version() {
     assert_eq!(run(&b, &["pin", "--from-build", "--commit"]).0, 64);
     assert_eq!(run(&b, &["pin", "--from-build", "--staged"]).0, 0);
 }
+
+#[test]
+fn pin_edits_and_names_the_package_file_inside_a_category() {
+    let b = sandbox();
+    std::fs::create_dir_all(b.repo.dir.join("packages/cli")).unwrap();
+    std::fs::rename(
+        b.repo.dir.join("packages/app"),
+        b.repo.dir.join("packages/cli/app"),
+    )
+    .unwrap();
+    b.repo.commit("move app into a category");
+    let new = short(&b.commits[1]).to_string();
+    let (code, out, err) = run(&b, &["pin", "app", &new, "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = std::fs::read_to_string(b.repo.dir.join("packages/cli/app/package.toml")).unwrap();
+    assert!(
+        text.contains(&format!("min_rev = \"{new}\"  # the floor")),
+        "{text}"
+    );
+    assert!(!b.repo.dir.join("packages/app").exists());
+    assert!(out.contains("packages/cli/app/package.toml"), "{out}");
+}

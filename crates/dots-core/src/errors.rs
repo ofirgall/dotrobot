@@ -769,6 +769,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         ["file"]
     ),
     def!(
+        "duplicate-name",
+        "the {kind} `{name}` is defined twice: {left} and {right}",
+        "A name is the only identity, whatever folder the file sits in. Rename or delete one of them.",
+        ["file"]
+    ),
+    def!(
         "package-missing-manifest",
         "{file} has no package.toml; the directory is skipped",
         "Add a package.toml (`schema = 1` and `name`), or delete the directory.",

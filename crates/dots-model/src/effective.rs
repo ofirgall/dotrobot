@@ -196,6 +196,8 @@ impl Prov {
 /// One object of the effective model, as raw values plus provenance.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EffObject {
+    /// Display path of the definition file (`packages/cli/fd/package.toml`).
+    pub file: String,
     /// The file as written (platform tables included).
     pub definition: Value,
     /// After platform tables and overrides. `[platform.*]` tables stay in place, merged.
@@ -918,6 +920,7 @@ impl Pass<'_> {
         self.info.objects.insert(
             address.to_string(),
             EffObject {
+                file: display.to_string(),
                 definition,
                 effective: run.target.clone(),
                 prov: run.prov,
@@ -1018,7 +1021,7 @@ impl Repo {
         }
 
         for (name, b) in &self.bundles {
-            let display = format!("bundles/{name}.toml");
+            let display = self.bundle_file(name);
             let path = self.root.join(&display);
             let address = format!("bundle:{name}");
             if let Some((v, true)) =
@@ -1027,6 +1030,7 @@ impl Repo {
                 match serde_json::from_value::<Bundle>(v) {
                     Ok(mut nb) => {
                         nb.name = name.clone();
+                        nb.path = b.path.clone();
                         nb.spans = b.spans.clone();
                         nb.followed = b.followed.clone();
                         out.bundles.insert(name.clone(), nb);
@@ -1036,7 +1040,7 @@ impl Repo {
             }
         }
         for (name, p) in &self.packages {
-            let display = format!("packages/{name}/package.toml");
+            let display = self.package_file(name);
             let path = p.dir.join("package.toml");
             let address = format!("pkg:{name}");
             if let Some((v, true)) =
@@ -1047,6 +1051,7 @@ impl Repo {
                     .and_then(|mut np| {
                         np.finish()?;
                         np.dir = p.dir.clone();
+                        np.rel = p.rel.clone();
                         np.escape_hatch_paths = p.escape_hatch_paths.clone();
                         np.spans = p.spans.clone();
                         np.manual = p.manual.clone();

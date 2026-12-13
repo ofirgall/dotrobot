@@ -35,6 +35,8 @@ pub struct Args<'a> {
     pub target: &'a [String],
     pub copy: bool,
     pub as_name: Option<&'a str>,
+    /// `--category`: the folder a new copy is written under (default `flat`).
+    pub category: Option<&'a str>,
     pub no_deps: bool,
     pub dry_run: bool,
     pub yes: bool,
@@ -43,6 +45,16 @@ pub struct Args<'a> {
     /// Work on this root instead of the active one (`dots try <pkg> --from <source>` adds to
     /// the trial's worktree).
     pub root: Option<&'a Path>,
+}
+
+/// Where a NEW package or bundle is written: `packages/<category|flat>/<name>` or
+/// `bundles/<category|flat>/<name>.toml` (repo-relative).
+pub fn new_item_path(kind: ItemKind, name: &str, category: Option<&str>) -> String {
+    let cat = category.unwrap_or("flat");
+    match kind {
+        ItemKind::Package => format!("packages/{cat}/{name}"),
+        ItemKind::Bundle => format!("bundles/{cat}/{name}.toml"),
+    }
 }
 
 fn fail(errors: Vec<Diagnostic>) -> Report {
@@ -897,19 +909,12 @@ impl Job<'_> {
             let key = key_of(*k, n);
             let (local, file) = match k {
                 ItemKind::Package => (
-                    self.base.packages.contains_key(&key)
-                        || self.m.root.join("packages").join(&key).exists(),
-                    format!("packages/{key}/package.toml"),
+                    self.base.packages.contains_key(&key),
+                    self.base.package_file(&key),
                 ),
                 ItemKind::Bundle => (
-                    self.base.bundles.contains_key(&key)
-                        || self
-                            .m
-                            .root
-                            .join("bundles")
-                            .join(format!("{key}.toml"))
-                            .exists(),
-                    format!("bundles/{key}.toml"),
+                    self.base.bundles.contains_key(&key),
+                    self.base.bundle_file(&key),
                 ),
             };
             if local {
@@ -1070,7 +1075,19 @@ impl Job<'_> {
         let mut written: Vec<String> = Vec::new();
         let mut made: Vec<PathBuf> = Vec::new();
         for it in &added {
-            let result = self.copy_item(&resolved, tmp.path(), it);
+            let (dst_rel, ignored) = self.destination(it.kind, &it.key, a.category);
+            if ignored {
+                let detail = format!(
+                    "--category was ignored for {} {}: it already lives at {dst_rel}",
+                    it.kind.word(),
+                    it.key
+                );
+                report.warnings.push(Diagnostic::from_code(
+                    "usage-error",
+                    &[("detail", &detail), ("help", "dots add --help")],
+                ));
+            }
+            let result = self.copy_item(&resolved, tmp.path(), &up, it, &dst_rel);
             match result {
                 Ok((rel, path)) => {
                     written.push(rel);
@@ -1108,24 +1125,46 @@ impl Job<'_> {
         )
     }
 
+    /// The repo-relative destination of an item: where it already lives in the repo, else the
+    /// category (`flat` by default). The flag says an explicit `--category` was ignored for it.
+    fn destination(&self, kind: ItemKind, key: &str, category: Option<&str>) -> (String, bool) {
+        let existing = match kind {
+            ItemKind::Package => self
+                .base
+                .packages
+                .get(key)
+                .map(|p| p.rel.clone())
+                .filter(|p| !p.is_empty()),
+            ItemKind::Bundle => self
+                .base
+                .bundles
+                .get(key)
+                .map(|b| b.path.clone())
+                .filter(|p| !p.is_empty()),
+        };
+        match existing {
+            Some(p) => (p, category.is_some()),
+            None => (new_item_path(kind, key, category), false),
+        }
+    }
+
     /// Copy one item from the unpacked source into the repo and write its `[origin]`. Returns
     /// the repo-relative path and the absolute one.
     fn copy_item(
         &self,
         resolved: &Resolved,
         unpacked: &Path,
+        up: &Repo,
         it: &Added,
+        dst_rel: &str,
     ) -> Result<(String, PathBuf), Diagnostic> {
-        let (src_rel, dst_rel) = match it.kind {
-            ItemKind::Package => (
-                format!("packages/{}", it.name),
-                format!("packages/{}", it.key),
-            ),
-            ItemKind::Bundle => (
-                format!("bundles/{}.toml", it.name),
-                format!("bundles/{}.toml", it.key),
-            ),
-        };
+        let src_rel = match it.kind {
+            ItemKind::Package => up.packages.get(&it.name).map(|p| p.rel.clone()),
+            ItemKind::Bundle => up.bundles.get(&it.name).map(|b| b.path.clone()),
+        }
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| crate::sources::item_path(it.kind, &it.name));
+        let dst_rel = dst_rel.to_string();
         let from = unpacked.join(&src_rel);
         let to = self.m.root.join(&dst_rel);
         let fail = |e: std::io::Error| write_err(&dst_rel, &e.to_string());
@@ -1429,18 +1468,11 @@ fn content_rows(
     added: &[Added],
 ) -> Vec<ContentRow> {
     let _ = after;
+    let index = crate::sources::SourceIndex::from_commit(&resolved.mirror, &resolved.commit);
     let mut rows = Vec::new();
     for it in added {
-        let (item, path) = match it.kind {
-            ItemKind::Package => (
-                format!("{alias}:pkg:{}", it.name),
-                format!("packages/{}", it.name),
-            ),
-            ItemKind::Bundle => (
-                format!("{alias}:bundle:{}", it.name),
-                format!("bundles/{}.toml", it.name),
-            ),
-        };
+        let item = crate::sources::content_id(alias, it.kind, &it.name);
+        let path = index.path(it.kind, &it.name);
         let Some(tree) = store.tree_id(resolved, &resolved.commit, &path) else {
             // Held by one of the upstream's own upstreams: its own lock records it.
             continue;

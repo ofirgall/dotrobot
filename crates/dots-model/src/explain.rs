@@ -57,17 +57,6 @@ pub struct Change {
     pub source: Option<String>,
 }
 
-/// The file an object's definition lives in.
-fn definition_file(object: &str) -> String {
-    if let Some(n) = object.strip_prefix("pkg:") {
-        format!("packages/{n}/package.toml")
-    } else if let Some(n) = object.strip_prefix("bundle:") {
-        format!("bundles/{n}.toml")
-    } else {
-        "dots.toml".to_string()
-    }
-}
-
 fn bare(k: &str) -> bool {
     !k.is_empty()
         && k.chars()
@@ -106,7 +95,6 @@ fn is_table_array(v: &Value) -> bool {
 }
 
 struct Renderer<'a> {
-    object: &'a str,
     obj: &'a EffObject,
     effective: bool,
     out: Vec<RenderLine>,
@@ -126,7 +114,7 @@ impl Renderer<'_> {
                 line: l.line,
             },
             None => {
-                let file = definition_file(self.object);
+                let file = self.obj.file.clone();
                 Origin {
                     path: path.to_string(),
                     scope: Scope::Definition,
@@ -327,7 +315,6 @@ impl EffectiveInfo {
             _ => (found.effective.clone(), effective),
         };
         let mut r = Renderer {
-            object: &object,
             obj,
             effective,
             out: Vec::new(),

@@ -116,10 +116,6 @@ struct Pass<'a> {
     own_when: BTreeMap<String, bool>,
 }
 
-fn pkg_file(name: &str) -> String {
-    format!("packages/{name}/package.toml")
-}
-
 fn prov(source: &str, file: &str) -> Provenance {
     Provenance {
         source: source.to_string(),
@@ -150,6 +146,10 @@ struct Reach {
 }
 
 impl<'a> Pass<'a> {
+    fn pkg_file(&self, name: &str) -> String {
+        self.inp.repo.package_file(name)
+    }
+
     fn new(
         inp: &'a Inputs<'a>,
         offers: &'a dyn OfferSource,
@@ -211,7 +211,7 @@ impl<'a> Pass<'a> {
         Constraint {
             spec: spec.to_string(),
             source: ConstraintSource::Own {
-                file: pkg_file(name),
+                file: self.pkg_file(name),
             },
             line: repo.packages[name].spans.get("version").map(|s| s.0),
             via: path_label(path),
@@ -272,7 +272,7 @@ impl<'a> Pass<'a> {
         let when = pkg.and_then(|p| p.when.clone());
         let at = pkg.and_then(|p| p.spans.get("when").copied());
         let b = match when {
-            Some(w) => self.eval_when(name, &w, &pkg_file(name), at),
+            Some(w) => self.eval_when(name, &w, &self.pkg_file(name), at),
             None => true,
         };
         self.own_when.insert(name.to_string(), b);
@@ -316,7 +316,7 @@ impl<'a> Pass<'a> {
             self.unknown("unknown-bundle", "bundle", name, from, known);
             return;
         };
-        let file = format!("bundles/{name}.toml");
+        let file = repo.bundle_file(name);
         if let Some(pos) = stack.iter().position(|b| b == name) {
             let mut cycle: Vec<String> = stack[pos..].to_vec();
             cycle.push(name.to_string());
@@ -395,7 +395,7 @@ impl<'a> Pass<'a> {
                     active: true,
                     conditions: vec![],
                 },
-                file: pkg_file(for_package),
+                file: self.pkg_file(for_package),
                 at: None,
             });
         }
@@ -426,7 +426,7 @@ impl<'a> Pass<'a> {
             if !expandable {
                 continue;
             }
-            let pfile = pkg_file(&name);
+            let pfile = self.pkg_file(&name);
             for (ri, req) in pkg.requires.iter().enumerate() {
                 let (rname, rver, rwhen) = requirement_parts(req);
                 // A package already on the path is a cycle; the graph stage reports it.
@@ -612,7 +612,7 @@ impl<'a> Pass<'a> {
     ) -> ProviderSelection {
         let repo = self.inp.repo;
         let pkg = &repo.packages[name];
-        let file = pkg_file(name);
+        let file = self.pkg_file(name);
         let priority = self.priority_list();
         let priority_ids: Vec<String> = priority.as_ref().map(|p| p.1.clone()).unwrap_or_default();
 
@@ -916,7 +916,7 @@ impl<'a> Pass<'a> {
         // Constraints with provenance, intersected per package.
         for name in &active {
             let pkg = &repo.packages[name];
-            let file = pkg_file(name);
+            let file = self.pkg_file(name);
             let path = packages[name]
                 .inclusions
                 .iter()
@@ -1056,7 +1056,7 @@ impl<'a> Pass<'a> {
         let mut edges: Vec<Edge> = Vec::new();
         for name in active {
             let pkg: &Package = &repo.packages[name];
-            let file = pkg_file(name);
+            let file = self.pkg_file(name);
             for (ri, req) in pkg.requires.iter().enumerate() {
                 let (rname, _, rwhen) = requirement_parts(req);
                 let when_at = pkg.spans.get(&format!("requires.{ri}.when")).copied();
@@ -1103,7 +1103,7 @@ impl<'a> Pass<'a> {
             let d = Diagnostic::from_code("dependency-cycle", &[("cycle", &arrow_join(&cycle))])
                 .with_provenance(prov_at(
                     &format!("package:{}", cycle[0]),
-                    &pkg_file(&cycle[0]),
+                    &self.pkg_file(&cycle[0]),
                     cycle_at(repo, &cycle),
                 ));
             self.error(d);
@@ -1117,8 +1117,8 @@ impl<'a> Pass<'a> {
                 let (pa, pb) = (&repo.packages[a], &repo.packages[b]);
                 if pa.conflicts.contains(b) || pb.conflicts.contains(a) {
                     let d = Diagnostic::from_code("package-conflict", &[("left", a), ("right", b)])
-                        .with_provenance(prov(&format!("package:{a}"), &pkg_file(a)))
-                        .with_provenance(prov(&format!("package:{b}"), &pkg_file(b)));
+                        .with_provenance(prov(&format!("package:{a}"), &self.pkg_file(a)))
+                        .with_provenance(prov(&format!("package:{b}"), &self.pkg_file(b)));
                     self.error(d);
                 }
             }
@@ -1138,10 +1138,11 @@ impl<'a> Pass<'a> {
             else {
                 continue;
             };
+            let pfile = self.pkg_file(name);
             let at = |key: &str| {
                 prov_at(
                     &format!("package:{name}"),
-                    &pkg_file(name),
+                    &pfile,
                     pkg.spans
                         .get(key)
                         .or_else(|| pkg.spans.get("providers.browser-ext"))
@@ -1190,8 +1191,8 @@ impl<'a> Pass<'a> {
                     "binary-collision",
                     &[("bin", bin), ("left", left), ("right", other)],
                 )
-                .with_provenance(prov(&format!("package:{left}"), &pkg_file(left)))
-                .with_provenance(prov(&format!("package:{other}"), &pkg_file(other)));
+                .with_provenance(prov(&format!("package:{left}"), &self.pkg_file(left)))
+                .with_provenance(prov(&format!("package:{other}"), &self.pkg_file(other)));
                 self.error(d);
             }
         }

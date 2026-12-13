@@ -137,6 +137,9 @@ pub struct Bundle {
     /// The file stem; bundles have no `name` key.
     #[serde(skip)]
     pub name: String,
+    /// Repo-relative path of the bundle file (`bundles/desktop/mac.toml`); set by the loader.
+    #[serde(skip)]
+    pub path: String,
     pub schema: u32,
     pub description: Option<String>,
     pub include: Vec<String>,
@@ -240,6 +243,9 @@ pub struct Package {
     /// The package directory (set by the loader).
     #[serde(skip)]
     pub dir: PathBuf,
+    /// Repo-relative package directory (`packages/cli/fd`); set by the loader.
+    #[serde(skip)]
+    pub rel: String,
     /// `//`-prefixed paths this package uses. Non-empty blocks `add --copy`.
     #[serde(skip)]
     pub escape_hatch_paths: Vec<String>,

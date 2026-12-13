@@ -213,7 +213,12 @@ pub fn commit_entries(root: &Path, pkg: Option<&str>) -> Vec<Entry> {
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     match pkg {
         Some(p) => {
-            queries.push([s(&["--"]), vec![format!("packages/{p}")]].concat());
+            // The package's real directory, wherever its categories put it.
+            let dir = dots_model::index_tree(root)
+                .0
+                .remove(p)
+                .unwrap_or_else(|| format!("packages/{p}"));
+            queries.push([s(&["--"]), vec![dir]].concat());
             queries.push(vec![
                 "--extended-regexp".into(),
                 format!("--grep=^Dots-Package: {}$", regex_escape(p)),

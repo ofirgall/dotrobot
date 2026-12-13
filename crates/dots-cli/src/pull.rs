@@ -509,8 +509,9 @@ impl Job<'_> {
         let mut rows: Vec<ContentRow> = Vec::new();
         let mut changes: Vec<(ItemKind, String, Kind)> = Vec::new();
         let mut keep: BTreeSet<String> = BTreeSet::new();
+        let index = crate::sources::SourceIndex::from_commit(&resolved.mirror, &commit);
         for (kind, name) in &followed {
-            let path = crate::sources::item_path(*kind, name);
+            let path = index.path(*kind, name);
             let Some(tree) = self.store.tree_id(&resolved, &commit, &path) else {
                 // Held through the upstream's own upstream: its lock records it.
                 continue;

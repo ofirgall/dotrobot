@@ -1557,3 +1557,57 @@ fn the_watcher_unit_pins_home_and_every_dots_dir() {
         assert!(text.contains(&format!("<key>{k}</key>")), "{k} {text}");
     }
 }
+
+#[test]
+fn moving_a_package_to_a_category_relinks_without_restarting_its_service() {
+    let b = sandbox(&[(
+        "svc",
+        r#"
+[[files]]
+src = "files/one.conf"
+dst = "{home}/.config/svc/one.conf"
+[service]
+name = "com.example.autolock"
+manager = "launchd"
+unit = "services/com.example.autolock.plist"
+"#,
+    )]);
+    write(&b.root.join("packages/svc/files/one.conf"), "1\n");
+    write(
+        &b.root
+            .join("packages/svc/services/com.example.autolock.plist"),
+        "<plist/>",
+    );
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    b.launchctl_print(RUNNING);
+
+    // git mv packages/svc packages/mac/svc
+    std::fs::create_dir_all(b.root.join("packages/mac")).unwrap();
+    std::fs::rename(b.root.join("packages/svc"), b.root.join("packages/mac/svc")).unwrap();
+    let p = json(&run(&b, &["plan", "--json"]));
+    let files = p["data"]["files"].as_array().unwrap();
+    assert!(!files.is_empty(), "the links are re-pointed: {p}");
+    assert!(
+        files.iter().all(|f| f["action"] == "update"),
+        "no replace, no backup: {p}"
+    );
+    assert_eq!(p["data"]["services"].as_array().unwrap().len(), 0, "{p}");
+    b.clear_calls();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    assert!(
+        b.calls()
+            .iter()
+            .all(|c| !c.contains("bootout") && !c.contains("kickstart")),
+        "{:?}",
+        b.calls()
+    );
+    assert!(
+        !b.state().join("backup").exists()
+            || std::fs::read_dir(b.state().join("backup")).unwrap().count() == 0
+    );
+
+    // a real content change in the moved package still restarts it
+    write(&b.root.join("packages/mac/svc/files/one.conf"), "2\n");
+    let p = json(&run(&b, &["plan", "--json"]));
+    assert_eq!(p["data"]["services"][0]["action"], "restart", "{p}");
+}

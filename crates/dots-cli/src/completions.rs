@@ -145,11 +145,12 @@ impl Values {
     }
 
     fn packages(&self) -> Vec<String> {
-        self.entries("packages")
-            .into_iter()
-            .filter(|p| p.join("package.toml").is_file())
-            .filter_map(|p| p.file_name()?.to_str().map(String::from))
-            .collect()
+        // The tree walk reads no manifest, so a broken package still completes; categories are
+        // walked, and only the bare name is offered.
+        match &self.root {
+            Some(root) => dots_model::index_tree(root).0.into_keys().collect(),
+            None => vec![],
+        }
     }
 
     fn stems(&self, sub: &str) -> Vec<String> {
@@ -161,7 +162,10 @@ impl Values {
     }
 
     fn bundles(&self) -> Vec<String> {
-        self.stems("bundles")
+        match &self.root {
+            Some(root) => dots_model::index_tree(root).1.into_keys().collect(),
+            None => vec![],
+        }
     }
 
     /// `machines/<name>.toml`: the host profiles.
@@ -449,6 +453,24 @@ mod tests {
         assert_eq!(complete(&v, &["why", "g"]), ["ghostty", "git"]);
         assert_eq!(complete(&v, &["why", "gh"]), ["ghostty"]);
         assert_eq!(complete(&v, &["why", ""]), ["fd", "ghostty", "git"]);
+    }
+
+    #[test]
+    fn nested_packages_and_bundles_complete_by_bare_name() {
+        let d = repo();
+        let r = d.path();
+        for p in ["dev/rust/nextest", "mac/aerospace"] {
+            std::fs::create_dir_all(r.join("packages").join(p)).unwrap();
+            std::fs::write(r.join("packages").join(p).join("package.toml"), "").unwrap();
+        }
+        std::fs::create_dir_all(r.join("bundles/desktop")).unwrap();
+        std::fs::write(r.join("bundles/desktop/mac.toml"), "").unwrap();
+        let v = Values::for_root(r);
+        assert_eq!(complete(&v, &["why", "ae"]), ["aerospace"]);
+        assert_eq!(complete(&v, &["why", "ne"]), ["nextest"]);
+        assert!(!complete(&v, &["why", ""]).iter().any(|c| c.contains('/')));
+        assert_eq!(complete(&v, &["show", "bundle:m"]), ["bundle:mac"]);
+        assert!(complete(&v, &["apply", ""]).contains(&"mac".to_string()));
     }
 
     #[test]

@@ -113,7 +113,10 @@ pub fn run(ctx: &Context, item: Option<&str>) -> Report {
             checks.push(Check {
                 kind: "source",
                 item: c.package.clone(),
-                subject: format!("packages/{}", c.package),
+                subject: repo
+                    .packages
+                    .get(&c.package)
+                    .map_or_else(|| format!("packages/{}", c.package), |p| p.rel.clone()),
                 status,
                 expected,
                 actual,

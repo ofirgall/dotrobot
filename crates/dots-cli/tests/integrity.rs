@@ -484,3 +484,23 @@ fn verify_rechecks_a_cached_archive_download() {
     assert_eq!(v.code, 2, "{}{}", v.stdout, v.stderr);
     assert_eq!(json(&v)["errors"][0]["code"], "integrity-mismatch");
 }
+
+#[test]
+fn verify_names_a_nested_package_by_its_real_path() {
+    let b = app_sandbox();
+    assert_eq!(run(&b, &["apply", "--yes"]).code, 0);
+    std::fs::create_dir_all(b.root.join("packages/cli")).unwrap();
+    std::fs::rename(b.root.join("packages/app"), b.root.join("packages/cli/app")).unwrap();
+    commit_all(&b);
+    let v = run(&b, &["verify", "app", "--json"]);
+    assert_eq!(v.code, 0, "{}{}", v.stdout, v.stderr);
+    let d = json(&v);
+    let src = d["data"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["kind"] == "source")
+        .unwrap_or_else(|| panic!("{d}"));
+    assert_eq!(src["subject"], "packages/cli/app");
+    assert_eq!(src["status"], "ok", "{d}");
+}

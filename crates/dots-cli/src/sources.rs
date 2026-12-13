@@ -98,7 +98,11 @@ pub fn copies_of(root: &Path, repo: &Repo) -> Vec<Copy> {
         }) else {
             continue;
         };
-        let rel = format!("bundles/{key}.toml");
+        let rel = if b.path.is_empty() {
+            format!("bundles/{key}.toml")
+        } else {
+            b.path.clone()
+        };
         out.push(Copy {
             kind: ItemKind::Bundle,
             key: key.clone(),
@@ -115,7 +119,7 @@ pub fn copies_of(root: &Path, repo: &Repo) -> Vec<Copy> {
 }
 
 /// `<alias>:pkg:<name>` or `<alias>:bundle:<name>` (a `[[content]]` item) as kind, name and the
-/// path of the item in the source repo.
+/// flat path of the item in the source repo (resolve the real one with [`SourceIndex::path`]).
 pub fn content_item(item: &str, alias: &str) -> Option<(ItemKind, String, String)> {
     let rest = item.strip_prefix(alias)?.strip_prefix(':')?;
     let (kind, name) = rest.split_once(':')?;
@@ -139,11 +143,108 @@ pub fn content_id(alias: &str, kind: ItemKind, name: &str) -> String {
     format!("{alias}:{k}:{name}")
 }
 
-/// The path of a followed item in its source repo.
+/// The flat path of an item in its source repo: `packages/<name>` or `bundles/<name>.toml`. It is
+/// the fallback of [`SourceIndex::path`] for a name the index does not hold.
 pub fn item_path(kind: ItemKind, name: &str) -> String {
     match kind {
         ItemKind::Package => format!("packages/{name}"),
         ItemKind::Bundle => format!("bundles/{name}.toml"),
+    }
+}
+
+/// Where the items of a source repo live: name to the real source path, category folders of any
+/// depth included. A name the index does not hold falls back to the flat path.
+#[derive(Debug, Clone, Default)]
+pub struct SourceIndex {
+    packages: BTreeMap<String, String>,
+    bundles: BTreeMap<String, String>,
+}
+
+impl SourceIndex {
+    /// The index of an unpacked source tree.
+    pub fn from_tree(root: &Path) -> Self {
+        let (packages, bundles, _) = dots_model::index_tree(root);
+        SourceIndex { packages, bundles }
+    }
+
+    /// The index of a commit in a bare mirror (`git ls-tree`); empty when git cannot say.
+    pub fn from_commit(mirror: &Path, commit: &str) -> Self {
+        let out = std::process::Command::new("git")
+            .arg("--git-dir")
+            .arg(mirror)
+            .args([
+                "ls-tree",
+                "-r",
+                "-z",
+                "--name-only",
+                commit,
+                "--",
+                "packages",
+                "bundles",
+            ])
+            .output();
+        let Ok(out) = out else {
+            return SourceIndex::default();
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        Self::from_paths(text.split('\0').filter(|p| !p.is_empty()))
+    }
+
+    /// The index of a list of file paths of the source (`packages/term/ghostty/package.toml`).
+    pub fn from_paths<'a>(paths: impl Iterator<Item = &'a str>) -> Self {
+        let mut pk_dirs: Vec<String> = Vec::new();
+        let mut bundles: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let hidden = |p: &str| p.split('/').any(|c| c.starts_with('.'));
+        for p in paths {
+            if hidden(p) {
+                continue;
+            }
+            if let Some(dir) = p.strip_suffix("/package.toml")
+                && dir.starts_with("packages/")
+            {
+                pk_dirs.push(dir.to_string());
+            } else if p.starts_with("bundles/")
+                && let Some(stem) = p.strip_suffix(".toml")
+            {
+                let name = stem.rsplit('/').next().unwrap_or(stem);
+                bundles
+                    .entry(name.to_string())
+                    .or_default()
+                    .push(p.to_string());
+            }
+        }
+        pk_dirs.sort();
+        let mut kept: Vec<String> = Vec::new();
+        for d in pk_dirs {
+            // A package is a leaf: a `package.toml` below another package's directory is content.
+            if !kept.iter().any(|k| d.starts_with(&format!("{k}/"))) {
+                kept.push(d);
+            }
+        }
+        let mut packages: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for d in kept {
+            let name = d.rsplit('/').next().unwrap_or(&d).to_string();
+            packages.entry(name).or_default().push(d);
+        }
+        // A name found twice is ambiguous and dropped, as the loader does.
+        let unique = |m: BTreeMap<String, Vec<String>>| -> BTreeMap<String, String> {
+            m.into_iter()
+                .filter_map(|(n, mut v)| (v.len() == 1).then(|| (n, v.remove(0))))
+                .collect()
+        };
+        SourceIndex {
+            packages: unique(packages),
+            bundles: unique(bundles),
+        }
+    }
+
+    /// The source path of an item (`packages/term/ghostty`, `bundles/desktop/mac.toml`).
+    pub fn path(&self, kind: ItemKind, name: &str) -> String {
+        let found = match kind {
+            ItemKind::Package => self.packages.get(name),
+            ItemKind::Bundle => self.bundles.get(name),
+        };
+        found.cloned().unwrap_or_else(|| item_path(kind, name))
     }
 }
 
@@ -290,10 +391,12 @@ pub fn changes_since_lock(
     alias: &str,
 ) -> Vec<ItemChange> {
     let mut out = Vec::new();
+    let index = SourceIndex::from_commit(&resolved.mirror, &resolved.commit);
     for row in rows_of(lock, alias) {
-        let Some((kind, name, path)) = content_item(&row.item, alias) else {
+        let Some((kind, name, _)) = content_item(&row.item, alias) else {
             continue;
         };
+        let path = index.path(kind, &name);
         let now = store.tree_id(resolved, &resolved.commit, &path);
         let change = match now {
             None => Kind::Removed,

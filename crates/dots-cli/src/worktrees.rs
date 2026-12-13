@@ -803,6 +803,7 @@ pub fn try_cmd(
                 target: &target,
                 copy: false,
                 as_name: None,
+                category: None,
                 no_deps: false,
                 dry_run: false,
                 yes,

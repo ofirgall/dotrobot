@@ -16,7 +16,8 @@ use crate::model::{
 };
 use crate::restore::back_up;
 use crate::status::{
-    block_markers, build_step, extract_block, foreign_parent_link, foreign_symlink, observe,
+    block_markers, build_step, extract_block, foreign_parent_link, foreign_symlink,
+    is_recorded_relink, observe,
 };
 
 /// Plan every file. Nothing is written.
@@ -76,6 +77,10 @@ fn plan_in(files: &[ResolvedFile], ctx: &FilesCtx, ledger: &Ledger) -> Vec<FileS
                 }
                 FileState::Stale | FileState::Dangling => (Action::Update, BackupKind::None),
             };
+            // A moved package's link re-pointed with its content as recorded.
+            s.relink = state == FileState::Stale
+                && is_recorded_relink(&s, rec)
+                && (s.mode == Mode::Link || rec.is_some_and(|r| r.sha256 == s.sha256));
             s
         })
         .collect()
@@ -114,6 +119,7 @@ pub fn plan_removals(
             enforce: false,
             content: None,
             exec: false,
+            relink: false,
         })
         .collect()
 }

@@ -171,7 +171,7 @@ impl Linter<'_> {
     fn structure(&mut self) {
         let repo = self.inp.repo;
         for (bn, b) in &repo.bundles {
-            let file = format!("bundles/{bn}.toml");
+            let file = repo.bundle_file(bn);
             for (i, inc) in b.include.iter().enumerate() {
                 if !repo.bundles.contains_key(inc) {
                     let at = b.spans.get(&format!("include.{i}")).copied();
@@ -198,7 +198,7 @@ impl Linter<'_> {
             }
         }
         for (pn, p) in &repo.packages {
-            let file = format!("packages/{pn}/package.toml");
+            let file = repo.package_file(pn);
             for (i, r) in p.requires.iter().enumerate() {
                 if !repo.packages.contains_key(r.name()) {
                     let at = entry_at(&p.spans, "requires", i);
@@ -253,7 +253,7 @@ impl Linter<'_> {
                 b.spans.get(&format!("include.{i}")).copied()
             });
             let d = Diagnostic::from_code("dependency-cycle", &[("cycle", &c.join(" → "))])
-                .with_provenance(prov("bundle", &format!("bundles/{}.toml", c[0]), at));
+                .with_provenance(prov("bundle", &repo.bundle_file(&c[0]), at));
             self.error(d);
         }
         let req_edges: Vec<crate::model::Edge> = repo
@@ -273,7 +273,7 @@ impl Linter<'_> {
             let d = Diagnostic::from_code("dependency-cycle", &[("cycle", &c.join(" → "))])
                 .with_provenance(prov(
                     "package",
-                    &format!("packages/{}/package.toml", c[0]),
+                    &repo.package_file(&c[0]),
                     cycle_at(repo, &c),
                 ));
             self.error(d);
@@ -323,7 +323,7 @@ impl Linter<'_> {
     fn conditions(&mut self) {
         let repo = self.inp.repo;
         for (bn, b) in &repo.bundles {
-            let file = format!("bundles/{bn}.toml");
+            let file = repo.bundle_file(bn);
             for (i, m) in b.packages.iter().enumerate() {
                 if let Some(w) = m.when() {
                     let at = b.spans.get(&format!("packages.{i}.when")).copied();
@@ -332,7 +332,7 @@ impl Linter<'_> {
             }
         }
         for (pn, p) in &repo.packages {
-            let file = format!("packages/{pn}/package.toml");
+            let file = repo.package_file(pn);
             let src = format!("package:{pn}");
             let cur = Some(pn.as_str());
             let at = |path: String| p.spans.get(&path).copied();
@@ -376,7 +376,7 @@ impl Linter<'_> {
             // `manual/*.md` front matter: its `when` is the same condition language.
             for m in &p.manual {
                 if let Some(w) = &m.when {
-                    let mfile = format!("packages/{pn}/manual/{}.md", m.id);
+                    let mfile = format!("{}/manual/{}.md", p.rel, m.id);
                     self.condition(w, (&mfile, None), &src, cur);
                 }
             }
@@ -425,8 +425,8 @@ impl Linter<'_> {
         let bad = |kind: &str, name: &str, o: &Option<dots_model::CopyOrigin>| {
             o.as_ref().filter(|o| !sound(o)).map(|_| {
                 let file = match kind {
-                    "bundle" => format!("bundles/{name}.toml"),
-                    _ => format!("packages/{name}/package.toml"),
+                    "bundle" => repo.bundle_file(name),
+                    _ => repo.package_file(name),
                 };
                 Diagnostic::from_code(
                     "origin-modified",
@@ -451,7 +451,7 @@ impl Linter<'_> {
     /// the package name or several packages.
     fn invalid(&mut self, pn: &str, span_key: &str, key: &str, detail: &str) {
         let p = &self.inp.repo.packages[pn];
-        let file = format!("packages/{pn}/package.toml");
+        let file = self.inp.repo.package_file(pn);
         let at = p
             .spans
             .get(span_key)
@@ -577,7 +577,7 @@ impl Linter<'_> {
             if let Some(ProviderConfig::Script(s)) = p.providers.get("script")
                 && s.check.is_none()
             {
-                let file = format!("packages/{pn}/package.toml");
+                let file = repo.package_file(pn);
                 let at = p.spans.get("providers.script").copied();
                 let d =
                     Diagnostic::from_code("script-no-check", &[("package", pn), ("file", &file)])
@@ -586,7 +586,7 @@ impl Linter<'_> {
             }
             for id in p.providers.keys() {
                 if crate::diag::provider_unknown(repo, id) {
-                    let file = format!("packages/{pn}/package.toml");
+                    let file = repo.package_file(pn);
                     let at = p.spans.get(&format!("providers.{id}")).copied();
                     self.error(crate::diag::provider_unknown_diag(pn, id, &file, at));
                 }
@@ -596,7 +596,7 @@ impl Linter<'_> {
                 let root_anyway =
                     id == "apt" || matches!(cfg, ProviderConfig::Script(s) if s.needs_root);
                 if cfg.common().requires_sudo && root_anyway {
-                    let file = format!("packages/{pn}/package.toml");
+                    let file = repo.package_file(pn);
                     let at = p
                         .spans
                         .get(&format!("providers.{id}.requires_sudo"))
@@ -610,7 +610,7 @@ impl Linter<'_> {
                 }
             }
             if let Some(ProviderConfig::Script(s)) = p.providers.get("script") {
-                let file = format!("packages/{pn}/package.toml");
+                let file = repo.package_file(pn);
                 if let Some(f) = &s.fetch
                     && f.url.is_none()
                 {
@@ -685,7 +685,7 @@ impl Linter<'_> {
                             package: pn.clone(),
                             priority: f.priority.unwrap_or(0),
                             format,
-                            path: format!("packages/{pn}/{src}"),
+                            path: format!("{}/{src}", p.rel),
                             text: text.clone(),
                         });
                 }

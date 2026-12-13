@@ -706,11 +706,11 @@ mod tests {
             "schema = 1\n[tags]\nwork = { recommended = { macos = true } }\n",
         );
         w(
-            "bundles/base.toml",
+            "bundles/flat/base.toml",
             "schema = 1\nrecommended = true\npackages = [\"git\"]\n",
         );
         w(
-            "packages/git/package.toml",
+            "packages/flat/git/package.toml",
             "schema = 1\nname = \"git\"\n[settings.email]\ntype = \"string\"\nrequired = true\n[settings.name]\ntype = \"string\"\ndefault = \"me\"\nask = true\n",
         );
         Repo::load(dir).unwrap().value

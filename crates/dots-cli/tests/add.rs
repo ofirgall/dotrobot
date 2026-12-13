@@ -512,7 +512,7 @@ fn a_hand_written_origin_is_reported_by_lint() {
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(s.run(&["lint"]).code, 0, "a dots-written origin is fine");
     // Someone edits the identity by hand: the rev is no longer an object id.
-    let path = "packages/ghostty/package.toml";
+    let path = "packages/flat/ghostty/package.toml";
     let toml = s.read(path);
     let rev = toml
         .lines()
@@ -539,8 +539,8 @@ fn copy_a_package_with_origin() {
     let (code, doc) = s.add_json(&["add", "pkg", &src, "--copy", "--yes"]);
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(doc["data"]["mode"], "copy");
-    assert_eq!(s.read("packages/ghostty/config"), "font-size = 13\n");
-    let toml = s.read("packages/ghostty/package.toml");
+    assert_eq!(s.read("packages/flat/ghostty/config"), "font-size = 13\n");
+    let toml = s.read("packages/flat/ghostty/package.toml");
     assert!(toml.contains("[origin]"), "{toml}");
     assert!(
         toml.contains(&format!("repo = \"{}\"", path_of(&r))),
@@ -565,10 +565,10 @@ fn copy_a_bundle_takes_its_packages_and_respects_as() {
     let src = format!("{}:cli", path_of(&r));
     let (code, doc) = s.add_json(&["add", "bundle", &src, "--copy", "--as", "tools", "--yes"]);
     assert_eq!(code, 0, "{doc:#}");
-    assert!(s.repo.join("bundles/tools.toml").is_file());
-    assert!(s.read("bundles/tools.toml").contains("[origin]"));
-    assert!(s.read("packages/fd/package.toml").contains("[origin]"));
-    assert!(s.repo.join("packages/ripgrep/package.toml").is_file());
+    assert!(s.repo.join("bundles/flat/tools.toml").is_file());
+    assert!(s.read("bundles/flat/tools.toml").contains("[origin]"));
+    assert!(s.read("packages/flat/fd/package.toml").contains("[origin]"));
+    assert!(s.repo.join("packages/flat/ripgrep/package.toml").is_file());
     // A second copy collides with what is there now.
     let (code, doc) = s.add_json(&["add", "bundle", &src, "--copy", "--as", "tools2", "--yes"]);
     assert_ne!(code, 0);
@@ -582,7 +582,7 @@ fn copy_renames_a_package_with_as() {
     let src = format!("{}:fd", path_of(&r));
     let (code, doc) = s.add_json(&["add", "pkg", &src, "--copy", "--as", "fd-copy", "--yes"]);
     assert_eq!(code, 0, "{doc:#}");
-    let toml = s.read("packages/fd-copy/package.toml");
+    let toml = s.read("packages/flat/fd-copy/package.toml");
     assert!(toml.contains("name = \"fd-copy\""), "{toml}");
     assert!(toml.contains("path = \"packages/fd\""), "{toml}");
 }

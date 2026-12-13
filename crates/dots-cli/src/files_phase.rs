@@ -557,6 +557,7 @@ fn unresolved_step(
         enforce: false,
         content: None,
         exec: false,
+        relink: false,
     }
 }
 
@@ -735,6 +736,7 @@ impl RepoFiles<'_> {
             owned: existed,
             action: if existed { "update" } else { "create" }.into(),
             early: false,
+            relink: false,
             payload: Payload::new(Planned::Env),
         })
     }
@@ -833,6 +835,7 @@ impl FilesPhase for RepoFiles<'_> {
                 {
                     return FileStep {
                         early: false,
+                        relink: false,
                         package: s.package.clone(),
                         dst: tilde(&s.dst, req.home),
                         kind: mode_word(s.mode).into(),
@@ -844,6 +847,7 @@ impl FilesPhase for RepoFiles<'_> {
                 }
                 FileStep {
                     early,
+                    relink: s.relink,
                     package: s.package.clone(),
                     dst: tilde(&s.dst, req.home),
                     kind: mode_word(s.mode).into(),

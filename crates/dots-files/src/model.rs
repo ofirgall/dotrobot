@@ -337,6 +337,10 @@ pub struct FileStep {
     /// Not serialized.
     #[serde(skip)]
     pub exec: bool,
+    /// The step only re-points a link dots recorded at another target (a package moved); its
+    /// content is unchanged, so it is no config change. Not serialized.
+    #[serde(skip)]
+    pub relink: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -218,10 +218,7 @@ fn shown(p: &Prepared, name: &str) -> (std::path::PathBuf, String) {
             .get(name)
             .map(|k| k.dir.clone())
             .unwrap_or_default();
-    (
-        dir.join("package.toml"),
-        format!("packages/{name}/package.toml"),
-    )
+    (dir.join("package.toml"), p.rc.repo.package_file(name))
 }
 
 fn lock_busy(cmd: &str, d: Diagnostic) -> Report {
@@ -501,7 +498,7 @@ pub(crate) fn from_build(ctx: &Context, a: &PinArgs<'_>) -> Report {
                         &[
                             ("package", n),
                             ("detail", "it declares no `min_rev`"),
-                            ("file", &format!("packages/{n}/package.toml")),
+                            ("file", &p.rc.repo.package_file(n)),
                         ],
                     )],
                 );

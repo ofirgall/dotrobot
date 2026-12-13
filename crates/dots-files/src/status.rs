@@ -77,6 +77,7 @@ pub fn build_step(file: &ResolvedFile, ctx: &FilesCtx) -> FileStep {
         enforce: file.policy() == crate::model::Policy::Enforce,
         content: None,
         exec: file.mode == Mode::Render && file.layers.first().is_some_and(|l| is_exec(&l.path)),
+        relink: false,
     };
     let fail = |step: &mut FileStep, d: Diagnostic| {
         step.action = Action::Failed;
@@ -214,6 +215,21 @@ pub fn foreign_symlink(dst: &Path, state: &Path, ledger: &Ledger) -> Option<Path
     (!owned && !abs.starts_with(state)).then_some(target)
 }
 
+/// The destination is a symlink to a target other than the step's, and that target is exactly
+/// the one the ledger recorded for the same package and destination: dots' own link, left
+/// pointing at the old place of a package that has moved.
+pub fn is_recorded_relink(step: &FileStep, rec: Option<&Record>) -> bool {
+    let (Some(r), Some(want)) = (rec, step.link_target.as_deref()) else {
+        return false;
+    };
+    matches!(step.mode, Mode::Link | Mode::Render)
+        && r.package == step.package
+        && r.link_target.is_some()
+        && fs::symlink_metadata(&step.dst).is_ok_and(|m| m.file_type().is_symlink())
+        && fs::read_link(&step.dst).ok() == r.link_target
+        && r.link_target.as_deref() != Some(want)
+}
+
 /// Observe the on-disk state of a step's destination.
 pub fn observe(step: &FileStep, rec: Option<&Record>, ctx: &FilesCtx) -> FileState {
     match observe_raw(step, rec, ctx) {
@@ -290,7 +306,17 @@ fn observe_raw(step: &FileStep, rec: Option<&Record>, ctx: &FilesCtx) -> FileSta
             let target = step.link_target.as_deref().unwrap_or(Path::new(""));
             if meta.file_type().is_symlink() {
                 if fs::read_link(dst).ok().as_deref() != Some(target) {
-                    return FileState::Conflict;
+                    if !is_recorded_relink(step, rec) {
+                        return FileState::Conflict;
+                    }
+                    // A moved package: the link is dots' own, only its target is out of date.
+                    if step.mode == Mode::Link {
+                        return FileState::Stale;
+                    }
+                    return match (ctx.stats.hash(dst), rec) {
+                        (Some(h), Some(r)) if r.sha256.as_ref() != Some(&h) => FileState::Modified,
+                        _ => FileState::Stale,
+                    };
                 }
                 if step.mode == Mode::Link {
                     return if dst.exists() {

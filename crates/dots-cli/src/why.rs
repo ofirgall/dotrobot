@@ -98,10 +98,17 @@ pub fn explain(rc: &RepoCtx, registry: &Registry, installed: &InstalledMap, pkg:
     let mut report = match resolution.get(pkg) {
         Some(p) => {
             let mut data = describe(p);
+            add_files(&mut data, &rc.repo, p);
             if let Some(f) = followed {
                 data["followed"] = crate::upstream::followed_json(f);
             }
             let mut r = human(Report::ok("why", data), p);
+            r.push(Block::Section(
+                Section::new("Files").block(Block::Code {
+                    title: None,
+                    lines: file_lines(&rc.repo, p),
+                }),
+            ));
             if let Some(f) = followed {
                 r.push(Block::text(crate::upstream::followed_line(f)));
             }
@@ -122,6 +129,47 @@ pub fn explain(rc: &RepoCtx, registry: &Registry, installed: &InstalledMap, pkg:
         report.exit = ExitCode::Error;
     }
     report
+}
+
+/// The real file of each bundle on the way and of the package itself, categories included.
+fn file_lines(repo: &dots_model::Repo, p: &PackageResolution) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut lines = Vec::new();
+    for inc in &p.inclusions {
+        for step in &inc.steps {
+            if let Step::Bundle(n) = step
+                && seen.insert(n.clone())
+            {
+                lines.push(format!("bundle {n}: {}", repo.bundle_file(n)));
+            }
+        }
+    }
+    lines.push(format!(
+        "package {}: {}",
+        p.name,
+        repo.package_file(&p.name)
+    ));
+    lines
+}
+
+/// Adds `file` to the package and to each bundle step of each path (JSON only; additive).
+fn add_files(data: &mut Value, repo: &dots_model::Repo, p: &PackageResolution) {
+    data["file"] = json!(repo.package_file(&p.name));
+    let Some(paths) = data["paths"].as_array_mut() else {
+        return;
+    };
+    for path in paths {
+        let Some(steps) = path["steps"].as_array_mut() else {
+            continue;
+        };
+        for st in steps {
+            if st["kind"] == "bundle"
+                && let Some(n) = st["name"].as_str().map(str::to_string)
+            {
+                st["file"] = json!(repo.bundle_file(&n));
+            }
+        }
+    }
 }
 
 fn describe(p: &PackageResolution) -> Value {

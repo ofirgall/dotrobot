@@ -8,10 +8,11 @@ use dots_core::Diagnostic;
 
 use crate::defs;
 use crate::effective::{EffectiveInfo, PlatformKeyRef};
-use crate::follow::Follows;
+use crate::follow::{Follows, ItemKind};
 use crate::load::{load_typed, read_source, top_key_span};
 use crate::setting::DeclProblem;
 use crate::source::{Diags, SourceFile};
+use crate::tree::{Duplicate, group, walk_bundles, walk_packages};
 use crate::types::{Bundle, Package, RepoManifest};
 
 /// A loaded repository.
@@ -86,6 +87,24 @@ impl Repo {
     pub fn check_dots_version(&self, current: &str) -> Option<Diagnostic> {
         self.manifest.check_dots_version(current)
     }
+
+    /// Display path of a package's `package.toml` (`packages/cli/fd/package.toml`). A name not
+    /// in the repo gets the flat form.
+    pub fn package_file(&self, name: &str) -> String {
+        match self.packages.get(name) {
+            Some(p) if !p.rel.is_empty() => format!("{}/package.toml", p.rel),
+            _ => format!("packages/{name}/package.toml"),
+        }
+    }
+
+    /// Display path of a bundle's file (`bundles/desktop/mac.toml`). A name not in the repo
+    /// gets the flat form.
+    pub fn bundle_file(&self, name: &str) -> String {
+        match self.bundles.get(name) {
+            Some(b) if !b.path.is_empty() => b.path.clone(),
+            _ => format!("bundles/{name}.toml"),
+        }
+    }
 }
 
 /// `dots-too-old` read from `dots.toml` alone, for a repo that does not load: a repo written
@@ -129,29 +148,67 @@ fn sorted_entries(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// Repo-relative path with `/` separators.
+fn rel_of(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root)
+        .unwrap_or(p)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Report every name found at two or more places; the caller drops them all.
+fn report_duplicates(dups: &[Duplicate], file_of: impl Fn(&str) -> String, diags: &mut Diags) {
+    for d in dups {
+        let files: Vec<String> = d.paths.iter().map(|p| file_of(p)).collect();
+        let (left, right) = (files[0].clone(), files[1..].join(", "));
+        let stub = SourceFile::new(
+            left.clone(),
+            format!("{}:{}", d.kind.word(), d.name),
+            String::new(),
+        );
+        diags.error(
+            "duplicate-name",
+            &[
+                ("kind", d.kind.noun()),
+                ("name", &d.name),
+                ("left", &left),
+                ("right", &right),
+            ],
+            &stub,
+            None,
+        );
+    }
+}
+
 fn load_bundles(
     root: &Path,
     diags: &mut Diags,
     keys: &mut Vec<PlatformKeyRef>,
 ) -> BTreeMap<String, Bundle> {
     let mut out = BTreeMap::new();
-    for path in sorted_entries(&root.join("bundles")) {
-        if path.extension().and_then(|e| e.to_str()) != Some("toml") {
+    let found = walk_bundles(&root.join("bundles"));
+    let (unique, dups) = group(
+        ItemKind::Bundle,
+        found.iter().map(|(n, p)| (n.clone(), rel_of(root, p))),
+    );
+    report_duplicates(&dups, |p| p.to_string(), diags);
+    for (stem, path) in found {
+        let display = rel_of(root, &path);
+        if unique.get(&stem) != Some(&display) {
             continue;
         }
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let display = format!("bundles/{stem}.toml");
-        let Some(src) = read_source(&path, display, format!("bundle:{stem}"), diags) else {
+        let Some(src) = read_source(&path, display.clone(), format!("bundle:{stem}"), diags) else {
             continue;
         };
         if let Some(l) = load_typed::<Bundle>(&src, &defs::BUNDLE, false, diags) {
             let mut b = l.value;
-            b.name = stem.to_string();
+            b.name = stem.clone();
+            b.path = display;
             b.spans = l.spans;
             keys.extend(l.platform_keys);
-            out.insert(stem.to_string(), b);
+            out.insert(stem, b);
         }
     }
     out
@@ -163,21 +220,35 @@ fn load_packages(
     keys: &mut Vec<PlatformKeyRef>,
 ) -> BTreeMap<String, Package> {
     let mut out = BTreeMap::new();
-    for dir in sorted_entries(&root.join("packages")) {
-        if !dir.is_dir() {
+    let walk = walk_packages(&root.join("packages"));
+    // A directory with no package.toml anywhere under it (a placeholder, a leftover) is not a
+    // package: warn and skip it, it must not break every command.
+    for dir in &walk.empty {
+        let rel = rel_of(root, dir);
+        let stub = SourceFile::new(
+            format!("{rel}/package.toml"),
+            format!(
+                "package:{}",
+                dir.file_name().and_then(|s| s.to_str()).unwrap_or("")
+            ),
+            String::new(),
+        );
+        diags.report(true, "package-missing-manifest", &[], &stub, None, None);
+    }
+    let (unique, dups) = group(
+        ItemKind::Package,
+        walk.packages
+            .iter()
+            .map(|(n, d)| (n.clone(), rel_of(root, d))),
+    );
+    report_duplicates(&dups, |p| format!("{p}/package.toml"), diags);
+    for (dirname, dir) in &walk.packages {
+        let (dirname, dir) = (dirname.as_str(), dir.clone());
+        let rel = rel_of(root, &dir);
+        if unique.get(dirname) != Some(&rel) {
             continue;
         }
-        let Some(dirname) = dir.file_name().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let display = format!("packages/{dirname}/package.toml");
-        // A directory without a manifest (a placeholder, a leftover) is not a package: warn
-        // and skip it, it must not break every command.
-        if !dir.join("package.toml").exists() {
-            let stub = SourceFile::new(display, format!("package:{dirname}"), String::new());
-            diags.report(true, "package-missing-manifest", &[], &stub, None, None);
-            continue;
-        }
+        let display = format!("{rel}/package.toml");
         let Some(src) = read_source(
             &dir.join("package.toml"),
             display,
@@ -228,8 +299,9 @@ fn load_packages(
         if !check_setting_decls(&pkg, &src, diags) {
             continue;
         }
-        pkg.manual = load_manual(&pkg.name, &dir, diags);
+        pkg.manual = load_manual(&pkg.name, &rel, &dir, diags);
         pkg.dir = dir.clone();
+        pkg.rel = rel;
         // What providers attach (the browser-ext "Enable" step), unless a file already has the id.
         for a in crate::manual::browser_ext_actions(&pkg, &dir) {
             if !pkg.manual.iter().any(|m| m.id == a.id) {
@@ -246,7 +318,12 @@ fn load_packages(
 
 /// The package's `manual/*.md` files. A bad file is an error (`manual-invalid`) that does not
 /// hide the package's other problems; two files with the same id are `manual-duplicate-id`.
-fn load_manual(name: &str, dir: &Path, diags: &mut Diags) -> Vec<crate::manual::ManualAction> {
+fn load_manual(
+    name: &str,
+    rel: &str,
+    dir: &Path,
+    diags: &mut Diags,
+) -> Vec<crate::manual::ManualAction> {
     let mut out: Vec<crate::manual::ManualAction> = Vec::new();
     for path in sorted_entries(&dir.join("manual")) {
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
@@ -255,7 +332,7 @@ fn load_manual(name: &str, dir: &Path, diags: &mut Diags) -> Vec<crate::manual::
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        let display = format!("packages/{name}/manual/{stem}.md");
+        let display = format!("{rel}/manual/{stem}.md");
         let Some(src) = read_source(&path, display, format!("package:{name}"), diags) else {
             continue;
         };

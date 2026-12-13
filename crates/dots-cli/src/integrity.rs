@@ -221,8 +221,10 @@ pub fn check_rows(
     let checkout = dirs.upstream(alias, rev);
     let git = dots_source::Git::find().ok();
     let mut out = Vec::new();
+    // Built on first use: the checkout may be absent, and categories put items anywhere in it.
+    let mut index: Option<crate::sources::SourceIndex> = None;
     for row in rows {
-        let Some((kind, name, path)) = crate::sources::content_item(&row.item, alias) else {
+        let Some((kind, name, _)) = crate::sources::content_item(&row.item, alias) else {
             continue;
         };
         if !names_item(only, alias, &row.item, &name) {
@@ -259,6 +261,8 @@ pub fn check_rows(
             out.push(f);
             continue;
         };
+        let index = index.get_or_insert_with(|| crate::sources::SourceIndex::from_tree(&checkout));
+        let path = index.path(kind, &name);
         let at = checkout.join(&path);
         let actual = match kind {
             dots_model::ItemKind::Package => git.tree_id_of_dir(&at),
@@ -346,9 +350,9 @@ pub fn check_pins(repo: &Repo, only: Option<&str>) -> Vec<Finding> {
         }
         for (key, want) in pins {
             let subject = if key == "tree" {
-                format!("packages/{name} (tree)")
+                format!("{} (tree)", p.rel)
             } else {
-                format!("packages/{name}/{key}")
+                format!("{}/{key}", p.rel)
             };
             let mut f = Finding {
                 kind: "pin",

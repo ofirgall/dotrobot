@@ -32,12 +32,15 @@ use crate::app::Context;
 use crate::context::{Candidate, RepoCtx, load_repo, load_repo_with};
 use crate::pull::{read_dir_files, read_item, read_local};
 use crate::share::open_store;
-use crate::sources::{alias_for, content_id, copies_of, copy_source, item_path, source_of};
+use crate::sources::{SourceIndex, alias_for, content_id, copies_of, copy_source, source_of};
 
 pub struct Args<'a> {
     pub address: &'a str,
     pub dry_run: bool,
     pub commit: bool,
+    /// `--category`: the folder under `packages/` or `bundles/` the item is written to
+    /// (default `flat`).
+    pub category: Option<&'a str>,
 }
 
 fn fail(cmd: &str, errors: Vec<Diagnostic>) -> Report {
@@ -187,19 +190,20 @@ fn upstream_definition(
     tree: &Path,
     kind: ItemKind,
     name: &str,
+    src_rel: &str,
     key: &str,
     pkgs: &BTreeMap<String, String>,
     bundles: &BTreeMap<String, String>,
 ) -> Result<Value, String> {
     let (file, ov) = match kind {
         ItemKind::Package => (
-            tree.join("packages").join(name).join("package.toml"),
+            tree.join(src_rel).join("package.toml"),
             tree.join("overrides/packages")
                 .join(name)
                 .join("override.toml"),
         ),
         ItemKind::Bundle => (
-            tree.join("bundles").join(format!("{name}.toml")),
+            tree.join(src_rel),
             tree.join("overrides/bundles").join(format!("{name}.toml")),
         ),
     };
@@ -501,7 +505,7 @@ pub fn eject(ctx: &Context, a: &Args<'_>) -> Report {
         return chain("it is not in your dots.toml");
     };
     let checkout = ctx.dirs.upstream(&f.alias, &f.rev);
-    let src_rel = item_path(item.kind, &f.name);
+    let src_rel = SourceIndex::from_tree(&checkout).path(item.kind, &f.name);
     let src = checkout.join(&src_rel);
     if !src.exists() {
         return chain("the source does not hold it");
@@ -521,8 +525,9 @@ pub fn eject(ctx: &Context, a: &Args<'_>) -> Report {
 
     // The definition to write: the upstream's file, then this repo's overrides of it.
     let (pkgs, bundles) = rename_maps(&rc.repo, &f.alias);
-    let base = match upstream_definition(&checkout, item.kind, &f.name, &item.key, &pkgs, &bundles)
-    {
+    let base = match upstream_definition(
+        &checkout, item.kind, &f.name, &src_rel, &item.key, &pkgs, &bundles,
+    ) {
         Ok(b) => b,
         Err(e) => return fail("eject", vec![write_err(&src_rel, &e)]),
     };
@@ -558,10 +563,7 @@ pub fn eject(ctx: &Context, a: &Args<'_>) -> Report {
         .filter(|o| o.scope != Scope::Repo)
         .map(|o| o.file.clone())
         .collect();
-    let dest_rel = match item.kind {
-        ItemKind::Package => format!("packages/{}", item.key),
-        ItemKind::Bundle => format!("bundles/{}.toml", item.key),
-    };
+    let dest_rel = crate::add::new_item_path(item.kind, &item.key, a.category);
     let dest = root.join(&dest_rel);
     if dest.exists() {
         return fail("eject", vec![write_err(&dest_rel, "it already exists")]);
@@ -967,7 +969,15 @@ pub fn uneject(ctx: &Context, a: &Args<'_>) -> Report {
             bundles.insert(n.to_string(), v.clone());
         }
     }
-    let base = match upstream_definition(tmp.path(), c.kind, &src_name, &c.key, &pkgs, &bundles) {
+    let base = match upstream_definition(
+        tmp.path(),
+        c.kind,
+        &src_name,
+        &c.origin_path,
+        &c.key,
+        &pkgs,
+        &bundles,
+    ) {
         Ok(b) => b,
         Err(e) => return fail("uneject", vec![write_err(&c.origin_path, &e)]),
     };

@@ -112,11 +112,7 @@ fn edit_prefer(path: &Path, platform: Option<&str>, to: &str) -> Result<Edited, 
 /// The file, `[platform.<key>]` table and display name of the layer whose `prefer` wins for
 /// `pkg`: the highest override or platform table that set it, else the package file.
 fn locate_prefer(p: &Prepared, pkg: &str, dir: &Path) -> (PathBuf, Option<String>, String) {
-    let own = (
-        dir.join("package.toml"),
-        None,
-        format!("packages/{pkg}/package.toml"),
-    );
+    let own = (dir.join("package.toml"), None, p.rc.repo.package_file(pkg));
     let Some(info) = p.rc.repo.effective.as_ref() else {
         return own;
     };
@@ -682,7 +678,7 @@ fn migrate(ctx: &Context, p: &Prepared, a: &MigrateArgs<'_>, run_id: &str) -> Re
         .iter()
         .find(|c| !matches!(c.outcome, CandidateOutcome::Skipped(_)))
         .map(|c| c.id.as_str());
-    let shown = format!("packages/{pkg_name}/package.toml");
+    let shown = p.rc.repo.package_file(pkg_name);
     let mut file_changed = false;
     let mut shown = shown;
     if first_usable != Some(to) {

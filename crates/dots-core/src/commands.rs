@@ -232,7 +232,8 @@ fn why_data_schema() -> Value {
             "kind": { "enum": ["machine", "bundle", "package", "requires", "bootstrap"] },
             "label": { "type": "string" },
             "name": { "type": "string" },
-            "version": { "type": "string" }
+            "version": { "type": "string" },
+            "file": { "description": "A bundle step's real file in the repo, categories included.", "type": "string" }
         }
     });
     let path = json!({
@@ -292,6 +293,7 @@ fn why_data_schema() -> Value {
         "required": ["package", "status", "paths", "provider", "constraints"],
         "properties": {
             "package": { "type": "string" },
+            "file": { "description": "The package's real `package.toml` in the repo, categories included.", "type": "string" },
             "status": { "enum": ["active", "inert", "excluded", "replaced", "not-included"] },
             "condition": { "type": "string" },
             "replaced_by": { "type": "string" },

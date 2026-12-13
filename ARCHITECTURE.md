@@ -64,11 +64,13 @@ dotfiles/
 ├── bundles/
 │   ├── base.toml
 │   ├── cli.toml
-│   ├── mac-desktop.toml
-│   └── linux-desktop.toml
+│   ├── desktop/                         # a category folder: only for organizing
+│   │   ├── mac-desktop.toml             # bundle `mac-desktop`
+│   │   └── linux-desktop.toml
 ├── packages/
-│   ├── ripgrep/
-│   │   └── package.toml                 # install-only package, no files
+│   ├── dev/                             # a category folder (any depth); no package.toml in it
+│   │   └── ripgrep/
+│   │       └── package.toml             # install-only package, no files
 │   ├── ghostty/
 │   │   ├── package.toml
 │   │   ├── config/                      # layers
@@ -95,6 +97,8 @@ dotfiles/
 │   └── work-mbp/overrides/              # same structure as overrides/, applied only on that machine
 └── lib/                         # shared shell helpers for script packages (sourced via $DOTS_LIB)
 ```
+
+**Rule: categories are only folders.** `packages/` and `bundles/` may hold category folders of any depth. A directory with a `package.toml` is a package; any other directory is a category. Any `*.toml` under `bundles/`, at any depth, is a bundle named by its file stem. The name stays the only identity: bundle members, `machine.toml`, `dots.lock`, addresses and every CLI argument use the bare name, so moving an item between categories changes only its path. Two packages (or two bundles) with the same name are a `duplicate-name` error that names both paths. Output shows real paths. New items written by `dots add --copy` and `dots eject` go to the category `flat` unless `--category <path>` is given; an item already in the repo keeps its location. A flat repo is a valid repo with no categories, and `git mv` is the way to organize one.
 
 **Rule: a package is self-contained.** Every file a package references lives under its own directory. That makes `dots add pkg other/repo:name --copy` a directory copy and not a graph walk over the whole repo. An escape hatch (`src = "//shared/foo"` for a repo-root path) exists for migration only, and `dots lint` warns on it. A package with a `//` reference cannot be copied until it is internalized, and `dots add --copy` refuses it.
 
@@ -1776,6 +1780,8 @@ overrides/bundles/<bundle>.toml                       # bundle overrides
 machines/<name>/overrides/...                         # committed, only on that machine profile
 ~/.config/dots/overrides/...                          # machine-local, never committed (same structure)
 ```
+
+Overrides are keyed by item name, whatever category the item sits in: `overrides/packages/<pkg>/` and `overrides/bundles/<bundle>.toml` in every location, never `overrides/packages/<category>/<pkg>/`.
 
 Layers are applied in this order, lowest first, to every object:
 

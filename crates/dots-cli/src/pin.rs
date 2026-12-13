@@ -329,7 +329,7 @@ pub fn run(ctx: &Context, a: &PinArgs<'_>) -> Report {
         return r;
     }
     let file: PathBuf = pkg.dir.join("package.toml");
-    let shown = format!("packages/{}/package.toml", a.pkg);
+    let shown = p.rc.repo.package_file(a.pkg);
     let choice = p.resolution.get(a.pkg).and_then(|r| r.chosen_provider());
     let inst = choice.and_then(|c| p.installed.get(&c.id)?.get(&c.native_name));
 
@@ -437,7 +437,7 @@ pub fn run(ctx: &Context, a: &PinArgs<'_>) -> Report {
                 a.pkg
             )
         };
-        let rel = format!("packages/{}/package.toml", a.pkg);
+        let rel = p.rc.repo.package_file(a.pkg);
         match crate::lock_cmd::commit(&p.rc.m.root, &[&rel], &message) {
             Ok(sha) => commit = Some(sha),
             Err(d) => warnings.push(d),

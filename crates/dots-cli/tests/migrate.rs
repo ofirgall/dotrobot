@@ -657,3 +657,23 @@ fn migrate_without_from_says_when_there_is_nothing_to_do() {
     assert!(!text.contains("Migrated"), "{text}");
     assert!(b.home.join(".cargo/bin/bat").exists());
 }
+
+#[test]
+#[cfg(unix)]
+fn migrate_edits_the_package_file_inside_a_category() {
+    let b = sandbox(PREFER_SCRIPT, "rm -f $HOME/bat.installed");
+    std::fs::create_dir_all(b.root.join("packages/cli")).unwrap();
+    std::fs::rename(b.root.join("packages/bat"), b.root.join("packages/cli/bat")).unwrap();
+    let o = run(&b, &["migrate", "bat", "--to", "cargo", "--json"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let toml = std::fs::read_to_string(b.root.join("packages/cli/bat/package.toml")).unwrap();
+    assert!(toml.contains("prefer = [\"cargo\", \"script\"]"), "{toml}");
+    assert!(!b.root.join("packages/bat").exists());
+    assert!(
+        json(&o)["data"]
+            .to_string()
+            .contains("packages/cli/bat/package.toml"),
+        "{}",
+        o.stdout
+    );
+}

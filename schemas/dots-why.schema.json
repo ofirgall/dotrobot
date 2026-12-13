@@ -39,6 +39,10 @@
           },
           "type": "array"
         },
+        "file": {
+          "description": "The package's real `package.toml` in the repo, categories included.",
+          "type": "string"
+        },
         "package": {
           "type": "string"
         },
@@ -99,6 +103,10 @@
               "steps": {
                 "items": {
                   "properties": {
+                    "file": {
+                      "description": "A bundle step's real file in the repo, categories included.",
+                      "type": "string"
+                    },
                     "kind": {
                       "enum": [
                         "machine",

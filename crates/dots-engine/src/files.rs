@@ -59,6 +59,9 @@ pub struct FileStep {
     /// The step repairs a broken destination (a link to a missing target) that package steps
     /// would trip over, so `apply` runs it before the package phase instead of after it.
     pub early: bool,
+    /// The step only re-points a link of a moved package. It is no config change, so it does not
+    /// restart the package's services.
+    pub relink: bool,
     pub payload: Payload,
 }
 

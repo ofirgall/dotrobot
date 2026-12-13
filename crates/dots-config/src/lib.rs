@@ -489,7 +489,7 @@ pub fn resolve(inputs: &Inputs<'_>) -> Settings {
     };
     warn_stale(&repo.manifest.settings, "dots.toml");
     for b in &bundles {
-        warn_stale(&repo.bundles[b].settings, &format!("bundles/{b}.toml"));
+        warn_stale(&repo.bundles[b].settings, &repo.bundle_file(b));
     }
     warn_stale(inputs.upstream, "upstream");
     warn_stale(inputs.profile, &inputs.profile_file);
@@ -507,7 +507,7 @@ pub fn resolve(inputs: &Inputs<'_>) -> Settings {
                             "setting-invalid",
                             &[
                                 ("setting", &id),
-                                ("origin", &format!("packages/{pname}/package.toml")),
+                                ("origin", &repo.package_file(pname)),
                                 ("detail", &format!("`when` cannot be evaluated: {e}")),
                             ],
                         ));
@@ -519,7 +519,7 @@ pub fn resolve(inputs: &Inputs<'_>) -> Settings {
             if let Some(d) = &decl.default {
                 layers.push(Layer {
                     scope: SettingScope::Default,
-                    file: format!("packages/{pname}/package.toml"),
+                    file: repo.package_file(pname),
                     line: pkg
                         .spans
                         .get(&format!("settings.{key}.default"))

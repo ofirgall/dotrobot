@@ -247,8 +247,8 @@ impl Repo {
                 let left = match other {
                     Some(o) => o.clone(),
                     None => match kind {
-                        ItemKind::Package => format!("packages/{key}/package.toml"),
-                        ItemKind::Bundle => format!("bundles/{key}.toml"),
+                        ItemKind::Package => self.package_file(key),
+                        ItemKind::Bundle => self.bundle_file(key),
                     },
                 };
                 let mut d = Diagnostic::from_code(
@@ -597,6 +597,7 @@ pub(crate) fn rebuild_package(v: &Value, from: &Package) -> Result<Package, Stri
     let mut p = serde_json::from_value::<Package>(v.clone()).map_err(|e| e.to_string())?;
     p.finish()?;
     p.dir = from.dir.clone();
+    p.rel = from.rel.clone();
     p.escape_hatch_paths = from.escape_hatch_paths.clone();
     p.spans = from.spans.clone();
     p.manual = from.manual.clone();
@@ -607,6 +608,7 @@ pub(crate) fn rebuild_package(v: &Value, from: &Package) -> Result<Package, Stri
 pub(crate) fn rebuild_bundle(v: &Value, from: &Bundle) -> Result<Bundle, String> {
     let mut b = serde_json::from_value::<Bundle>(v.clone()).map_err(|e| e.to_string())?;
     b.name = from.name.clone();
+    b.path = from.path.clone();
     b.spans = from.spans.clone();
     b.followed = from.followed.clone();
     Ok(b)

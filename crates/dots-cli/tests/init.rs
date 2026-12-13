@@ -188,6 +188,26 @@ fn new_repo_is_valid_and_lint_is_clean() {
 }
 
 #[test]
+fn a_fresh_repo_takes_flat_copies_and_plans() {
+    let sb = Sandbox::new("plain-host");
+    let out = sb.run(&["init", "--defaults", "--no-input"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let root = sb.root();
+    write(
+        &root.join("packages/flat/git/package.toml"),
+        "schema = 1\nname = \"git\"\n",
+    );
+    write(
+        &root.join("bundles/flat/base.toml"),
+        "schema = 1\npackages = [\"git\"]\n",
+    );
+    let plan = sb.run(&["plan"]);
+    assert_eq!(plan.code, 0, "{}{}", plan.stdout, plan.stderr);
+    let lint = sb.run(&["lint"]);
+    assert_eq!(lint.code, 0, "{}{}", lint.stdout, lint.stderr);
+}
+
+#[test]
 fn non_interactive_init_records_recommended_bundles_and_tags() {
     let sb = Sandbox::new("plain-host");
     seed_repo(&sb.root());
