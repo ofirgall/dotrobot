@@ -1499,3 +1499,103 @@ fn a_dry_run_apply_keeps_the_probe_cache() {
     runp(&b, &["apply", "--dry-run"]);
     assert_eq!(probe_files(&b), files);
 }
+
+/// `status --all --json` carries `path` on repo packages and bundles (categories included) and
+/// leaves it off an item that has no definition in the repo (a brew formula nothing declares).
+#[test]
+#[cfg(unix)]
+fn all_json_carries_repo_paths_and_omits_them_for_unmanaged_items() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("repo");
+    write(&root.join("dots.toml"), "schema = 1\nname = \"t\"\n");
+    write(
+        &root.join("packages/cli/ripgrep/package.toml"),
+        "schema = 1\nname = \"ripgrep\"\n[providers.script]\ncheck = \"true\"\nversion = \"echo 1.0.0\"\ninstall = \"true\"\n",
+    );
+    write(
+        &root.join("bundles/mac/mac-desktop.toml"),
+        "schema = 1\npackages = [\"ripgrep\"]\n",
+    );
+    write(
+        &root.join("packages/desktop/linux/hyprland/package.toml"),
+        "schema = 1\nname = \"hyprland\"\n[providers.script]\ncheck = \"true\"\nversion = \"echo 1.0.0\"\ninstall = \"true\"\n",
+    );
+    write(
+        &root.join("bundles/linux/linux.toml"),
+        "schema = 1\npackages = [\"hyprland\"]\n",
+    );
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let prefix = tmp.path().join("brew");
+    let brew = prefix.join("bin/brew");
+    write(
+        &brew,
+        "#!/bin/sh\necho '{\"formulae\":[{\"name\":\"wget\",\"full_name\":\"wget\",\"tap\":\"homebrew/core\",\"versions\":{\"stable\":\"1.0\"},\"installed\":[{\"version\":\"1.0\",\"installed_on_request\":true}]}],\"casks\":[]}'\n",
+    );
+    std::fs::set_permissions(&brew, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let machine = tmp.path().join("machine.toml");
+    write(
+        &machine,
+        &format!(
+            "schema = 1\nroot = {:?}\nbundles = [\"mac-desktop\"]\n",
+            root.display().to_string()
+        ),
+    );
+    let o = Command::new(env!("CARGO_BIN_EXE_dots"))
+        .env_clear()
+        .envs(dots_testkit::system_env())
+        .env("PATH", dots_testkit::system_path())
+        .env("SHELL", "/bin/zsh")
+        .env("DOTS_PROVIDERS", "script,brew")
+        .env("HOME", tmp.path().join("sentinel"))
+        .env("HOMEBREW_PREFIX", &prefix)
+        .current_dir(tmp.path())
+        .arg("--home")
+        .arg(&home)
+        .arg("--machine-config")
+        .arg(&machine)
+        .args(["status", "--all", "--json"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let out = Out {
+        stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+        code: o.status.code().unwrap_or(-1),
+    };
+    let d = json(&out);
+    validate("status", &d);
+    let items = d["data"]["items"].as_array().unwrap();
+    let rg = items
+        .iter()
+        .find(|i| i["area"] == "packages" && i["name"] == "ripgrep")
+        .expect("ripgrep item");
+    assert_eq!(rg["path"], "packages/cli/ripgrep", "{rg}");
+    let wget = items
+        .iter()
+        .find(|i| i["name"] == "wget")
+        .unwrap_or_else(|| panic!("an unmanaged wget item: {}", out.stdout));
+    assert_eq!(wget["state"], "unmanaged");
+    assert!(wget.get("path").is_none(), "{wget}");
+    assert!(
+        items
+            .iter()
+            .filter(|i| i["area"] != "packages")
+            .all(|i| i.get("path").is_none()),
+        "only package items carry a path"
+    );
+    let bundle = d["data"]["bundles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == "mac-desktop")
+        .expect("mac-desktop bundle");
+    assert_eq!(bundle["path"], "bundles/mac/mac-desktop.toml", "{bundle}");
+    // A package only in a bundle this machine does not use is `unselected`, not an item.
+    assert_eq!(
+        d["data"]["unselected"],
+        serde_json::json!([{"name": "hyprland", "path": "packages/desktop/linux/hyprland"}])
+    );
+    assert!(items.iter().all(|i| i["name"] != "hyprland"));
+}

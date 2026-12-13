@@ -19,6 +19,7 @@ use crate::theme::Tok;
 mod bundles;
 mod command;
 mod files;
+pub(crate) mod folders;
 mod history;
 mod home;
 mod machine;
@@ -97,6 +98,8 @@ pub struct Ctx<'a> {
     pub editor: Option<&'a [String]>,
     /// The pager's words.
     pub pager: &'a [String],
+    /// The filter typed on each node (`/`), by node key.
+    pub filters: &'a std::collections::HashMap<String, String>,
 }
 
 /// A query's result, as a pane sees it.
@@ -128,6 +131,14 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
+    }
+
+    /// What the user typed after `/` on `node`, when it is not empty.
+    pub fn filter(&self, node: &Node) -> Option<&'a str> {
+        self.filters
+            .get(&node.key())
+            .map(String::as_str)
+            .filter(|f| !f.is_empty())
     }
 
     pub fn state(&self, s: State) -> Span {

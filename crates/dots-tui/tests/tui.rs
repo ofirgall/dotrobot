@@ -21,15 +21,25 @@ fn clock() -> Clock {
     Arc::new(|| SystemTime::UNIX_EPOCH + Duration::from_secs(1_780_315_200))
 }
 
-fn fixture() -> Value {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/world.json");
+fn fixture_named(name: &str) -> Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn fixture() -> Value {
+    fixture_named("world.json")
 }
 
 /// A backend answering every query in `world.json` (keys are argv joined by spaces).
 fn backend() -> FakeBackend {
+    backend_of("world.json")
+}
+
+fn backend_of(fixture: &str) -> FakeBackend {
     let mut b = FakeBackend::new();
-    if let Value::Object(m) = fixture() {
+    if let Value::Object(m) = fixture_named(fixture) {
         for (k, v) in m {
             let argv: Vec<&str> = k.split(' ').collect();
             b = b.with_data(&argv, v);
@@ -2129,4 +2139,234 @@ fn sources_panel_and_home_line_render_the_real_command_output() {
     assert!(screen.contains("A pull would stop"), "{screen}");
     assert!(screen.contains("no longer exists"), "{screen}");
     assert!(screen.contains("ghostty"), "{screen}");
+}
+
+// ------------------------------------------------------------------ category folders
+
+/// An app on `categories.json`: packages and bundles in nested folders.
+fn categories_app() -> App {
+    app_with(
+        Arc::new(backend_of("categories.json")),
+        TuiOptions::default(),
+    )
+}
+
+/// Open the view `key` (`3` Packages, `2` Bundles), then each folder row of `path` in turn.
+fn open_folders(app: &mut App, w: u16, h: u16, view: char, path: &[&str]) -> String {
+    settle(app, w, h);
+    press(app, KeyCode::Char(view));
+    let mut screen = settle(app, w, h);
+    for n in 1..=path.len() {
+        select(app, &format!("{}/", path[..n].join("/")));
+        press(app, KeyCode::Char('l'));
+        screen = settle(app, w, h);
+    }
+    screen
+}
+
+#[test]
+fn packages_group_into_folders_at_each_width() {
+    for (w, h) in [(120, 40), (80, 30)] {
+        let mut app = categories_app();
+        let top = open_folders(&mut app, w, h, '3', &[]);
+        assert!(top.contains("Categories"), "{top}");
+        assert!(top.contains("cli/"), "{top}");
+        snapshot(&format!("categories-packages-{w}"), &top);
+
+        let mut app = categories_app();
+        let cli = open_folders(&mut app, w, h, '3', &["cli"]);
+        assert_eq!(
+            app.stack.last(),
+            Some(&Node::Folder(ViewId::Packages, "cli".into()))
+        );
+        assert!(cli.contains("Packages › cli"), "{cli}");
+        snapshot(&format!("categories-packages-cli-{w}"), &cli);
+
+        let mut app = categories_app();
+        let linux = open_folders(&mut app, w, h, '3', &["desktop", "linux"]);
+        assert!(linux.contains("Packages › desktop › linux"), "{linux}");
+        snapshot(&format!("categories-packages-desktop-linux-{w}"), &linux);
+    }
+}
+
+#[test]
+fn unselected_packages_fill_their_folders_dimmed_and_never_need_attention() {
+    // `desktop/linux/` holds 3 packages here plus 2 no bundle reaches.
+    let mut app = categories_app();
+    let linux = open_folders(&mut app, 120, 40, '3', &["desktop", "linux"]);
+    assert!(linux.contains("5 packages in desktop/linux"), "{linux}");
+    assert!(linux.contains("Not used on this machine"), "{linux}");
+    assert!(linux.contains("hyprland"), "{linux}");
+    assert!(linux.contains("not in this machine's bundles"), "{linux}");
+    assert!(linux.contains("1 package needs attention"), "{linux}");
+    snapshot("categories-packages-desktop-linux-unselected-120", &linux);
+
+    // A folder holding only unselected packages.
+    let mut app = categories_app();
+    let top = open_folders(&mut app, 120, 40, '3', &[]);
+    let windows = top.lines().find(|l| l.contains("windows/")).expect(&top);
+    assert!(windows.contains("2 packages"), "{windows}");
+    assert!(!windows.contains("attention"), "{windows}");
+    let mut app = categories_app();
+    let win = open_folders(&mut app, 120, 40, '3', &["windows"]);
+    assert!(win.contains("Not used on this machine"), "{win}");
+    assert!(win.contains("scoop") && win.contains("winget"), "{win}");
+    assert!(!column(&win, 1).contains("Needs attention"), "{win}");
+    snapshot("categories-packages-windows-120", &win);
+
+    // Never in the top-level "Needs attention", and the filter finds them with their folder.
+    assert!(!top.contains("hyprland"), "{top}");
+    let mut app = categories_app();
+    open_folders(&mut app, 160, 45, '3', &[]);
+    press(&mut app, KeyCode::Char('/'));
+    typ(&mut app, "hypr");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    let line = column(&screen, 1)
+        .lines()
+        .find(|l| l.contains("hyprland"))
+        .expect(&screen)
+        .to_string();
+    assert!(line.contains("desktop/linux"), "{line}");
+}
+
+#[test]
+fn unselected_packages_open_in_the_details() {
+    let mut app = categories_app();
+    open_folders(&mut app, 120, 40, '3', &["windows"]);
+    select(&mut app, "scoop");
+    press(&mut app, KeyCode::Char('l'));
+    settle(&mut app, 120, 40);
+    assert_eq!(app.stack.last(), Some(&Node::Package("scoop".into())));
+}
+
+#[test]
+fn a_flat_inventory_lists_no_unselected_packages() {
+    let mut app = app_with(Arc::new(backend_of("world.json")), TuiOptions::default());
+    let screen = open_folders(&mut app, 120, 40, '3', &[]);
+    assert!(!screen.contains("Not used on this machine"), "{screen}");
+}
+
+#[test]
+fn a_nested_category_is_not_cut_in_needs_attention() {
+    let mut app = categories_app();
+    let top = open_folders(&mut app, 100, 40, '3', &[]);
+    let line = top.lines().find(|l| l.contains("sway")).expect(&top);
+    assert!(line.contains("desktop/linux"), "{line}");
+    snapshot("categories-packages-100", &top);
+}
+
+#[test]
+fn a_folder_row_counts_its_packages_and_those_needing_attention() {
+    let mut app = categories_app();
+    let screen = open_folders(&mut app, 160, 45, '3', &[]);
+    let cli = screen.lines().find(|l| l.contains("cli/ ")).expect(&screen);
+    assert!(cli.contains("4 packages"), "{cli}");
+    assert!(cli.contains("2 need attention"), "{cli}");
+    let desktop = screen.lines().find(|l| l.contains("desktop/ ")).unwrap();
+    assert!(desktop.contains("1 needs attention"), "{desktop}");
+    let shell = screen.lines().find(|l| l.contains("shell/ ")).unwrap();
+    assert!(!shell.contains("attention"), "{shell}");
+}
+
+#[test]
+fn attention_at_the_top_level_shows_the_category_and_the_folder_lists_it_too() {
+    let mut app = categories_app();
+    let top = open_folders(&mut app, 160, 45, '3', &[]);
+    let line = top.lines().find(|l| l.contains("sway")).expect(&top);
+    assert!(line.contains("desktop/linux"), "{line}");
+    let mut app = categories_app();
+    let inside = open_folders(&mut app, 160, 45, '3', &["desktop", "linux"]);
+    assert!(inside.contains("sway"), "{inside}");
+}
+
+#[test]
+fn bundles_group_into_folders_at_each_width() {
+    for (w, h) in [(120, 40), (80, 30)] {
+        let mut app = categories_app();
+        let top = open_folders(&mut app, w, h, '2', &[]);
+        assert!(top.contains("mac/"), "{top}");
+        snapshot(&format!("categories-bundles-{w}"), &top);
+
+        let mut app = categories_app();
+        let mac = open_folders(&mut app, w, h, '2', &["mac"]);
+        assert!(mac.contains("Bundles › mac"), "{mac}");
+        snapshot(&format!("categories-bundles-mac-{w}"), &mac);
+    }
+}
+
+#[test]
+fn the_filter_finds_packages_inside_folders_and_opens_them() {
+    let mut app = categories_app();
+    open_folders(&mut app, 160, 45, '3', &[]);
+    press(&mut app, KeyCode::Char('/'));
+    typ(&mut app, "rip");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    let list = column(&screen, 1);
+    let line = list.lines().find(|l| l.contains("ripgrep")).expect(&screen);
+    assert!(line.contains("cli"), "{line}");
+    assert!(!screen.contains("neovim"), "{screen}");
+    assert_eq!(app.selected_key().as_deref(), Some("ripgrep"));
+    press(&mut app, KeyCode::Enter);
+    settle(&mut app, 160, 45);
+    assert_eq!(app.stack.last(), Some(&Node::Package("ripgrep".into())));
+}
+
+#[test]
+fn the_filter_matches_folder_names_and_reaches_below_a_folder() {
+    let mut app = categories_app();
+    open_folders(&mut app, 160, 45, '3', &[]);
+    press(&mut app, KeyCode::Char('/'));
+    typ(&mut app, "linux");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    assert!(screen.contains("desktop/linux/"), "{screen}");
+    assert!(screen.contains("waybar"), "{screen}");
+    assert!(!screen.contains("zsh"), "{screen}");
+
+    // Inside `desktop/`, the filter reaches `desktop/linux/` too.
+    let mut app = categories_app();
+    open_folders(&mut app, 160, 45, '3', &["desktop"]);
+    press(&mut app, KeyCode::Char('/'));
+    typ(&mut app, "waybar");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    assert!(screen.contains("waybar"), "{screen}");
+    assert!(!screen.contains("firefox"), "{screen}");
+}
+
+#[test]
+fn a_bundle_filter_finds_bundles_in_folders() {
+    let mut app = categories_app();
+    open_folders(&mut app, 160, 45, '2', &[]);
+    press(&mut app, KeyCode::Char('/'));
+    typ(&mut app, "vpn");
+    press(&mut app, KeyCode::Enter);
+    let screen = settle(&mut app, 160, 45);
+    let list = column(&screen, 1);
+    let line = list
+        .lines()
+        .find(|l| l.contains("work-vpn"))
+        .expect(&screen);
+    assert!(line.contains("work/net"), "{line}");
+    assert!(!screen.contains("mac-desktop"), "{screen}");
+}
+
+#[test]
+fn a_nested_package_shows_its_folder_in_the_details() {
+    let mut app = categories_app();
+    open_folders(&mut app, 120, 40, '3', &["cli"]);
+    select(&mut app, "ripgrep");
+    press(&mut app, KeyCode::Char('l'));
+    let screen = settle(&mut app, 120, 40);
+    assert!(screen.contains("packages/cli/ripgrep"), "{screen}");
+    snapshot("categories-package-120", &screen);
+}
+
+#[test]
+fn a_flat_package_details_do_not_show_a_folder() {
+    let (mut app, _) = app();
+    let screen = open_fd(&mut app);
+    assert!(!screen.contains("packages/fd"), "{screen}");
 }

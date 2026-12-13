@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use super::folders::{self, Entry, Folder};
 use super::{Ctx, Data, Panel, argv, failed, loading, needs_attention, status_all, urgency};
 use crate::keymap::Action;
 use crate::loader::Argv;
@@ -19,7 +20,10 @@ impl Panel for Packages {
     }
 
     fn owns(&self, node: &Node) -> bool {
-        matches!(node, Node::View(ViewId::Packages) | Node::Package(_))
+        matches!(
+            node,
+            Node::View(ViewId::Packages) | Node::Folder(ViewId::Packages, _) | Node::Package(_)
+        )
     }
 
     fn queries(&self, node: &Node) -> Vec<Argv> {
@@ -38,7 +42,7 @@ impl Panel for Packages {
     fn pane(&self, node: &Node, cx: &Ctx) -> Pane {
         match node {
             Node::Package(name) => package(name, cx),
-            _ => list(cx),
+            _ => list(node, cx),
         }
     }
 
@@ -82,17 +86,21 @@ fn package_actions(name: &str, state: &str) -> Vec<RowAction> {
 }
 
 pub fn package_row(i: &Value, cx: &Ctx) -> Row {
+    package_row_in(i, cx, None)
+}
+
+/// A package row; with `category`, its folder shown after the name (empty for a package that
+/// is in no folder, so the section's columns still line up).
+fn package_row_in(i: &Value, cx: &Ctx, category: Option<&str>) -> Row {
     let name = s(i, "name");
     let state = s(i, "state");
-    let mut row = Row::new(
-        name,
-        vec![
-            cx.state_word(state),
-            Span::accent(name),
-            Span::muted(s(i, "provider")),
-            Span::muted(version_text(i, cx.ascii)),
-        ],
-    );
+    let mut cells = vec![cx.state_word(state), Span::accent(name)];
+    if let Some(c) = category {
+        cells.push(Span::muted(c).keep());
+    }
+    cells.push(Span::muted(s(i, "provider")));
+    cells.push(Span::muted(version_text(i, cx.ascii)));
+    let mut row = Row::new(name, cells);
     if state == "unmanaged" || state == "orphan" {
         row = row.preview(vec![
             Line::new(vec![Span::accent(name).bold()]),
@@ -118,38 +126,191 @@ pub fn package_row(i: &Value, cx: &Ctx) -> Row {
     row
 }
 
-fn list(cx: &Ctx) -> Pane {
-    let title = "Packages";
+/// Which section of the list a package state belongs to.
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Bucket {
+    Attention,
+    Ok,
+    NotHere,
+    Unmanaged,
+    /// In the repo, but no bundle this machine uses reaches it (`status.unselected`).
+    Unselected,
+}
+
+/// The state given to the synthetic items built from `unselected`.
+const UNSELECTED: &str = "unselected";
+
+/// A dimmed row for a package no bundle on this machine uses, opening its details.
+fn unselected_row(i: &Value, category: Option<&str>) -> Row {
+    let name = s(i, "name");
+    let mut cells = vec![Span::accent(name)];
+    if let Some(c) = category {
+        cells.push(Span::muted(c).keep());
+    }
+    cells.push(Span::muted("not in this machine's bundles"));
+    Row::new(name, cells)
+        .target(Node::Package(name.to_string()))
+        .dim()
+}
+
+fn bucket(state: &str) -> Bucket {
+    match state {
+        "ok" => Bucket::Ok,
+        "n/a" | "excluded" => Bucket::NotHere,
+        "unmanaged" | "orphan" => Bucket::Unmanaged,
+        UNSELECTED => Bucket::Unselected,
+        _ => Bucket::Attention,
+    }
+}
+
+fn sorted<'a, 'v>(mut v: Vec<&'a Entry<&'v Value>>) -> Vec<&'a Entry<&'v Value>> {
+    v.sort_by_key(|e| (urgency(s(e.item, "state")), s(e.item, "name")));
+    v
+}
+
+/// A folder as a row: `cli/  40 packages  2 need attention`, opening it.
+pub(super) fn folder_row(view: ViewId, f: &Folder, shown: &str, (one, many): (&str, &str)) -> Row {
+    Row::new(
+        format!("{}/", f.path),
+        vec![
+            Span::accent(format!("{shown}/")),
+            Span::muted(plural(f.count, one, many)),
+            if f.attention > 0 {
+                Span::new(
+                    plural(f.attention, "needs attention", "need attention"),
+                    Tok::Warn,
+                )
+            } else {
+                Span::muted("")
+            },
+        ],
+    )
+    .target(Node::Folder(view, f.path.clone()))
+}
+
+/// The "Categories" section: `folders` as rows, named by their path under the viewed folder.
+pub(super) fn folder_section(view: ViewId, folders: &[Folder], nouns: (&str, &str)) -> Section {
+    let mut sec = Section::new("Categories");
+    for f in folders {
+        sec.push(folder_row(view, f, &f.name, nouns));
+    }
+    sec.summary = vec![Span::muted(sec.rows.len().to_string())];
+    sec
+}
+
+fn list(node: &Node, cx: &Ctx) -> Pane {
+    let folder = match node {
+        Node::Folder(_, p) => p.as_str(),
+        _ => "",
+    };
+    let title = if folder.is_empty() {
+        "Packages"
+    } else {
+        folder
+    };
     let data = match cx.data(&status_all()) {
         Data::Loading => return loading(title, "the inventory"),
         Data::Failed(lines, _) => return failed(title, lines),
         Data::Ready(d, _) => d,
     };
-    let mut all: Vec<&Value> = items(data, "packages").collect();
-    all.sort_by_key(|i| (urgency(s(i, "state")), s(i, "name")));
+    let mut entries: Vec<Entry<&Value>> = items(data, "packages")
+        .map(|i| {
+            Entry::new(
+                i,
+                opt(i, "path"),
+                "packages",
+                needs_attention(s(i, "state")),
+            )
+        })
+        .collect();
+    let categorised = folders::has_folders(&entries);
+    // Packages no bundle here reaches live in their folders too, but a flat repo (or one whose
+    // inventory shows no folder) lists none of them, so it looks as it always did.
+    let unselected: Vec<Value> = arr(data, "unselected")
+        .iter()
+        .map(|u| serde_json::json!({"name": s(u, "name"), "path": s(u, "path"), "state": UNSELECTED}))
+        .collect();
+    let categorised = categorised
+        || unselected
+            .iter()
+            .any(|u| !folders::category(opt(u, "path"), "packages").is_empty());
+    if categorised {
+        entries.extend(
+            unselected
+                .iter()
+                .map(|u| Entry::new(u, opt(u, "path"), "packages", false)),
+        );
+    }
+    let filter = cx.filter(node).filter(|_| categorised);
+    let top = folder.is_empty();
+
+    // Where each section's rows come from. A filter reaches every package below this list;
+    // the top level lists every package that needs attention, wherever it lives.
+    let (attention_src, other_src) = match (filter, top) {
+        (Some(_), _) => (
+            folders::subtree(&entries, folder),
+            folders::subtree(&entries, folder),
+        ),
+        (None, true) => (entries.iter().collect(), folders::direct(&entries, folder)),
+        (None, false) => (
+            folders::direct(&entries, folder),
+            folders::direct(&entries, folder),
+        ),
+    };
     let mut attention = Section::new("Needs attention");
     let mut ok = Section::new("Up to date");
     let mut na = Section::new("Not on this machine");
     let mut unmanaged = Section::new("Installed, not in the repo");
-    for i in all {
-        let row = package_row(i, cx);
-        match s(i, "state") {
-            "ok" => ok.push(row),
-            "n/a" | "excluded" => na.push(row),
-            "unmanaged" | "orphan" => unmanaged.push(row),
-            _ => attention.push(row),
+    let mut unused = Section::new("Not used on this machine");
+    // The folder shows only where it says something new: on the attention rows of the top
+    // level, and everywhere in a filtered list.
+    let attention_cat = categorised && (top || filter.is_some());
+    for e in sorted(attention_src) {
+        if bucket(s(e.item, "state")) == Bucket::Attention {
+            attention.push(package_row_in(
+                e.item,
+                cx,
+                attention_cat.then_some(e.category.as_str()),
+            ));
         }
     }
-    let n_attention = attention.rows.len();
-    let total = data
-        .get("counts")
-        .and_then(|c| c.get("packages"))
-        .and_then(Value::as_object)
-        .map_or(0, |m| {
-            m.values().filter_map(Value::as_u64).sum::<u64>() as usize
-        });
+    for e in sorted(other_src) {
+        let cat = filter.is_some().then_some(e.category.as_str());
+        if bucket(s(e.item, "state")) == Bucket::Unselected {
+            unused.push(unselected_row(e.item, cat));
+            continue;
+        }
+        let row = package_row_in(e.item, cx, cat);
+        match bucket(s(e.item, "state")) {
+            Bucket::Ok => ok.push(row),
+            Bucket::NotHere => na.push(row),
+            Bucket::Unmanaged => unmanaged.push(row),
+            Bucket::Attention | Bucket::Unselected => {}
+        }
+    }
+    let n_attention = folders::subtree(&entries, folder)
+        .iter()
+        .filter(|e| bucket(s(e.item, "state")) == Bucket::Attention)
+        .count();
+    let total = if top {
+        data.get("counts")
+            .and_then(|c| c.get("packages"))
+            .and_then(Value::as_object)
+            .map_or(0, |m| {
+                m.values().filter_map(Value::as_u64).sum::<u64>() as usize
+            })
+    } else {
+        folders::subtree(&entries, folder).len()
+    };
     let headline = if n_attention == 0 {
-        Line::new(vec![Span::new("All packages are up to date", Tok::Ok)])
+        Line::new(vec![Span::new(
+            if top {
+                "All packages are up to date"
+            } else {
+                "All packages here are up to date"
+            },
+            Tok::Ok,
+        )])
     } else {
         Line::new(vec![Span::new(
             format!(
@@ -159,20 +320,44 @@ fn list(cx: &Ctx) -> Pane {
             Tok::Warn,
         )])
     };
-    for sec in [&mut attention, &mut ok, &mut na, &mut unmanaged] {
+    for sec in [
+        &mut attention,
+        &mut ok,
+        &mut na,
+        &mut unmanaged,
+        &mut unused,
+    ] {
         let n = sec.rows.len();
         sec.summary = vec![Span::muted(n.to_string())];
     }
-    Pane::new(title)
-        .line(headline)
-        .line(Line::muted(format!(
-            "{} in the inventory",
-            plural(total, "package", "packages")
-        )))
-        .section(attention)
-        .section(ok)
+    let found = match filter {
+        Some(f) => {
+            let f = f.to_lowercase();
+            let mut all = folders::descendants(&entries, folder);
+            all.retain(|d| d.name.to_lowercase().contains(&f));
+            all
+        }
+        None => folders::subfolders(&entries, folder),
+    };
+    let categories = folder_section(ViewId::Packages, &found, ("package", "packages"));
+    let mut pane = Pane::new(title).line(headline).line(Line::muted(format!(
+        "{} {}",
+        plural(total, "package", "packages"),
+        if top {
+            "in the inventory".to_string()
+        } else {
+            format!("in {folder}")
+        }
+    )));
+    if top {
+        pane = pane.section(attention).section(categories);
+    } else {
+        pane = pane.section(categories).section(attention);
+    }
+    pane.section(ok)
         .section(na)
         .section(unmanaged)
+        .section(unused)
 }
 
 fn package(name: &str, cx: &Ctx) -> Pane {
@@ -206,6 +391,9 @@ fn package(name: &str, cx: &Ctx) -> Pane {
         head.push(Span::plain(format!("  {d}")));
     }
     pane.headline.push(Line::new(head));
+    if let Some(dir) = folder_of(name, summary.as_ref(), cx) {
+        pane.headline.push(Line::muted(dir));
+    }
     let detail = deep
         .and_then(|d| opt(d, "detail"))
         .or(summary.as_ref().and_then(|i| opt(i, "detail")));
@@ -479,6 +667,22 @@ fn package(name: &str, cx: &Ctx) -> Pane {
         pane.headline.push(Line::muted("Loading the details…"));
     }
     pane
+}
+
+/// The package's directory in the repo (`packages/cli/ripgrep`), when it lives in a category
+/// folder: from the inventory, else the definition file's directory. A package straight under
+/// `packages/` is left out, as it always was.
+fn folder_of(name: &str, summary: Option<&Value>, cx: &Ctx) -> Option<String> {
+    let dir = summary
+        .and_then(|i| opt(i, "path"))
+        .map(str::to_string)
+        .or_else(|| {
+            let file = super::definition_file(cx, name)?;
+            std::path::Path::new(&file)
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+        })?;
+    (!folders::category(Some(&dir), "packages").is_empty()).then_some(dir)
 }
 
 /// `✓ only when gui is true — this machine: yes   (from the package)`: the verdict as a

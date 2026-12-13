@@ -93,6 +93,8 @@ pub struct Item {
     pub overridden: Vec<String>,
     /// The `*.patch` layers that change this file (files only).
     pub patches: Vec<String>,
+    /// A package item's repo-relative directory; unset for unmanaged and orphan items.
+    pub path: Option<String>,
 }
 
 impl Item {
@@ -111,6 +113,7 @@ impl Item {
             sudo: None,
             overridden: Vec::new(),
             patches: Vec::new(),
+            path: None,
         }
     }
 
@@ -168,6 +171,9 @@ impl Item {
             "hints": self.hints,
         });
         // Only items that wait on sudo carry the key, like `overridden`.
+        if let Some(path) = &self.path {
+            v["path"] = json!(path);
+        }
         if let Some(why) = &self.sudo {
             v["sudo"] = json!(why);
         }
@@ -864,6 +870,11 @@ pub fn compute(l: &Loaded, dirs: &Dirs, all: bool) -> Snapshot {
     items.extend(todo_items(l, dirs));
     items.extend(hook_items(l, dirs));
     items.extend(bin_items(l, dirs));
+    for it in items.iter_mut().filter(|i| {
+        i.area == Area::Packages && !matches!(i.state, State::Unmanaged | State::Orphan)
+    }) {
+        it.path = l.rc.repo.packages.get(&it.package).map(|p| p.rel.clone());
+    }
     Snapshot { items }
 }
 
@@ -1280,6 +1291,27 @@ fn summary(l: &Loaded, dirs: &Dirs, snap: &Snapshot, all: bool) -> Report {
     });
     if all {
         data["bundles"] = json!(crate::inventory::bundles(&l.rc, &state_lookup(snap)));
+        // Repo packages no bundle used on this machine reaches (so they have no item).
+        let listed: std::collections::HashSet<&str> = snap
+            .items
+            .iter()
+            .filter(|i| i.area == Area::Packages)
+            .map(|i| i.name.as_str())
+            .collect();
+        let mut unselected: Vec<(&str, &str)> =
+            l.rc.repo
+                .packages
+                .iter()
+                .filter(|(name, _)| !listed.contains(name.as_str()))
+                .map(|(name, p)| (name.as_str(), p.rel.as_str()))
+                .collect();
+        unselected.sort();
+        data["unselected"] = json!(
+            unselected
+                .iter()
+                .map(|(n, p)| json!({"name": n, "path": p}))
+                .collect::<Vec<_>>()
+        );
     }
     let mut report = Report::ok("status", data);
 

@@ -166,7 +166,7 @@ $ dots
 
 Every problem comes with the command that fixes it.
 
-Prefer to browse? `dots ui` opens a full-screen view of the same data (bundles, packages and what needs them, files, todos, history), with every action one key away and the command it runs shown in the status bar. Set `home = "ui"` in `~/.config/dots/ui.toml` to make a bare `dots` open it. Scripts and agents keep using the commands and `--json`. See [UX.md](UX.md) and [docs/commands.md](docs/commands.md).
+Prefer to browse? `dots ui` opens a full-screen view of the same data (bundles, packages and what needs them, files, todos, history), with every action one key away and the command it runs shown in the status bar. In a repo with [categories](#core-concepts), the Packages and Bundles lists show the folders with counts; Enter opens one, and `/` searches every item below it. Set `home = "ui"` in `~/.config/dots/ui.toml` to make a bare `dots` open it. Scripts and agents keep using the commands and `--json`. See [UX.md](UX.md) and [docs/commands.md](docs/commands.md).
 
 ## Coming from another tool
 

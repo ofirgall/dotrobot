@@ -1,0 +1,40 @@
+ dots  Bundles › mac                                 ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ Bundles                           │ mac                                             │ mac-desktop
+                                   │                                                 │
+ 6 bundles                         │ 2 bundles                                       │ mac-desktop  Desktop apps for
+                                   │                                                 │ macOS
+ Categories  3                     │ Applies here                                    │ Applies on this machine
+ linux/  1 bundle                  │›mac-desktop  1 package  Desktop apps for macOS  │
+›mac/    2 bundles                 │                                                 │ Packages
+ work/   1 bundle                  │ Not on this machine                             │›✓ ok  firefox
+                                   │ mac-extra    1 package  Extra macOS tools       │
+ Applies here                      │                                                 │
+ base  4 packages  Everyday comma… │                                                 │
+ dev   2 packages  Editors and la… │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                   │                                                 │
+                                                                                                        checked 10m ago
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

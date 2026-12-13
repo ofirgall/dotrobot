@@ -268,11 +268,27 @@ fn section_fit(
         .map(|c| c.width())
         .max()
         .unwrap_or(0);
-    let reserve = if wraps {
+    let mut reserve = if wraps {
         16.min(inner / 3)
     } else {
         last.min(24).min(inner / 3)
     };
+    // A kept cell (a category) is shown whole: the last cell gets only what is left of the
+    // line after the state, the name and the kept cells (at least 8 cells).
+    let kept: Vec<usize> = (2..n.saturating_sub(1))
+        .filter(|&j| {
+            s.rows
+                .iter()
+                .any(|r| r.cells.get(j).is_some_and(|c| c.keep))
+        })
+        .collect();
+    if !kept.is_empty() && n > 2 {
+        let fixed: usize = [0, 1].iter().chain(kept.iter()).map(|&j| ws[j] + GAP).sum();
+        // Too narrow even for that: the category gives way like any other cell.
+        if inner >= fixed + 8 {
+            reserve = reserve.min(inner - fixed);
+        }
+    }
     let symbols = n > 1
         && s.rows
             .iter()

@@ -1,0 +1,40 @@
+ dots  Packages › desktop › linux                    ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ desktop                           │ desktop/linux                            │ sway
+                                   │                                          │
+ 1 package needs attention         │ 1 package needs attention                │ sway
+ 7 packages in desktop             │ 5 packages in desktop/linux              │ packages/desktop/linux/sway
+                                   │                                          │ ↑ outdated
+ Categories  1                     │ Needs attention  1                       │ → dots upgrade sway
+›linux/  5 packages  1 needs atte… │›↑ outdated  sway  apt  1.9 → 1.10        │ Loading the details…
+                                   │                                          │
+ Up to date  1                     │ Up to date  1                            │
+ ✓ ok  firefox  brew  128.0        │ ✓ ok  waybar  apt  0.10.0                │
+                                   │                                          │
+ Not on this machine  1            │ Not on this machine  1                   │
+ · n/a  vscode  brew  only on Lin… │ · n/a  alacritty  apt  only on linux     │
+                                   │                                          │
+                                   │ Not used on this machine  2              │
+                                   │ foot      not in this machine's bundles  │
+                                   │ hyprland  not in this machine's bundles  │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                   │                                          │
+                                                                                                        checked 10m ago
+ j/k move  l open  h back  ? help  u upgrade  a apply this package  . actions  / filter  : command  r refresh

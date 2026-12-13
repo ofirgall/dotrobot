@@ -1,0 +1,30 @@
+ dots  Packages › cli    ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64
+ cli                                   │ jq
+                                       │
+ 2 packages need attention             │ jq
+ 4 packages in cli                     │ packages/cli/jq
+                                       │ ≠ drift  locked 1.7.0, installed 1.7.1
+ Needs attention  2                    │ → dots apply jq
+›≠ drift     jq  brew  locked 1.7.0, … │ Loading the details…
+ ↑ outdated  fd  brew  10.1.0 → 10.2.0 │
+                                       │
+ Up to date  2                         │
+ ✓ ok  bat      brew  0.24.0           │
+ ✓ ok  ripgrep  brew  14.1.0           │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                                                checked 10m ago
+ j/k move  l open  h back  ? help  a apply this package  . actions  / filter

@@ -1,0 +1,40 @@
+ dots  Packages › windows                            ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ Packages                          │ windows                                │ scoop
+                                   │                                        │
+ 4 packages need attention         │ All packages here are up to date       │ ✗ `status` is not implemented yet.
+ 13 packages in the inventory      │ 2 packages in windows                  │   not-implemented
+                                   │                                        │   → This command is a placeholder in this
+ Needs attention  4                │ Not used on this machine  2            │ build; see the roadmap in README.md.
+ ✗ missing   neovim  not installed │›scoop   not in this machine's bundles  │
+ ≠ drift     jq      locked 1.7.0… │ winget  not in this machine's bundles  │
+ ↑ outdated  fd      10.1.0 → 10.… │                                        │
+ ↑ outdated  sway    1.9 → 1.10    │                                        │
+                                   │                                        │
+ Categories  5                     │                                        │
+ cli/      4 packages  2 need att… │                                        │
+ desktop/  7 packages  1 needs at… │                                        │
+ editors/  1 package   1 needs at… │                                        │
+ shell/    1 package               │                                        │
+›windows/  2 packages              │                                        │
+                                   │                                        │
+ Up to date  1                     │                                        │
+ ✓ ok  git  brew  2.45.0           │                                        │
+                                   │                                        │
+ Installed, not in the repo  1     │                                        │
+ ? unmanaged  htop  brew  3.3.0    │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                   │                                        │
+                                                                                                        checked 10m ago
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh  Tab section  q quit

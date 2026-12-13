@@ -1,0 +1,30 @@
+ dots  Bundles           ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64
+ Bundles                               │ linux
+                                       │
+ 6 bundles                             │ 1 bundle
+                                       │
+ Categories  3                         │ Not on this machine
+›linux/  1 bundle                      │›linux-desktop  1 package  Desktop app…
+ mac/    2 bundles                     │
+ work/   1 bundle                      │
+                                       │
+ Applies here                          │
+ base  4 packages  Everyday command-l… │
+ dev   2 packages  Editors and langua… │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                                                checked 10m ago
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh

@@ -1,0 +1,30 @@
+ dots  Packages › desktop › linux          ~/dotfiles · main @ 1a2b3c4 · laptop
+ desktop/linux                         │ sway
+                                       │
+ 1 package needs attention             │ sway
+ 5 packages in desktop/linux           │ packages/desktop/linux/sway
+                                       │ ↑ outdated
+ Needs attention  1                    │ → dots upgrade sway
+›↑ outdated  sway  apt  1.9 → 1.10     │ Loading the details…
+                                       │
+ Up to date  1                         │
+ ✓ ok  waybar  apt  0.10.0             │
+                                       │
+ Not on this machine  1                │
+ · n/a  alacritty  apt  only on linux  │
+                                       │
+ Not used on this machine  2           │
+ foot      not in this machine's bund… │
+ hyprland  not in this machine's bund… │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                                                checked 10m ago
+ j/k move  l open  h back  ? help  u upgrade  a apply this package  . actions

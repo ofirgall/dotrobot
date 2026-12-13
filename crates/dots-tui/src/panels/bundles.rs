@@ -3,6 +3,8 @@
 
 use serde_json::Value;
 
+use super::folders::{self, Entry};
+use super::packages::folder_section;
 use super::{Ctx, Data, Panel, failed, loading, status_all};
 use crate::model::{Line, Pane, Row, Section, Span};
 use crate::nav::{Node, ViewId};
@@ -17,7 +19,10 @@ impl Panel for Bundles {
     }
 
     fn owns(&self, node: &Node) -> bool {
-        matches!(node, Node::View(ViewId::Bundles) | Node::Bundle(_))
+        matches!(
+            node,
+            Node::View(ViewId::Bundles) | Node::Folder(ViewId::Bundles, _) | Node::Bundle(_)
+        )
     }
 
     fn queries(&self, _node: &Node) -> Vec<Vec<String>> {
@@ -47,7 +52,7 @@ impl Panel for Bundles {
                 Some(b) => bundle(b, bundles, cx),
                 None => Pane::text(name, vec![Line::muted("No bundle has this name.")]),
             },
-            _ => list(bundles),
+            _ => list(node, bundles, cx),
         }
     }
 }
@@ -56,36 +61,72 @@ fn applies(b: &Value) -> bool {
     b.get("applies").and_then(Value::as_bool).unwrap_or(true)
 }
 
-fn list(bundles: &[Value]) -> Pane {
+fn list(node: &Node, bundles: &[Value], cx: &Ctx) -> Pane {
+    let folder = match node {
+        Node::Folder(_, p) => p.as_str(),
+        _ => "",
+    };
+    let entries: Vec<Entry<&Value>> = bundles
+        .iter()
+        .map(|b| Entry::new(b, opt(b, "path"), "bundles", false))
+        .collect();
+    let filter = cx.filter(node).filter(|_| folders::has_folders(&entries));
+    // A filter reaches every bundle below this list, with its folder shown.
+    let shown = match filter {
+        Some(_) => folders::subtree(&entries, folder),
+        None => folders::direct(&entries, folder),
+    };
     let mut active = Section::new("Applies here");
     let mut skipped = Section::new("Not on this machine");
     // Both sections line up (each aligns its own columns): pad to the widest of all.
     let count = |b: &Value| plural(arr(b, "packages").len(), "package", "packages");
-    let name_w = bundles
+    let name_w = shown
         .iter()
-        .map(|b| width(s(b, "name")))
+        .map(|e| width(s(e.item, "name")))
         .max()
         .unwrap_or(0);
-    let count_w = bundles.iter().map(|b| width(&count(b))).max().unwrap_or(0);
-    for b in bundles {
+    let count_w = shown
+        .iter()
+        .map(|e| width(&count(e.item)))
+        .max()
+        .unwrap_or(0);
+    for e in &shown {
+        let b = e.item;
         let name = s(b, "name");
-        let row = Row::new(
-            name,
-            vec![
-                Span::accent(pad(name, name_w)),
-                Span::muted(pad(&count(b), count_w)),
-                Span::plain(s(b, "description")),
-            ],
-        )
-        .target(Node::Bundle(name.to_string()));
+        let mut cells = vec![Span::accent(pad(name, name_w))];
+        if filter.is_some() {
+            cells.push(Span::muted(e.category.as_str()));
+        }
+        cells.push(Span::muted(pad(&count(b), count_w)));
+        cells.push(Span::plain(s(b, "description")));
+        let row = Row::new(name, cells).target(Node::Bundle(name.to_string()));
         if applies(b) {
             active.push(row);
         } else {
             skipped.push(row.dim());
         }
     }
-    Pane::new("Bundles")
-        .line(Line::plain(plural(bundles.len(), "bundle", "bundles")))
+    let found = match filter {
+        Some(f) => {
+            let f = f.to_lowercase();
+            let mut all = folders::descendants(&entries, folder);
+            all.retain(|d| d.name.to_lowercase().contains(&f));
+            all
+        }
+        None => folders::subfolders(&entries, folder),
+    };
+    let total = if folder.is_empty() {
+        bundles.len()
+    } else {
+        folders::subtree(&entries, folder).len()
+    };
+    Pane::new(if folder.is_empty() { "Bundles" } else { folder })
+        .line(Line::plain(plural(total, "bundle", "bundles")))
+        .section(folder_section(
+            ViewId::Bundles,
+            &found,
+            ("bundle", "bundles"),
+        ))
         .section(active)
         .section(skipped)
 }

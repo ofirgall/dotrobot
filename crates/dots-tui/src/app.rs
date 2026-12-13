@@ -283,6 +283,7 @@ impl App {
             home: self.home.as_deref(),
             editor: self.editor_words.as_deref(),
             pager: &self.pager,
+            filters: &self.filters,
         }
     }
 

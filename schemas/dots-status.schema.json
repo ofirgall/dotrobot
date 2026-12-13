@@ -90,6 +90,10 @@
                 },
                 "type": "array"
               },
+              "path": {
+                "description": "The bundle's repo-relative file (`bundles/mac/mac-desktop.toml`, categories included).",
+                "type": "string"
+              },
               "reason": {
                 "type": [
                   "string",
@@ -431,6 +435,10 @@
                 },
                 "type": "array"
               },
+              "path": {
+                "description": "On a package item whose package is defined in the repo: its repo-relative directory (`packages/cli/ripgrep`, categories included). Absent for unmanaged and orphan items and outside the packages area.",
+                "type": "string"
+              },
               "provider": {
                 "type": [
                   "string",
@@ -687,6 +695,10 @@
                 },
                 "type": "array"
               },
+              "path": {
+                "description": "On a package item whose package is defined in the repo: its repo-relative directory (`packages/cli/ripgrep`, categories included). Absent for unmanaged and orphan items and outside the packages area.",
+                "type": "string"
+              },
               "provider": {
                 "type": [
                   "string",
@@ -938,6 +950,10 @@
                 },
                 "type": "array"
               },
+              "path": {
+                "description": "On a package item whose package is defined in the repo: its repo-relative directory (`packages/cli/ripgrep`, categories included). Absent for unmanaged and orphan items and outside the packages area.",
+                "type": "string"
+              },
               "provider": {
                 "type": [
                   "string",
@@ -993,6 +1009,26 @@
               "latest",
               "detail",
               "hints"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "unselected": {
+          "description": "`--all` only: every package defined in the repo that no bundle used on this machine reaches (so it has no item), sorted by name. Not counted in `counts`.",
+          "items": {
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "description": "The package's repo-relative directory.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "path"
             ],
             "type": "object"
           },

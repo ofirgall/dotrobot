@@ -212,6 +212,7 @@ pub fn bundles(rc: &RepoCtx, state_of: &dyn Fn(&str) -> State) -> Vec<Value> {
                 .collect();
             json!({
                 "name": b.name,
+                "path": b.path,
                 "description": b.description,
                 "applies": reason.is_none(),
                 "reason": reason,

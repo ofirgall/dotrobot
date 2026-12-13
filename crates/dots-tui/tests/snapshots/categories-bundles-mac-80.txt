@@ -1,0 +1,30 @@
+ dots  Bundles › mac     ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64
+ mac                                   │ mac-desktop
+                                       │
+ 2 bundles                             │ mac-desktop  Desktop apps for macOS
+                                       │ Applies on this machine
+ Applies here                          │
+›mac-desktop  1 package  Desktop apps… │ Packages
+                                       │›✓ ok  firefox
+ Not on this machine                   │
+ mac-extra    1 package  Extra macOS … │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                       │
+                                                                checked 10m ago
+ j/k move  l open  h back  ? help  . actions  / filter  : command  r refresh

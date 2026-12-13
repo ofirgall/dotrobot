@@ -1,0 +1,30 @@
+ dots  Packages          ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64
+ Packages                              │ neovim
+                                       │
+ 4 packages need attention             │ neovim
+ 13 packages in the inventory          │ packages/editors/neovim
+                                       │ ✗ missing  not installed
+ Needs attention  4                    │ → dots apply neovim
+›✗ missing   neovim  not installed     │ Loading the details…
+ ≠ drift     jq      locked 1.7.0, in… │
+ ↑ outdated  fd      10.1.0 → 10.2.0   │
+ ↑ outdated  sway    1.9 → 1.10        │
+                                       │
+ Categories  5                         │
+ cli/      4 packages  2 need attenti… │
+ desktop/  7 packages  1 needs attent… │
+ editors/  1 package   1 needs attent… │
+ shell/    1 package                   │
+ windows/  2 packages                  │
+                                       │
+ Up to date  1                         │
+ ✓ ok  git  brew  2.45.0               │
+                                       │
+ Installed, not in the repo  1         │
+ ? unmanaged  htop  brew  3.3.0        │
+                                       │
+                                       │
+                                       │
+                                       │
+                                                                checked 10m ago
+ j/k move  l open  h back  ? help  a apply this package  . actions  / filter

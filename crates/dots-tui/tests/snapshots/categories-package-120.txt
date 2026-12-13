@@ -1,0 +1,40 @@
+ dots  Packages › cli › ripgrep                      ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ cli                               │ ripgrep                             │ base
+                                   │                                     │
+ 2 packages need attention         │ ripgrep  Search file contents fast  │ base  Everyday command-line tools
+ 4 packages in cli                 │ packages/cli/ripgrep                │ Applies on this machine
+                                   │ ✓ ok                                │
+ Needs attention  2                │                                     │ Included by
+ ≠ drift     jq  brew  locked 1.7… │ Why it's here                       │›machine  machine.toml
+ ↑ outdated  fd  brew  10.1.0 → 1… │›active  machine → base → ripgrep    │
+                                   │                                     │ Includes
+ Up to date  2                     │ Versions                            │ dev
+ ✓ ok  bat      brew  0.24.0       │ wanted     latest                   │
+›✓ ok  ripgrep  brew  14.1.0       │ installed  14.1.0                   │ Packages
+                                   │ locked     14.1.0                   │ ✓ ok        bat
+                                   │ latest     14.1.0                   │ ↑ outdated  fd
+                                   │                                     │ ≠ drift     jq
+                                   │ Needed by packages                  │ ✓ ok        ripgrep
+                                   │ fd  >=14                            │
+                                   │                                     │
+                                   │ Needed by bundles                   │
+                                   │ base                                │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                   │                                     │
+                                                                                                        checked 10m ago
+ j/k move  l open  h back  ? help  a apply this package  . actions  / filter  : command  r refresh  Tab section

@@ -54,6 +54,9 @@ pub enum Node {
     Views,
     /// A view's list.
     View(ViewId),
+    /// A category folder of the Packages or Bundles view, by its path under `packages/` or
+    /// `bundles/` (`desktop/linux`).
+    Folder(ViewId, String),
     Package(String),
     Bundle(String),
     Todo(String),
@@ -84,7 +87,35 @@ impl Node {
             | Node::Run(n)
             | Node::Override(n)
             | Node::Source(n) => n.clone(),
+            Node::Folder(_, path) => path.rsplit('/').next().unwrap_or(path).to_string(),
             Node::Command(argv) => format!("dots {}", argv.join(" ")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_crumb_is_its_last_segment() {
+        let stack = [
+            Node::Views,
+            Node::View(ViewId::Packages),
+            Node::Folder(ViewId::Packages, "desktop".into()),
+            Node::Folder(ViewId::Packages, "desktop/linux".into()),
+        ];
+        let crumbs: Vec<String> = stack.iter().skip(1).map(Node::crumb).collect();
+        assert_eq!(crumbs.join(" › "), "Packages › desktop › linux");
+    }
+
+    #[test]
+    fn a_folder_key_includes_its_path_and_view() {
+        let a = Node::Folder(ViewId::Packages, "desktop/linux".into());
+        let b = Node::Folder(ViewId::Packages, "desktop".into());
+        let c = Node::Folder(ViewId::Bundles, "desktop/linux".into());
+        assert!(a.key().contains("desktop/linux"));
+        assert_ne!(a.key(), b.key());
+        assert_ne!(a.key(), c.key());
     }
 }

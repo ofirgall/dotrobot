@@ -83,6 +83,8 @@ These fields exist so a person (or the `dots ui` view) can walk the repo without
   - `conditions`: one entry per `when` that decides whether it applies (the package's own, and the `when` of each bundle member that lists it): `{ expr, applies, text, from }`, where `text` is a plain sentence ("only on machines tagged remote (this machine: work, gui)") and `from` is `package` or `bundle <name>`;
   - for every file that is not `ok`, a `diff` of the file on disk against what dots would write: structural for JSON, TOML and YAML, line-based for text, `null` when there is nothing to compare.
 - **`dots status --all`** adds `bundles`: every bundle with `{ name, description, applies, reason, included_by, includes, packages }`. `included_by` contains `machine` when `machine.toml` lists the bundle. Each package is `{ name, applies, reason, state }`; `reason` is the plain-language reason a package does not apply here, or null.
+- **`path`** (additive) is on each package item and each bundle of `dots status --all --json`: the package's repo-relative directory (`packages/cli/ripgrep`) and the bundle's repo-relative file (`bundles/dev/rust.toml`). Items that are not in the repo (unmanaged, orphans) have no `path`. The names stay the identity; `path` only tells a viewer which category folder an item is in.
+- **`unselected`** (additive) is a list in `dots status --all --json` of every package defined in the repo that no bundle used on this machine reaches, each with `name` and `path`. These are not inventory items and do not change `counts`.
 - **`dots facts`** adds `skipped`: the bundles and packages the repo defines that do not apply on this machine, each `{ kind: "bundle" | "package", name, reason }`.
 
 ### The link watcher service
@@ -361,6 +363,8 @@ the focused view, the details of the highlighted item and a preview of what is u
 terminals (140 columns or more) show four columns, 100 or more three, 60 or more two, and
 narrower ones a single column with a breadcrumb. The full guide (every panel, the default keys,
 mockups) is §11 of [UX.md](../UX.md).
+
+Folders: when `packages/` or `bundles/` holds [category folders](../README.md#core-concepts), the Packages and Bundles lists show them as folder rows with an item count and a count of what needs attention. Enter opens a folder in the next column, and the breadcrumb follows (`Packages › desktop › linux`). "Needs attention" at the top still lists every package that needs attention, from all folders, each with its category. `/` on a list or folder searches every item in the folders below it and shows the matches flat, each with its category. Packages that no bundle on this machine uses (a Linux folder on a Mac) are listed dimmed in their folder under "Not used on this machine"; they count toward the folder's package count, never toward attention. Package details show the package's folder (`packages/cli/ripgrep`). A repo without folders looks as before.
 
 Keys (all can be changed in `ui.toml` under `[keys]`, e.g. `tick = "x"`): `j`/`k` or the arrows
 move, `l`/Enter opens, `h`/Backspace goes back, Tab moves between sections, `1`-`9` jump to a

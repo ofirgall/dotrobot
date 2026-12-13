@@ -1825,6 +1825,10 @@ fn status_data_schema() -> Value {
                 "type": "array",
                 "items": { "type": "string" }
             },
+            "path": {
+                "description": "On a package item whose package is defined in the repo: its repo-relative directory (`packages/cli/ripgrep`, categories included). Absent for unmanaged and orphan items and outside the packages area.",
+                "type": "string"
+            },
             "sudo": {
                 "description": "Present when a plain `dots apply` skips the item because applying it needs sudo: why (`requires_sudo`, `needs_root`, `root`).",
                 "type": "string"
@@ -1894,6 +1898,18 @@ fn status_data_schema() -> Value {
                 }
             },
             "items": { "type": "array", "items": item },
+            "unselected": {
+                "description": "`--all` only: every package defined in the repo that no bundle used on this machine reaches (so it has no item), sorted by name. Not counted in `counts`.",
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["name", "path"],
+                    "properties": {
+                        "name": { "type": "string" },
+                        "path": { "type": "string", "description": "The package's repo-relative directory." }
+                    }
+                }
+            },
             "bundles": {
                 "description": "`--all` only: every bundle of the repo.",
                 "type": "array",
@@ -1903,6 +1919,10 @@ fn status_data_schema() -> Value {
                                  "includes", "packages"],
                     "properties": {
                         "name": { "type": "string" },
+                        "path": {
+                            "description": "The bundle's repo-relative file (`bundles/mac/mac-desktop.toml`, categories included).",
+                            "type": "string"
+                        },
                         "description": nullable_str,
                         "applies": { "type": "boolean" },
                         "reason": nullable_str,

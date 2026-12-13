@@ -32,6 +32,7 @@ exit: 2
         "latest": "2.0.0",
         "name": "o1",
         "package": "o1",
+        "path": "packages/o1",
         "provider": "script",
         "state": "outdated",
         "want": "latest"
@@ -46,6 +47,7 @@ exit: 2
         "latest": "2.0.0",
         "name": "o2",
         "package": "o2",
+        "path": "packages/o2",
         "provider": "script",
         "state": "outdated",
         "want": "latest"
@@ -60,6 +62,7 @@ exit: 2
         "latest": "2.0.0",
         "name": "o3",
         "package": "o3",
+        "path": "packages/o3",
         "provider": "script",
         "state": "outdated",
         "want": "latest"

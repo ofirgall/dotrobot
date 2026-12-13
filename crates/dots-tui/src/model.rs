@@ -18,6 +18,9 @@ pub struct Span {
     /// What a cell shows instead when its column is too narrow for `text` (a run's relative
     /// time without the date). Cells shrink to it before other cells give way.
     pub short: Option<String>,
+    /// A cell the layout keeps whole (a category): the last cell, not this one, is cut when
+    /// the line is short.
+    pub keep: bool,
 }
 
 impl Span {
@@ -27,7 +30,13 @@ impl Span {
             tok,
             bold: false,
             short: None,
+            keep: false,
         }
+    }
+    /// The layout cuts the last cell before it cuts this one.
+    pub fn keep(mut self) -> Span {
+        self.keep = true;
+        self
     }
     /// The text to show when the cell is too narrow for the whole of it.
     pub fn or_short(mut self, text: impl Into<String>) -> Span {

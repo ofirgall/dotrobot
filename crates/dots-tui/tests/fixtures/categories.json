@@ -1,0 +1,833 @@
+{
+  "plan fd": {
+    "batches": [],
+    "empty": false,
+    "files": [],
+    "hooks": [],
+    "lock": [],
+    "services": [],
+    "settings": [],
+    "shims": [],
+    "manual": {
+      "count": 0,
+      "ids": [],
+      "requires_logout": 0,
+      "requires_reboot": 0
+    },
+    "steps": [
+      {
+        "action": "install",
+        "package": "fd",
+        "provider": "brew",
+        "from": null,
+        "to": "10.2.0",
+        "note": null,
+        "needs_root": false,
+        "interactive": false
+      }
+    ]
+  },
+  "status --all": {
+    "view": "all",
+    "attention": 5,
+    "header": {
+      "root": "~/dotfiles",
+      "branch": "main",
+      "commit": "1a2b3c4",
+      "dirty": false,
+      "machine": "laptop",
+      "os": "macos",
+      "arch": "aarch64",
+      "platform": [
+        "any",
+        "unix",
+        "macos"
+      ],
+      "tags": [
+        "work"
+      ]
+    },
+    "checked_at": {
+      "installed": "2026-06-01T11:50:00Z",
+      "latest": "2026-06-01T09:00:00Z"
+    },
+    "counts": {
+      "packages": {
+        "ok": 6,
+        "outdated": 2,
+        "drift": 1,
+        "missing": 1,
+        "unmanaged": 1,
+        "n/a": 2
+      },
+      "files": {
+        "ok": 1,
+        "drift": 1
+      }
+    },
+    "items": [
+      {
+        "area": "packages",
+        "name": "ripgrep",
+        "package": "ripgrep",
+        "provider": "brew",
+        "state": "ok",
+        "have": "14.1.0",
+        "want": "latest",
+        "latest": "14.1.0",
+        "detail": "",
+        "hints": [],
+        "path": "packages/cli/ripgrep"
+      },
+      {
+        "area": "packages",
+        "name": "fd",
+        "package": "fd",
+        "provider": "brew",
+        "state": "outdated",
+        "have": "10.1.0",
+        "want": "latest",
+        "latest": "10.2.0",
+        "detail": "",
+        "hints": [
+          "dots upgrade fd"
+        ],
+        "path": "packages/cli/fd"
+      },
+      {
+        "area": "packages",
+        "name": "jq",
+        "package": "jq",
+        "provider": "brew",
+        "state": "drift",
+        "have": "1.7.1",
+        "want": "1.7.0",
+        "detail": "locked 1.7.0, installed 1.7.1",
+        "hints": [
+          "dots apply jq"
+        ],
+        "path": "packages/cli/jq"
+      },
+      {
+        "area": "packages",
+        "name": "neovim",
+        "package": "neovim",
+        "provider": "brew",
+        "state": "missing",
+        "want": "latest",
+        "detail": "not installed",
+        "hints": [
+          "dots apply neovim"
+        ],
+        "path": "packages/editors/neovim"
+      },
+      {
+        "area": "packages",
+        "name": "bat",
+        "package": "bat",
+        "provider": "brew",
+        "state": "ok",
+        "have": "0.24.0",
+        "want": "latest",
+        "detail": "",
+        "hints": [],
+        "path": "packages/cli/bat"
+      },
+      {
+        "area": "packages",
+        "name": "htop",
+        "package": "",
+        "provider": "brew",
+        "state": "unmanaged",
+        "have": "3.3.0",
+        "detail": "",
+        "hints": []
+      },
+      {
+        "area": "packages",
+        "name": "git",
+        "package": "git",
+        "provider": "brew",
+        "state": "ok",
+        "detail": "",
+        "hints": [],
+        "have": "2.45.0",
+        "want": "latest",
+        "latest": "2.45.0",
+        "path": "packages/git"
+      },
+      {
+        "area": "packages",
+        "name": "alacritty",
+        "package": "alacritty",
+        "provider": "apt",
+        "state": "n/a",
+        "detail": "only on linux",
+        "hints": [],
+        "path": "packages/desktop/linux/alacritty"
+      },
+      {
+        "area": "packages",
+        "name": "sway",
+        "package": "sway",
+        "provider": "apt",
+        "state": "outdated",
+        "detail": "",
+        "hints": [
+          "dots upgrade sway"
+        ],
+        "have": "1.9",
+        "want": "latest",
+        "latest": "1.10",
+        "path": "packages/desktop/linux/sway"
+      },
+      {
+        "area": "packages",
+        "name": "waybar",
+        "package": "waybar",
+        "provider": "apt",
+        "state": "ok",
+        "detail": "",
+        "hints": [],
+        "have": "0.10.0",
+        "want": "latest",
+        "latest": "0.10.0",
+        "path": "packages/desktop/linux/waybar"
+      },
+      {
+        "area": "packages",
+        "name": "firefox",
+        "package": "firefox",
+        "provider": "brew",
+        "state": "ok",
+        "detail": "",
+        "hints": [],
+        "have": "128.0",
+        "want": "latest",
+        "latest": "128.0",
+        "path": "packages/desktop/firefox"
+      },
+      {
+        "area": "packages",
+        "name": "vscode",
+        "package": "vscode",
+        "provider": "brew",
+        "state": "n/a",
+        "detail": "only on Linux and on machines tagged desktop or laptop",
+        "hints": [],
+        "path": "packages/desktop/vscode"
+      },
+      {
+        "area": "packages",
+        "name": "zsh",
+        "package": "zsh",
+        "provider": "brew",
+        "state": "ok",
+        "detail": "",
+        "hints": [],
+        "have": "5.9",
+        "want": "latest",
+        "latest": "5.9",
+        "path": "packages/shell/zsh"
+      },
+      {
+        "area": "files",
+        "name": "~/.zshrc",
+        "package": "zsh",
+        "provider": "",
+        "state": "ok",
+        "detail": "link",
+        "hints": []
+      },
+      {
+        "area": "files",
+        "name": "~/.gitconfig",
+        "package": "git",
+        "provider": "",
+        "state": "drift",
+        "detail": "edited by hand",
+        "hints": [
+          "dots adopt ~/.gitconfig"
+        ]
+      }
+    ],
+    "unselected": [
+      { "name": "foot", "path": "packages/desktop/linux/foot" },
+      { "name": "hyprland", "path": "packages/desktop/linux/hyprland" },
+      { "name": "scoop", "path": "packages/windows/scoop" },
+      { "name": "winget", "path": "packages/windows/winget" }
+    ],
+    "bundles": [
+      {
+        "name": "base",
+        "description": "Everyday command-line tools",
+        "applies": true,
+        "reason": "",
+        "included_by": [
+          "machine"
+        ],
+        "includes": [
+          "dev"
+        ],
+        "packages": [
+          {
+            "name": "bat",
+            "applies": true,
+            "state": "ok"
+          },
+          {
+            "name": "fd",
+            "applies": true,
+            "state": "outdated"
+          },
+          {
+            "name": "jq",
+            "applies": true,
+            "state": "drift"
+          },
+          {
+            "name": "ripgrep",
+            "applies": true,
+            "state": "ok"
+          }
+        ],
+        "path": "bundles/base.toml"
+      },
+      {
+        "name": "dev",
+        "description": "Editors and language tools",
+        "applies": true,
+        "reason": "",
+        "included_by": [
+          "base"
+        ],
+        "includes": [],
+        "packages": [
+          {
+            "name": "neovim",
+            "applies": true,
+            "state": "missing"
+          },
+          {
+            "name": "vscode",
+            "applies": false,
+            "state": "n/a",
+            "reason": "only on Linux and on machines tagged desktop or laptop (this machine: work)"
+          }
+        ],
+        "path": "bundles/dev.toml"
+      },
+      {
+        "name": "linux-desktop",
+        "description": "Desktop apps for Linux",
+        "applies": false,
+        "reason": "only on linux",
+        "included_by": [],
+        "includes": [],
+        "packages": [
+          {
+            "name": "alacritty",
+            "applies": false,
+            "state": "n/a",
+            "reason": "only on linux"
+          }
+        ],
+        "path": "bundles/linux/linux-desktop.toml"
+      },
+      {
+        "name": "mac-desktop",
+        "description": "Desktop apps for macOS",
+        "applies": true,
+        "reason": "",
+        "included_by": [],
+        "includes": [],
+        "packages": [
+          {
+            "name": "firefox",
+            "applies": true,
+            "state": "ok"
+          }
+        ],
+        "path": "bundles/mac/mac-desktop.toml"
+      },
+      {
+        "name": "mac-extra",
+        "description": "Extra macOS tools",
+        "applies": false,
+        "reason": "only on macOS",
+        "included_by": [],
+        "includes": [],
+        "packages": [
+          {
+            "name": "firefox",
+            "applies": false,
+            "state": "ok"
+          }
+        ],
+        "path": "bundles/mac/mac-extra.toml"
+      },
+      {
+        "name": "work-vpn",
+        "description": "Work network",
+        "applies": true,
+        "reason": "",
+        "included_by": [],
+        "includes": [],
+        "packages": [
+          {
+            "name": "firefox",
+            "applies": true,
+            "state": "ok"
+          }
+        ],
+        "path": "bundles/work/net/work-vpn.toml"
+      }
+    ]
+  },
+  "doctor": {
+    "checks": [],
+    "summary": {
+      "ok": 5
+    }
+  },
+  "log": {
+    "entries": [
+      {
+        "kind": "journal",
+        "run": "r-2",
+        "ts": "2026-06-01T10:00:00Z",
+        "op": "upgrade",
+        "pkg": "fd",
+        "to": "10.1.0",
+        "exit": 1,
+        "rev": "1a2b3c4"
+      },
+      {
+        "kind": "journal",
+        "run": "r-2",
+        "ts": "2026-06-01T10:00:00Z",
+        "op": "install",
+        "pkg": "bat",
+        "to": "0.24.0",
+        "exit": 0,
+        "rev": "1a2b3c4"
+      },
+      {
+        "kind": "journal",
+        "run": "r-1",
+        "ts": "2026-05-30T08:00:00Z",
+        "op": "install",
+        "pkg": "ripgrep",
+        "to": "14.1.0",
+        "exit": 0,
+        "rev": "0f0e0d0"
+      }
+    ],
+    "runs": [
+      {
+        "run": "r-2",
+        "ts": "2026-06-01T10:00:00Z",
+        "command": "apply",
+        "changes": 2,
+        "failures": 1,
+        "machine": "laptop",
+        "rev": "1a2b3c4"
+      },
+      {
+        "run": "r-1",
+        "ts": "2026-05-30T08:00:00Z",
+        "command": null,
+        "changes": 1,
+        "failures": 0,
+        "machine": "laptop",
+        "rev": "0f0e0d0"
+      }
+    ]
+  },
+  "todo": {
+    "pending": 2,
+    "settings": {},
+    "actions": [
+      {
+        "id": "karabiner/permissions",
+        "package": "karabiner",
+        "title": "Grant Karabiner Input Monitoring",
+        "status": "pending",
+        "interactive": false,
+        "requires": [],
+        "at": "2026-05-31T12:00:00Z",
+        "revision": 1,
+        "after": "install",
+        "check": null,
+        "note": null
+      },
+      {
+        "id": "git/signing",
+        "package": "git",
+        "title": "Add the signing key to the forge",
+        "status": "pending",
+        "interactive": false,
+        "requires": [
+          "gui"
+        ],
+        "at": "2026-05-31T12:00:00Z",
+        "revision": 1,
+        "after": "install",
+        "check": null,
+        "note": null
+      },
+      {
+        "id": "zsh/fonts",
+        "package": "zsh",
+        "title": "Pick the terminal font",
+        "status": "done",
+        "interactive": false,
+        "requires": [],
+        "at": "2026-05-20T12:00:00Z",
+        "revision": 1,
+        "after": "install",
+        "check": null,
+        "note": "done by hand"
+      }
+    ]
+  },
+  "todo show karabiner/permissions": {
+    "id": "karabiner/permissions",
+    "package": "karabiner",
+    "title": "Grant Karabiner Input Monitoring",
+    "status": "pending",
+    "requires": [],
+    "open": "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
+    "body": "Open **System Settings** and allow:\n\n- Input Monitoring for `karabiner_grabber`\n- Accessibility for Karabiner-Elements\n\nSee [the guide](https://karabiner-elements.pqrs.org/docs/getting-started/).\n"
+  },
+  "show fd --effective": {
+    "address": "pkg:fd",
+    "effective": true,
+    "overrides": [],
+    "text": [],
+    "value": {
+      "name": "fd"
+    },
+    "provenance": [
+      {
+        "file": "packages/fd/package.toml",
+        "line": null,
+        "path": "name",
+        "scope": "definition",
+        "source": "definition (packages/fd/package.toml)"
+      }
+    ]
+  },
+  "show git --effective": {
+    "address": "pkg:git",
+    "effective": true,
+    "overrides": [],
+    "text": [],
+    "value": {
+      "name": "git",
+      "files": [
+        {
+          "dst": "~/.gitconfig",
+          "src": "gitconfig",
+          "mode": "render"
+        }
+      ]
+    },
+    "provenance": [
+      {
+        "file": "packages/git/package.toml",
+        "line": null,
+        "path": "name",
+        "scope": "definition",
+        "source": "definition (packages/git/package.toml)"
+      }
+    ]
+  },
+  "status git": {
+    "package": "git",
+    "description": "Version control",
+    "state": "drift",
+    "detail": "",
+    "inclusion": "machine \u2192 base \u2192 git",
+    "header": {},
+    "env": {},
+    "overrides": [],
+    "todos": [],
+    "history": [],
+    "conditions": [],
+    "depends_on": [],
+    "needed_by": {
+      "packages": [],
+      "bundles": []
+    },
+    "files": [
+      {
+        "area": "files",
+        "name": "~/.gitconfig",
+        "package": "git",
+        "state": "drift",
+        "detail": "edited by hand",
+        "hints": [],
+        "diff": {
+          "kind": "text",
+          "lines": [
+            {
+              "tag": " ",
+              "text": "[user]"
+            },
+            {
+              "tag": "-",
+              "text": "  email = me@work.example"
+            },
+            {
+              "tag": "+",
+              "text": "  email = me@example.com"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "facts": {
+    "facts": {
+      "os": {
+        "value": "macos",
+        "source": "detected"
+      },
+      "arch": {
+        "value": "aarch64",
+        "source": "detected"
+      },
+      "hostname": {
+        "value": "laptop",
+        "source": "detected"
+      },
+      "gui": {
+        "value": true,
+        "source": "detected"
+      },
+      "work": {
+        "value": true,
+        "source": "machine.toml",
+        "detail": "tags"
+      }
+    },
+    "platform_chain": [
+      "any",
+      "unix",
+      "macos"
+    ],
+    "arch": "aarch64",
+    "tags": [
+      "work"
+    ],
+    "skipped": [
+      {
+        "kind": "bundle",
+        "name": "linux-desktop",
+        "reason": "only on linux"
+      }
+    ]
+  },
+  "override list": {
+    "action": "list",
+    "scopes": []
+  },
+  "config list": {
+    "settings": []
+  },
+  "status fd": {
+    "package": "fd",
+    "description": "A simple, fast alternative to find",
+    "state": "outdated",
+    "detail": "10.1.0 installed, 10.2.0 available",
+    "inclusion": "machine \u2192 base \u2192 fd",
+    "header": {},
+    "env": {},
+    "files": [],
+    "overrides": [],
+    "todos": [],
+    "history": [
+      {
+        "ts": "2026-06-01T10:00:00Z",
+        "op": "upgrade",
+        "to": "10.1.0",
+        "exit": 1,
+        "run": "r-2"
+      }
+    ],
+    "versions": {
+      "installed": "10.1.0",
+      "latest": "10.2.0",
+      "locked": "10.1.0",
+      "wanted": "latest"
+    },
+    "provider": {
+      "chosen": {
+        "id": "brew"
+      },
+      "ranking": [
+        "brew",
+        "cargo"
+      ],
+      "reasons": [
+        "first usable in the priority list for `macos`"
+      ],
+      "candidates": [
+        {
+          "id": "brew",
+          "installed": "10.1.0",
+          "outcome": "chosen"
+        },
+        {
+          "id": "cargo",
+          "installed": null,
+          "outcome": "skipped",
+          "reason": "lower in the list"
+        }
+      ]
+    },
+    "depends_on": [
+      {
+        "name": "ripgrep",
+        "constraint": ">=14",
+        "state": "ok"
+      }
+    ],
+    "needed_by": {
+      "packages": [],
+      "bundles": [
+        {
+          "name": "base"
+        }
+      ]
+    },
+    "conditions": [
+      {
+        "expr": "os = \"macos\"",
+        "applies": true,
+        "text": "only on macOS",
+        "from": "package"
+      },
+      {
+        "expr": "tags contains \"remote\"",
+        "applies": false,
+        "text": "only on machines tagged remote (this machine: work)",
+        "from": "bundle cli"
+      }
+    ]
+  },
+  "why fd": {
+    "package": "fd",
+    "status": "active",
+    "constraints": [],
+    "provider": {
+      "chosen": "brew"
+    },
+    "paths": [
+      {
+        "active": true,
+        "text": "machine \u2192 base \u2192 fd",
+        "conditions": [],
+        "steps": [
+          {
+            "kind": "machine",
+            "name": "machine",
+            "label": "machine"
+          },
+          {
+            "kind": "bundle",
+            "name": "base",
+            "label": "base"
+          },
+          {
+            "kind": "package",
+            "name": "fd",
+            "label": "fd"
+          }
+        ]
+      }
+    ]
+  },
+  "status ripgrep": {
+    "package": "ripgrep",
+    "description": "Search file contents fast",
+    "state": "ok",
+    "detail": "",
+    "inclusion": "machine \u2192 base \u2192 ripgrep",
+    "header": {},
+    "env": {},
+    "files": [],
+    "overrides": [],
+    "todos": [],
+    "history": [],
+    "versions": {
+      "installed": "14.1.0",
+      "latest": "14.1.0",
+      "locked": "14.1.0",
+      "wanted": "latest"
+    },
+    "provider": {
+      "chosen": {
+        "id": "brew"
+      },
+      "ranking": [
+        "brew"
+      ],
+      "reasons": [],
+      "candidates": []
+    },
+    "depends_on": [],
+    "needed_by": {
+      "packages": [
+        {
+          "name": "fd",
+          "constraint": ">=14"
+        }
+      ],
+      "bundles": [
+        {
+          "name": "base"
+        }
+      ]
+    },
+    "conditions": []
+  },
+  "why ripgrep": {
+    "package": "ripgrep",
+    "status": "active",
+    "constraints": [],
+    "paths": [
+      {
+        "active": true,
+        "text": "machine \u2192 base \u2192 ripgrep",
+        "conditions": [],
+        "steps": [
+          {
+            "kind": "bundle",
+            "name": "base",
+            "label": "base"
+          }
+        ]
+      }
+    ]
+  },
+  "show ripgrep --effective": {
+    "address": "pkg:ripgrep",
+    "effective": true,
+    "overrides": [],
+    "text": [],
+    "value": {
+      "name": "ripgrep"
+    },
+    "provenance": [
+      {
+        "file": "packages/cli/ripgrep/package.toml",
+        "line": null,
+        "path": "name",
+        "scope": "definition",
+        "source": "definition (packages/cli/ripgrep/package.toml)"
+      }
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+ dots  Packages                  ~/dotfiles · main @ 1a2b3c4 · laptop · macos · aarch64 · tags work
+ Views            │ Packages                                        │ neovim
+                  │                                                 │
+ 1  Home       6  │ 4 packages need attention                       │ neovim
+ 2  Bundles       │ 13 packages in the inventory                    │ packages/editors/neovim
+›3  Packages   4  │                                                 │ ✗ missing  not installed
+ 4  Files      1  │ Needs attention  4                              │ → dots apply neovim
+ 5  Todo       2  │›✗ missing   neovim  editors        not install… │ Loading the details…
+ 6  History    1  │ ≠ drift     jq      cli            locked 1.7.… │
+ 7  Sources       │ ↑ outdated  fd      cli            10.1.0 → 10… │
+ 8  Machine       │ ↑ outdated  sway    desktop/linux  1.9 → 1.10   │
+ 9  Overrides     │                                                 │
+                  │ Categories  5                                   │
+                  │ cli/      4 packages  2 need attention          │
+                  │ desktop/  7 packages  1 needs attention         │
+                  │ editors/  1 package   1 needs attention         │
+                  │ shell/    1 package                             │
+                  │ windows/  2 packages                            │
+                  │                                                 │
+                  │ Up to date  1                                   │
+                  │ ✓ ok  git  brew  2.45.0                         │
+                  │                                                 │
+                  │ Installed, not in the repo  1                   │
+                  │ ? unmanaged  htop  brew  3.3.0                  │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                  │                                                 │
+                                                                                    checked 10m ago
+ j/k move  l open  h back  ? help  a apply this package  . actions  / filter  : command  r refresh
