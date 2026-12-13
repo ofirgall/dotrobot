@@ -67,7 +67,7 @@ impl StagedFile {
             return Err("the file has unresolved conflicts".into());
         }
         let text = git_raw(root, &["cat-file", "blob", sha], None)?;
-        let head = git_raw(root, &["cat-file", "blob", &format!("HEAD:./{rel}")], None).ok();
+        let head = head_copy(root, &rel);
         let head_min = head.and_then(|t| min_rev_of(&t, id));
         Ok(Some(StagedFile {
             hand_edit: min_rev_of(&text, id) != head_min,
@@ -83,4 +83,26 @@ impl StagedFile {
         let cache = format!("{},{},{}", self.mode, sha.trim(), self.path);
         git_raw(root, &["update-index", "--cacheinfo", &cache], None).map(|_| ())
     }
+}
+
+/// `HEAD`'s copy of the package file at `rel` (a path from `root`). A package moved to another
+/// category since `HEAD` has no file at `rel` there: its copy is the one at the package's old
+/// path, found by name (the package directory's name), when exactly one `HEAD` package has it.
+fn head_copy(root: &Path, rel: &str) -> Option<String> {
+    if let Ok(t) = git_raw(root, &["cat-file", "blob", &format!("HEAD:./{rel}")], None) {
+        return Some(t);
+    }
+    let name = Path::new(rel).parent()?.file_name()?.to_str()?;
+    let listed = git_out(
+        root,
+        &["ls-tree", "-r", "--name-only", "HEAD", "--", "packages"],
+    )
+    .ok()?;
+    let tail = format!("/{name}/package.toml");
+    let mut found = listed.lines().filter(|p| p.ends_with(&tail));
+    let old = found.next()?;
+    if found.next().is_some() {
+        return None;
+    }
+    git_raw(root, &["cat-file", "blob", &format!("HEAD:./{old}")], None).ok()
 }

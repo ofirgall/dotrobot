@@ -438,3 +438,49 @@ fn pin_edits_and_names_the_package_file_inside_a_category() {
     assert!(!b.repo.dir.join("packages/app").exists());
     assert!(out.contains("packages/cli/app/package.toml"), "{out}");
 }
+
+/// Moves `packages/app` into the category `tools` with `git mv` (staged, not committed).
+fn move_to_category(b: &Sb) -> PathBuf {
+    std::fs::create_dir_all(b.repo.dir.join("packages/tools")).unwrap();
+    b.repo.git(&["mv", "packages/app", "packages/tools/app"]);
+    b.repo.dir.join("packages/tools/app/package.toml")
+}
+
+#[test]
+fn a_package_moved_to_a_category_is_not_a_hand_edit() {
+    let b = sandbox();
+    let moved = move_to_category(&b);
+    let (code, out, err) = run(&b, &["pin", "--from-build", "--staged"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("a hand edit"), "{out}");
+    let tip = short(&b.commits[2]);
+    let idx = b.repo.git(&["show", ":packages/tools/app/package.toml"]);
+    assert!(idx.contains(&format!("min_rev = \"{tip}\"")), "{idx}");
+    let wt = std::fs::read_to_string(&moved).unwrap();
+    assert!(wt.contains(&format!("min_rev = \"{tip}\"")), "{wt}");
+}
+
+#[test]
+fn a_moved_package_with_an_edited_min_rev_is_still_a_hand_edit() {
+    let b = sandbox();
+    let moved = move_to_category(&b);
+    let hand = short(&b.commits[1]).to_string();
+    let text = std::fs::read_to_string(&moved).unwrap();
+    let edited: Vec<String> = text
+        .lines()
+        .map(|l| {
+            if l.starts_with("min_rev") {
+                format!("min_rev = \"{hand}\"")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    std::fs::write(&moved, edited.join("\n") + "\n").unwrap();
+    b.repo.git(&["add", "packages/tools/app/package.toml"]);
+    let (code, out, err) = run(&b, &["pin", "--from-build", "--staged"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("a hand edit"), "{out}");
+    let idx = b.repo.git(&["show", ":packages/tools/app/package.toml"]);
+    assert!(idx.contains(&format!("min_rev = \"{hand}\"")), "{idx}");
+}
