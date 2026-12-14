@@ -51,7 +51,7 @@ describe("web-activity-panels allowlist", () => {
       ["todo", "done", "a", "--note", "x".repeat(2001)],
       ["todo", "done", "a", "--note", "-starts-with-dash"],
       ["apply", "x"],
-      ["apply", "x", "--yes"],
+      // `apply x --yes` (whole package) is allowed by web-inventory-panels; see allowlist-inventory.test.ts.
       ["apply", "x", "--files-only"],
       ["apply", "--files-only", "--yes"],
       ["apply", "x", "y", "--files-only", "--yes"],
