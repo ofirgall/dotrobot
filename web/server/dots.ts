@@ -15,6 +15,10 @@ export type Pattern = {
   valueFlags?: string[];
   min?: number;
   max?: number;
+  /** Flags that must all be present (for example `--yes` on `apply`). */
+  required?: string[];
+  /** When set, every positional must match it. */
+  positional?: RegExp;
 };
 
 const MANY = 100;
@@ -43,7 +47,15 @@ export const QUERY_ALLOWLIST: Pattern[] = [
 ];
 
 /** Commands the run API may run. Each later change adds its entries here. */
-export const RUN_ALLOWLIST: Pattern[] = [{ cmd: ["todo", "done"], min: 1, max: 1 }];
+export const RUN_ALLOWLIST: Pattern[] = [
+  { cmd: ["todo", "done"], min: 1, max: 1 },
+
+  // --- web-inventory-panels: apply from a package or bundle page ---
+  // `apply <name>... --yes`: plain item names (repo directory and file names), `--yes` required
+  // because the web never prompts.
+  { cmd: ["apply"], flags: ["--yes"], required: ["--yes"], min: 1, max: MANY, positional: /^[A-Za-z0-9_][A-Za-z0-9._+@-]*$/ },
+  // --- end web-inventory-panels ---
+];
 
 /** Commands that accept `--refresh` (cli.rs). */
 const REFRESHABLE = new Set(["status", "outdated", "which", "bins", "doctor"]);
@@ -62,8 +74,10 @@ export function matches(p: Pattern, argv: string[]): boolean {
       }
       return false;
     }
+    if (p.positional && !p.positional.test(a)) return false;
     positionals++;
   }
+  if (p.required?.some((f) => !argv.includes(f))) return false;
   return positionals >= (p.min ?? 0) && positionals <= (p.max ?? 0);
 }
 

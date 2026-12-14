@@ -95,3 +95,23 @@ button.default { border-color: var(--accent); }
 .dialog { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; min-width: 320px; max-width: 520px; }
 .dialog h2 { margin: 0 0 8px; font-size: 16px; }
 .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+/* Windowed list (app/panels/_inventory/WindowedList.tsx): fixed row height; spacers are blocks of 2^n rows. */
+.wl { --wl-row: 28px; max-height: 70vh; overflow-y: auto; outline: none; }
+.wl .wl-row { height: var(--wl-row); box-sizing: border-box; flex-wrap: nowrap; overflow: hidden; align-items: center; cursor: pointer; }
+.wl .wl-row.active { background: var(--focus); }
+.wl:focus-visible .wl-row.active { outline: 2px solid var(--accent); }
+.wl-r1 { height: calc(1 * var(--wl-row, 28px)); }
+.wl-r2 { height: calc(2 * var(--wl-row, 28px)); }
+.wl-r4 { height: calc(4 * var(--wl-row, 28px)); }
+.wl-r8 { height: calc(8 * var(--wl-row, 28px)); }
+.wl-r16 { height: calc(16 * var(--wl-row, 28px)); }
+.wl-r32 { height: calc(32 * var(--wl-row, 28px)); }
+.wl-r64 { height: calc(64 * var(--wl-row, 28px)); }
+.wl-r128 { height: calc(128 * var(--wl-row, 28px)); }
+.wl-r256 { height: calc(256 * var(--wl-row, 28px)); }
+.wl-r512 { height: calc(512 * var(--wl-row, 28px)); }
+.wl-r1024 { height: calc(1024 * var(--wl-row, 28px)); }
+.wl-r2048 { height: calc(2048 * var(--wl-row, 28px)); }
+.wl-r4096 { height: calc(4096 * var(--wl-row, 28px)); }
+.wl-r8192 { height: calc(8192 * var(--wl-row, 28px)); }

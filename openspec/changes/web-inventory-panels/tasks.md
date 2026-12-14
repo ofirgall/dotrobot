@@ -2,14 +2,14 @@
 
 ## 1. Shared inventory helpers
 
-- [ ] 1.1 `app/panels/_inventory/tree.ts`: build the folder tree from `items[].path`, `bundles[].path` and `unselected[].path`, with item and attention counts (unselected never counted). Verify with bun tests on a categorized fixture report and a flat one
-- [ ] 1.2 `app/panels/_inventory/filter.ts`: match item and folder names below a folder, returning a flat list with categories. Verify with bun tests (`rip` finds `cli/ripgrep`; a folder name matches)
-- [ ] 1.3 Windowed list rendering for long sections, and verify with a test that a 250-row section mounts only the visible rows
-- [ ] 1.4 Add the allowlist block to `server/dots.ts` (queries: `status <name>`, `show <name> --effective`, `why <name>`, `plan <name>...`, `config list`; run: `apply <name>... --yes`), and verify with bun tests that these pass and that `apply -x` and `apply` without `--yes` are refused
+- [x] 1.1 `app/panels/_inventory/tree.ts`: build the folder tree from `items[].path`, `bundles[].path` and `unselected[].path`, with item and attention counts (unselected never counted). Verify with bun tests on a categorized fixture report and a flat one
+- [x] 1.2 `app/panels/_inventory/filter.ts`: match item and folder names below a folder, returning a flat list with categories. Verify with bun tests (`rip` finds `cli/ripgrep`; a folder name matches)
+- [x] 1.3 Windowed list rendering for long sections, and verify with a test that a 250-row section mounts only the visible rows
+- [x] 1.4 Add the allowlist block to `server/dots.ts` (queries: `status <name>`, `show <name> --effective`, `why <name>`, `plan <name>...`, `config list`; run: `apply <name>... --yes`), and verify with bun tests that these pass and that `apply -x` and `apply` without `--yes` are refused
 
 ## 2. Packages view and package page
 
-- [ ] 2.1 `panels/packages/`: top-level sections with "Needs attention" first (with category), state sections, top-level folders, and "Not used on this machine" dimmed. Fill in the `attention` function in the registry. Verify with app tests on canned `status --all` reports (categorized and flat)
+- [ ] 2.1 `panels/packages/`: top-level sections with "Needs attention" first (with category), state sections, top-level folders, and "Not used on this machine" dimmed. Fill in `panels/packages/attention.ts` (imported by the registry). Verify with app tests on canned `status --all` reports (categorized and flat)
 - [ ] 2.2 Folder drill-down via `?folder=`, with a breadcrumb, and the filter via `?q=` kept in the address. Verify that loading `/packages?folder=desktop/linux` and `/packages?q=rip` directly renders the expected rows
 - [ ] 2.3 Package page `/packages/<name>`: why it is here, conditions and verdicts, provider and candidates, versions, settings with where each was set (`config list`), depends on, needed by (packages and bundles separately), files, todos, recent history, and the directory line only for categorized packages. Verify with app tests on a canned `status <pkg>` report, and the unknown-package error with its code
 - [ ] 2.4 Links: depends on, needed by, included by and provides go to package and bundle pages; files go to `/files?path=…` and todos to `/todo/<id>`. Verify with a test that each rendered name is a link to the right address
