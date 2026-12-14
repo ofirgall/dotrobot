@@ -2,7 +2,7 @@
 // disconnected banner and the load-error gate. The network is the fakes of app-helpers.ts.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { answer, FakeSocket, report, settle } from "./app-helpers.ts";
+import { answer, FakeSocket, report, settle, settleMounted } from "./app-helpers.ts";
 
 const realFetch = globalThis.fetch;
 const realSocket = globalThis.WebSocket;
@@ -52,8 +52,7 @@ async function mount(path: string) {
     ),
     root,
   );
-  await settle();
-  await settle();
+  await settleMounted(root);
   return { root, history, client, dispose };
 }
 
@@ -67,11 +66,12 @@ describe("app shell", () => {
     dispose();
   });
 
-  test("/packages opens the Packages panel directly (placeholder says so)", async () => {
+  test("/packages opens the Packages panel directly (the real panel)", async () => {
     const { dispose, root } = await mount("/packages");
     const h1 = root.querySelector("main h1")!;
     expect(h1.textContent).toBe("Packages");
-    expect(root.querySelector("main")!.textContent).toContain("This view is not available yet.");
+    expect(root.querySelector("main")!.textContent).not.toContain("This view is not available yet.");
+    expect(root.querySelector("main input[aria-label='Filter packages']")).not.toBeNull();
     dispose();
   });
 

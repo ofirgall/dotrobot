@@ -28,7 +28,7 @@ None.
 
 ## Impact
 
-- `web/app/panels/packages/`, `web/app/panels/bundles/`, `web/app/panels/machine/`, `web/app/panels/sources/`: each replaces its `NotBuiltYet` placeholder and fills in its `attention` function in `web/app/panels/registry.ts`, editing only those four entries.
+- `web/app/panels/packages/`, `web/app/panels/bundles/`, `web/app/panels/machine/`, `web/app/panels/sources/`: each replaces its `NotBuiltYet` placeholder and fills in its `attention.ts`, which `web/app/panels/registry.ts` already imports (the registry itself is not edited).
 - New `web/app/panels/_inventory/` with helpers used only by these panels: the category folder tree, the filter across folders, and the plan-then-apply dialog.
 - `web/server/dots.ts`: allowlist patterns for the commands above.
 - Tests in `web/test/panels/` for each panel, using canned reports.

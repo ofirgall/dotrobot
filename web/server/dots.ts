@@ -27,6 +27,9 @@ export type Pattern = {
 
 const MANY = 100;
 
+/** A package or bundle name as `apply`/`upgrade` targets take it (no flags, paths or spaces). */
+const ITEM_NAME = /^[A-Za-z0-9_][A-Za-z0-9._+@-]*$/;
+
 /** Read commands the query API may run. */
 export const QUERY_ALLOWLIST: Pattern[] = [
   { cmd: ["status"], flags: ["--all", "--strict"], max: 1 },
@@ -64,10 +67,19 @@ export const RUN_ALLOWLIST: Pattern[] = [
   { cmd: ["adopt"], min: 1, max: 1, positional: /^(?:\/|~\/)(?!(?:.*\/)?\.\.(?:\/|$))/ },
   { cmd: ["apply"], flags: ["--files-only", "--yes"], required: ["--files-only", "--yes"], min: 1, max: 1 },
   { cmd: ["restore"], min: 1, max: 1, positional: /^r-[0-9a-f]{1,16}$/ },
-  // web-runs. `restore` takes no --yes (cli.rs); `upgrade` takes neither --yes nor --dry-run
-  // (it never asks), and `--sudo-only` is the terminal hand-off, so it is not offered.
-  { cmd: ["apply"], flags: ["--yes", "--with-sudo"], required: ["--yes"], max: MANY },
-  { cmd: ["upgrade"], flags: ["--all", "--with-sudo"], allOrNames: "--all", max: MANY },
+
+  // --- web-inventory-panels: apply from a package or bundle page ---
+  // `apply <name>... --yes`: plain item names (repo directory and file names), `--yes` required
+  // because the web never prompts.
+  { cmd: ["apply"], flags: ["--yes"], required: ["--yes"], min: 1, max: MANY, positional: /^[A-Za-z0-9_][A-Za-z0-9._+@-]*$/ },
+  // --- end web-inventory-panels ---
+
+  // --- web-runs: the plan dialog's apply/upgrade (with no names: the whole machine / --all) ---
+  // `restore` takes no --yes (cli.rs); `upgrade` takes neither --yes nor --dry-run (it never
+  // asks), and `--sudo-only` is the terminal hand-off, so it is not offered.
+  { cmd: ["apply"], flags: ["--yes", "--with-sudo"], required: ["--yes"], max: MANY, positional: ITEM_NAME },
+  { cmd: ["upgrade"], flags: ["--all", "--with-sudo"], allOrNames: "--all", max: MANY, positional: ITEM_NAME },
+  // --- end web-runs ---
 ];
 
 /** Commands that accept `--refresh` (cli.rs). */
