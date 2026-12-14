@@ -19,16 +19,16 @@
 
 ## 4. Client editor
 
-- [ ] 4.1 `app/edit/model.ts`, pure state for `base`, `doc`, `disk`, dirty and the banner/conflict transitions (E4). Verify with bun tests for each transition (same sha, quiet reload, banner, keep mine, reload, conflict)
-- [ ] 4.2 `/edit/<target>` route with the lazy CodeMirror chunk, lazy language loading by `language`, the "will be created on save" note for new files, and `EditorView.cspNonce` from the meta tag. Verify with a manual check that the initial bundle size is unchanged and the browser reports no CSP violations while editing
-- [ ] 4.3 Save via button, Cmd-S and Ctrl-S, then diagnostics in the gutter at their lines (or "no problems"), and Save disabled with a reason while disconnected. Verify with app tests using the fixture responses
-- [ ] 4.4 Banner and conflict dialog with reload, keep mine and diff, the diff using lazy `@codemirror/merge`. Verify with app tests for each choice, including that keep mine sends `expect` with the disk sha
-- [ ] 4.5 Unsaved-changes guard: the router before-leave hook with "Stay" as default, `beforeunload` only while dirty, and opening another target while dirty. Verify with app tests for each path
+- [x] 4.1 `app/edit/model.ts`, pure state for `base`, `doc`, `disk`, dirty and the banner/conflict transitions (E4). Verify with bun tests for each transition (same sha, quiet reload, banner, keep mine, reload, conflict)
+- [x] 4.2 `/edit/<target>` route with the lazy CodeMirror chunk, lazy language loading by `language`, the "will be created on save" note for new files, and `EditorView.cspNonce` from the meta tag. Verify with a manual check that the initial bundle size is unchanged and the browser reports no CSP violations while editing
+- [x] 4.3 Save via button, Cmd-S and Ctrl-S, then diagnostics in the gutter at their lines (or "no problems"), and Save disabled with a reason while disconnected. Verify with app tests using the fixture responses
+- [x] 4.4 Banner and conflict dialog with reload, keep mine and diff, the diff using lazy `@codemirror/merge`. Verify with app tests for each choice, including that keep mine sends `expect` with the disk sha
+- [x] 4.5 Unsaved-changes guard: the router before-leave hook with "Stay" as default, `beforeunload` only while dirty, and opening another target while dirty. Verify with app tests for each path
 
 ## 5. Edit button
 
-- [ ] 5.1 `app/ui/EditButton.tsx` with the default action from `--edit-default` (exposed by `/api/health`) and a menu with both modes, wired to `openEditor`. Verify with app tests that the default follows the setting and the menu overrides it
-- [ ] 5.2 Replace the D8 client stub: `openEditor(target, "here")` navigates to `/edit/<target>`, and `"external"` calls `/api/edit/open` and shows its error. Verify with an app test that the "Editing is not available yet" message no longer appears
+- [x] 5.1 `app/ui/EditButton.tsx` with the default action from `--edit-default` (exposed by `/api/health`) and a menu with both modes, wired to `openEditor`. Verify with app tests that the default follows the setting and the menu overrides it
+- [x] 5.2 Replace the D8 client stub: `openEditor(target, "here")` navigates to `/edit/<target>`, and `"external"` calls `/api/edit/open` and shows its error. Verify with an app test that the "Editing is not available yet" message no longer appears
 
 ## 6. Integration
 

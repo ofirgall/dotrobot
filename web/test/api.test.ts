@@ -287,22 +287,25 @@ describe("run", () => {
 });
 
 describe("openEditor", () => {
-  test("501 shows 'Editing is not available yet' and resolves", async () => {
-    const { net, client } = setup(() => ({ status: 501, body: { code: "edit-not-available" } }));
-    await client.openEditor("ghostty:config/macos");
+  test("external posts the target and the notice names the path; here navigates", async () => {
+    const { net, client } = setup(() => ({ body: { path: "/r/package.toml", created: false } }));
+    await client.openEditor("ghostty:config/macos", "external");
     expect(net.calls[0]!.path).toBe("/api/edit/open");
-    expect(net.calls[0]!.body).toEqual({ target: "ghostty:config/macos", mode: "here" });
-    expect(client.notice()).toBe("Editing is not available yet");
+    expect(net.calls[0]!.body).toEqual({ target: "ghostty:config/macos" });
+    expect(client.notice()).toBe("Opened /r/package.toml in the editor");
     client.dismissNotice();
     expect(client.notice()).toBeUndefined();
+    const to: string[] = [];
+    client.setNavigate((t) => to.push(t));
+    await client.openEditor("ghostty:config/macos", "here");
+    expect(to).toEqual(["/edit/ghostty:config/macos"]);
+    expect(net.calls.length).toBe(1);
   });
 
-  test("passes the mode, and other failures reject", async () => {
-    const { net, client } = setup(() => ({ status: 401, body: { code: "unauthorized" } }));
-    const err = await client.openEditor("machine", "external").catch((e) => e);
-    expect(net.calls[0]!.body.mode).toBe("external");
-    expect(err.code).toBe("unauthorized");
-    expect(client.notice()).toBeUndefined();
+  test("a failure shows the server's message in the notice instead of rejecting", async () => {
+    const { client } = setup(() => ({ status: 502, body: { code: "editor-failed", message: "The editor `code` could not be started" } }));
+    await client.openEditor("machine", "external");
+    expect(client.notice()).toBe("The editor `code` could not be started");
   });
 
   test("an unreachable server rejects with code unreachable", async () => {
@@ -314,5 +317,7 @@ describe("openEditor", () => {
       },
     });
     expect((await client.run(["apply"]).catch((e) => e)).code).toBe("unreachable");
+    await client.openEditor("machine", "external");
+    expect(client.notice()).toContain("not reachable");
   });
 });

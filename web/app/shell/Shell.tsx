@@ -19,6 +19,7 @@ export function panelRoutes() {
           <Route path={def.path === "/" ? "/" : [def.path, `${def.path}/*`]} component={lazy(def.component)} />
         )}
       </For>
+      <Route path="/edit/*target" component={lazy(() => import("../edit/index.tsx"))} />
       <Route path="*" component={NotFound} />
     </>
   );
@@ -42,7 +43,11 @@ export function Shell(props: ParentProps) {
   const navigate = useNavigate();
   const current = () => panelAt(PANELS, location.pathname);
   // Panels other than Home need the model: when the repo does not load, say why instead.
-  const blocking = () => (current()?.id === "home" ? [] : loadErrors(status()?.report));
+  // The editor is exempt: fixing the broken file is the point.
+  const blocking = () =>
+    current()?.id === "home" || location.pathname.startsWith("/edit/") ? [] : loadErrors(status()?.report);
+  client.setNavigate((to) => navigate(to));
+  onCleanup(() => client.setNavigate(undefined));
 
   const onKey = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey || isTyping(e.target)) return;
