@@ -16,12 +16,12 @@
 
 ## 3. Client: run model and views
 
-- [ ] 3.1 `app/runs/model.ts`, a pure reducer from events to the run store (phases, steps, output ranges, sudo states incl. skipped with hint, result). Verify with bun tests over the recorded fixtures (a success, a failed step, an interrupted run, skipped sudo)
-- [ ] 3.2 Plan dialog: fetch the plan, group by phase, mark sudo steps, the "include steps that need sudo" checkbox, the empty-plan message, refetch on invalidate with "The plan changed" and confirm disabled until it lands. Verify with app tests using canned plans and a simulated invalidate
+- [x] 3.1 `app/runs/model.ts`, a pure reducer from events to the run store (phases, steps, output ranges, sudo states incl. skipped with hint, result). Verify with bun tests over the recorded fixtures (a success, a failed step, an interrupted run, skipped sudo)
+- [x] 3.2 Plan dialog: fetch the plan, group by phase, mark sudo steps, the "include steps that need sudo" checkbox, the empty-plan message, refetch on invalidate with "The plan changed" and confirm disabled until it lands. Verify with app tests using canned plans and a simulated invalidate
 - [ ] 3.3 Run view at `/runs/<id>`: virtualized step list, output pane with auto-scroll that pauses on scroll-up, elapsed time, Stop / "Stopping…", reduced motion. Verify with app tests driving the reducer, plus a manual check with 10k output lines staying responsive
-- [ ] 3.4 Sudo display (authorized, dialog showing, granted, denied, unavailable) and the skipped list with a copyable `dots apply --sudo-only` command, and no password input anywhere. Verify with app tests for each status
-- [ ] 3.5 Run summary (headline, changed/failed/skipped counts, failed steps with error sentence and code, History link when `started.run_id` is set). Verify with app tests on the success, failure and interrupted fixtures
-- [ ] 3.6 Reattach: send `attach` on opening `/runs/<id>` and after every reconnect, and show "run not found" for unknown ids. Verify with an app test that reloads mid-run
+- [x] 3.4 Sudo display (authorized, dialog showing, granted, denied, unavailable) and the skipped list with a copyable `dots apply --sudo-only` command, and no password input anywhere. Verify with app tests for each status
+- [x] 3.5 Run summary (headline, changed/failed/skipped counts, failed steps with error sentence and code, History link when `started.run_id` is set). Verify with app tests on the success, failure and interrupted fixtures
+- [x] 3.6 Reattach: send `attach` on opening `/runs/<id>` and after every reconnect, and show "run not found" for unknown ids. Verify with an app test that reloads mid-run
 
 ## 4. Shell integration
 

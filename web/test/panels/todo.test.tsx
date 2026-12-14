@@ -137,7 +137,8 @@ describe("todo panel", () => {
     expect(path(history)).toBe("/todo/karabiner/login");
     await click(button(root, "Run self-checks"));
     expect(env.runs.at(-1)).toEqual(["todo", "check"]);
-    expect(path(history)).toBe("/todo/karabiner/login");
+    // `todo check` streams events: this tab opens its live view.
+    expect(path(history)).toMatch(/^\/runs\/run\d+$/);
     dispose();
   });
 

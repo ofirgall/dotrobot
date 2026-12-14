@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "@solidjs/router";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { query, run } from "../../lib/api.ts";
 import { failed, loadErrors } from "../../lib/report.ts";
 import type { LogReport } from "../../lib/types.gen.ts";
@@ -87,12 +87,15 @@ function RunDetail(props: { run: RunSummary; log: LogReport["data"] }) {
   const [asking, setAsking] = createSignal(false);
   const changes = () => runChanges(props.log, props.run.id);
   const id = () => props.run.id;
+  // A restore opens the live run view (web-runs); only come back here if the page is still showing.
+  let alive = true;
+  onCleanup(() => (alive = false));
 
   async function confirm() {
     setAsking(false);
     try {
       const f = await run(["restore", id()]);
-      if (f.exit === 0) navigate("/history");
+      if (f.exit === 0 && alive) navigate("/history");
     } catch {
       // The command bar already says why.
     }

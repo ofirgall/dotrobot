@@ -19,6 +19,7 @@ export function panelRoutes() {
           <Route path={def.path === "/" ? "/" : [def.path, `${def.path}/*`]} component={lazy(def.component)} />
         )}
       </For>
+      <Route path="/runs/:id" component={lazy(() => import("../runs/RunView.tsx").then((m) => ({ default: m.RunView })))} />
       <Route path="*" component={NotFound} />
     </>
   );
@@ -49,6 +50,8 @@ export function Shell(props: ParentProps) {
     const panel = panelForKey(PANELS, e.key);
     if (panel) navigate(panel.path);
   };
+  // A run this tab starts opens its live view (web-runs).
+  onCleanup(client.onOwnRunStarted((runId) => navigate(`/runs/${encodeURIComponent(runId)}`)));
   onMount(() => window.addEventListener("keydown", onKey));
   onCleanup(() => window.removeEventListener("keydown", onKey));
 

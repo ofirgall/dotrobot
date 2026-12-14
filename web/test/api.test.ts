@@ -267,12 +267,12 @@ describe("run", () => {
     expect(client.lastRun()).toBeUndefined();
   });
 
-  test("a lost connection rejects a run that is waiting", async () => {
+  test("a lost connection rejects a quick run that is waiting (an events run keeps waiting: see runs-client.test.ts)", async () => {
     const { client } = setup(() => ({ body: { runId: "r3" } }));
     client.start();
     const ws = FakeSocket.all[0]!;
     ws.open();
-    const p = client.run(["apply"]).catch((e) => e);
+    const p = client.run(["todo", "done", "3"]).catch((e) => e);
     await settle();
     ws.drop();
     expect((await p).code).toBe("unreachable");
