@@ -17,13 +17,13 @@
 
 ## 3. Bundles view and bundle page
 
-- [ ] 3.1 `panels/bundles/`: "Applies here" and "Not on this machine" sections, folders, filter, and the `attention` function. Verify with app tests on categorized and flat bundles
-- [ ] 3.2 Bundle page `/bundles/<name>`: included by, includes, and provided packages with their state and the reason when they don't apply here. Verify with a canned report containing a macOS-only package on Linux
+- [x] 3.1 `panels/bundles/`: "Applies here" and "Not on this machine" sections, folders, filter, and the `attention` function. Verify with app tests on categorized and flat bundles
+- [x] 3.2 Bundle page `/bundles/<name>`: included by, includes, and provided packages with their state and the reason when they don't apply here. Verify with a canned report containing a macOS-only package on Linux
 
 ## 4. Apply from a page
 
-- [ ] 4.1 `_inventory/apply-dialog.tsx`: fresh `plan <name>`, steps shown, "Nothing to apply" when empty, and on confirm `run(["apply", name, "--yes"])` with the result in the command bar. Verify with app tests using a fake `run()` (confirm runs once; cancel runs nothing; an empty plan never calls `run()`)
-- [ ] 4.2 Add the Apply action to the package and bundle pages, disabled with a "busy" note while a run is active. Verify with a test against a fake busy state
+- [x] 4.1 `_inventory/apply-dialog.tsx`: fresh `plan <name>`, steps shown, "Nothing to apply" when empty, and on confirm `run(["apply", name, "--yes"])` with the result in the command bar. Verify with app tests using a fake `run()` (confirm runs once; cancel runs nothing; an empty plan never calls `run()`)
+- [x] 4.2 Add the Apply action to the package and bundle pages, disabled with a "busy" note while a run is active. Verify with a test against a fake busy state
 
 ## 5. Machine and Sources
 

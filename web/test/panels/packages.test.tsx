@@ -1,7 +1,7 @@
 // The Packages view and package page in the app, on synthetic reports.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { answer, FakeSocket, rebindEvents, report, settle } from "../app-helpers.ts";
+import { answer, FakeSocket, rebindEvents, report, settle, settleMounted } from "../app-helpers.ts";
 
 const realFetch = globalThis.fetch;
 const realSocket = globalThis.WebSocket;
@@ -106,6 +106,7 @@ async function mount(path: string) {
   const root = document.createElement("div");
   document.body.append(root);
   const dispose = render(() => <MemoryRouter root={Shell} history={history}>{panelRoutes()}</MemoryRouter>, root);
+  await settleMounted(root);
   for (let i = 0; i < 4; i++) await settle();
   return { root, history, dispose };
 }

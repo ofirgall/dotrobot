@@ -2,7 +2,7 @@
 // disconnected banner and the load-error gate. The network is the fakes of app-helpers.ts.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { answer, FakeSocket, report, settle } from "./app-helpers.ts";
+import { answer, FakeSocket, report, settle, settleMounted } from "./app-helpers.ts";
 
 const realFetch = globalThis.fetch;
 const realSocket = globalThis.WebSocket;
@@ -52,8 +52,7 @@ async function mount(path: string) {
     ),
     root,
   );
-  await settle();
-  await settle();
+  await settleMounted(root);
   return { root, history, client, dispose };
 }
 

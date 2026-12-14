@@ -101,3 +101,9 @@ export async function rebindEvents() {
   const { delegateEvents } = await import("solid-js/web");
   delegateEvents(["click", "input", "keydown", "focusin", "focusout", "change"], document);
 }
+
+/** Settle until the lazy panel has loaded (a `main h1` exists), at most 50 turns. */
+export async function settleMounted(root: Element) {
+  for (let i = 0; i < 50 && !root.querySelector("main h1"); i++) await settle();
+  await settle();
+}

@@ -6,6 +6,7 @@ import type { ConfigReport, StatusAll } from "../../lib/types.gen.ts";
 import { AgeStamp } from "../../ui/AgeStamp.tsx";
 import { ErrorSentence } from "../../ui/ErrorSentence.tsx";
 import { StateBadge } from "../../ui/StateBadge.tsx";
+import { ApplyButton } from "../_inventory/ApplyButton.tsx";
 import { bundleHref, filesHref, packageHref, todoHref } from "../_inventory/links.ts";
 import { categoryOf } from "../_inventory/tree.ts";
 
@@ -75,6 +76,7 @@ export default function PackagePage(props: { name: string }) {
               {(dir) => <p class="directory">Directory: <code>{dir()}</code></p>}
             </Show>
             <Show when={d().detail}><p class="muted">{d().detail}</p></Show>
+            <ApplyButton name={props.name} kind="package" />
 
             <Section title="Why it is here">
               <Show when={d().inclusion} fallback={<p class="muted">Not included on this machine.</p>}>

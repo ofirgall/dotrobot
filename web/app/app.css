@@ -128,3 +128,8 @@ button.default { border-color: var(--accent); }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
 .folder-attention { font-size: 13px; }
+
+/* Apply dialog and button (app/panels/_inventory/ApplyDialog.tsx, ApplyButton.tsx). */
+.apply-action { margin: 8px 0; }
+.plan-group h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 8px 0 4px; }
+.dialog-body { max-height: 60vh; overflow-y: auto; }

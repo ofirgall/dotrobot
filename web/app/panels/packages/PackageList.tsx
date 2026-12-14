@@ -8,6 +8,7 @@ import { StateBadge } from "../../ui/StateBadge.tsx";
 import { packageHref } from "../_inventory/links.ts";
 import { filterTree } from "../_inventory/filter.ts";
 import { packageTree, type Entry, type FolderSummary } from "../_inventory/tree.ts";
+import { FolderRows } from "../_inventory/FolderRows.tsx";
 import { WindowedList } from "../_inventory/WindowedList.tsx";
 import { entryKey, folderSections, topSections, type Section } from "./model.ts";
 import { dwellPrefetch } from "./prefetch.ts";
@@ -33,24 +34,6 @@ function PackageRow(props: { entry: Entry; showCategory: boolean }) {
         <span class="muted category">{props.entry.category}</span>
       </Show>
     </span>
-  );
-}
-
-function FolderRows(props: { folders: FolderSummary[] }) {
-  return (
-    <ul class="rows folder-rows">
-      <For each={props.folders}>
-        {(f) => (
-          <li class="row">
-            <A href={folderHref(f.path)}>{f.name}</A>
-            <span class="muted">{f.items} {f.items === 1 ? "package" : "packages"}</span>
-            <Show when={f.attention > 0}>
-              <span class="folder-attention tone-warn">{f.attention} need attention</span>
-            </Show>
-          </li>
-        )}
-      </For>
-    </ul>
   );
 }
 
@@ -140,7 +123,7 @@ export default function PackageList() {
                       <Show when={(current()?.subfolders.length ?? 0) > 0}>
                         <section class="inv-section" aria-label="Folders">
                           <h2>Folders <span class="count">{current()!.subfolders.length}</span></h2>
-                          <FolderRows folders={current()!.subfolders} />
+                          <FolderRows folders={current()!.subfolders} href={folderHref} noun={["package", "packages"]} />
                         </section>
                       </Show>
                       <For each={sections().filter((s) => s.id !== "attention")}>
@@ -154,7 +137,7 @@ export default function PackageList() {
                       Matches <span class="count">{matches().items.length + matches().folders.length}</span>
                     </h2>
                     <Show when={matches().folders.length > 0}>
-                      <FolderRows folders={matches().folders} />
+                      <FolderRows folders={matches().folders} href={folderHref} noun={["package", "packages"]} />
                     </Show>
                     <Show
                       when={matches().items.length > 0}
