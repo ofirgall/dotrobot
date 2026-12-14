@@ -626,8 +626,7 @@ pub(crate) fn apply_inner_with(
         sudo_policy: a.sudo,
         sudo_program: sudo_program(),
         sudo_interactive: interactive,
-        // TODO(sudo-askpass 2.3): the real probe (user SUDO_ASKPASS, GUI session, dialog program).
-        askpass: Arc::new(|| None),
+        askpass: Arc::new(crate::askpass::probe),
         journal: journal_meta(&p.rc),
         stop: if a.dry_run {
             Arc::new(AtomicBool::new(false))

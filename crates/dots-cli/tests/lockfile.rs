@@ -1097,3 +1097,69 @@ fn an_invalid_version_spec_fails_every_command_with_the_five_forms() {
     }
     assert_eq!(d["errors"][0]["provenance"][0]["line"], 3);
 }
+
+/// Task 2.4's automatable part: a run without a terminal authenticates through the user's
+/// `SUDO_ASKPASS` program (the fake sudo runs it, as the real one does), the sudo step runs, and
+/// the password appears in no output and in no file the run left under the sandbox.
+#[cfg(unix)]
+#[test]
+fn askpass_password_never_reaches_dots_output_logs_or_state() {
+    use std::os::unix::fs::PermissionsExt;
+    const PASSWORD: &str = "t3st-pa55-canary-9f2c";
+    let b = sudo_upgrade_sandbox();
+    // The askpass program reads the password from its environment, so no file holds it.
+    let askpass = b.tmp.path().join("my-askpass");
+    std::fs::write(
+        &askpass,
+        "#!/bin/sh\nprintf '%s\\n' \"$DOTS_FAKE_SUDO_PASSWORD\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&askpass, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stamp = b.tmp.path().join("sudo.stamp");
+    let log = b.tmp.path().join("sudo.log");
+    let o = run_env(
+        &b,
+        &[
+            ("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_ASKPASS),
+            ("DOTS_FAKE_SUDO_PASSWORD", PASSWORD),
+            ("DOTS_FAKE_SUDO_STAMP", stamp.to_str().unwrap()),
+            ("DOTS_FAKE_SUDO_LOG", log.to_str().unwrap()),
+            ("SUDO_ASKPASS", askpass.to_str().unwrap()),
+        ],
+        &[
+            "upgrade",
+            "fd",
+            "bat",
+            "--with-sudo",
+            "--no-input",
+            "--json",
+        ],
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    validate("upgrade", &json(&o));
+    // The sudo step ran under the credential askpass produced.
+    assert_eq!(ver(&b, "fd"), "1.1.0");
+    assert_eq!(ver(&b, "bat"), "1.1.0");
+    let argv = std::fs::read_to_string(&log).unwrap();
+    assert!(argv.lines().any(|l| l == "-n true"), "{argv}");
+    assert!(argv.lines().any(|l| l == "-A -v"), "{argv}");
+    // The password is in none of: stdout, stderr, or any file under the sandbox (run log,
+    // journal, state, lock).
+    assert!(!o.stdout.contains(PASSWORD) && !o.stderr.contains(PASSWORD));
+    let mut stack = vec![b.tmp.path().to_path_buf()];
+    let mut files = 0;
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Ok(bytes) = std::fs::read(&p) {
+                files += 1;
+                let hay = String::from_utf8_lossy(&bytes);
+                assert!(!hay.contains(PASSWORD), "password found in {}", p.display());
+            }
+        }
+    }
+    assert!(files > 5, "the scan looked at the run's files ({files})");
+    assert!(b.home.join(".local/state/dots/journal.jsonl").exists());
+}

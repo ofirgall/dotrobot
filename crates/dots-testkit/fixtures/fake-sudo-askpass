@@ -1,0 +1,26 @@
+#!/bin/sh
+# Test stand-in for sudo that authenticates through askpass. `-n true`/`-n -v` pass only once a
+# credential is "cached" (the file $DOTS_FAKE_SUDO_STAMP exists). `-A -v` runs $SUDO_ASKPASS and
+# caches the credential only when its stdout is exactly $DOTS_FAKE_SUDO_PASSWORD. `-n <argv...>`
+# runs argv once cached. Anything else (bare -v) fails. Appends its argv to $DOTS_FAKE_SUDO_LOG
+# when set.
+[ -n "$DOTS_FAKE_SUDO_LOG" ] && echo "$*" >> "$DOTS_FAKE_SUDO_LOG"
+if [ "$1" = "-A" ] && [ "$2" = "-v" ]; then
+  [ -n "$SUDO_ASKPASS" ] || { echo "sudo: no askpass program specified" >&2; exit 1; }
+  pw=$("$SUDO_ASKPASS" "[sudo] password for user: " </dev/null) || { echo "sudo: no password was provided" >&2; exit 1; }
+  if [ "$pw" = "$DOTS_FAKE_SUDO_PASSWORD" ]; then
+    : > "$DOTS_FAKE_SUDO_STAMP"
+    exit 0
+  fi
+  echo "sudo: incorrect password attempt" >&2
+  exit 1
+fi
+if [ "$1" = "-n" ]; then
+  shift
+  [ -e "$DOTS_FAKE_SUDO_STAMP" ] || { echo "sudo: a password is required" >&2; exit 1; }
+  [ "$1" = "-v" ] && exit 0
+  [ "$1" = "true" ] && exit 0
+  exec "$@"
+fi
+echo "sudo: a password is required" >&2
+exit 1

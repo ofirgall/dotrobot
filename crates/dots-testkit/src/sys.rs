@@ -34,6 +34,9 @@ pub const FAKE_SUDO_NONE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/
 /// A fake `sudo` with a cached credential: `-n true`/`-n -v` pass and `-n <argv>` runs argv.
 pub const FAKE_SUDO_CACHED: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/fake-sudo-cached");
+/// A fake `sudo` that authenticates through `$SUDO_ASKPASS` (see `fixtures/fake-sudo-askpass`).
+pub const FAKE_SUDO_ASKPASS: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/fake-sudo-askpass");
 
 /// Variables to pass through after `env_clear()`: on unix only `DOTS_TEST_SUDO`, which points
 /// every spawned `dots` at the no-credential fake sudo so a test never runs the real one (a
