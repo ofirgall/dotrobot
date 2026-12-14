@@ -29,7 +29,7 @@ describe("apply <name>... --yes", () => {
     for (const argv of [
       ["apply", "-x"],
       ["apply", "ghostty"],
-      ["apply", "--yes"],
+      // `apply --yes` (the whole machine) is allowed by web-runs' header Apply.
       ["apply", "-x", "--yes"],
       ["apply", "ghostty", "--yes", "--force"],
       ["apply", "../etc", "--yes"],

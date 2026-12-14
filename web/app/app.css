@@ -40,9 +40,11 @@ button.default { border-color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .muted { color: var(--muted); }
 
-.shell { display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr auto; min-height: 100vh; grid-template-areas: "banner banner" "nav main" "bar bar"; }
+.shell { display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto auto 1fr auto; min-height: 100vh; grid-template-areas: "banner banner" "nav header" "nav main" "bar bar"; }
 .banner { grid-area: banner; background: var(--err); color: #fff; padding: 6px 16px; }
 .shell > nav { grid-area: nav; border-right: 1px solid var(--line); background: var(--bg-alt); padding: 12px; }
+.shell > .run-header { grid-area: header; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 6px 24px; border-bottom: 1px solid var(--line); }
+.run-chip { display: inline-flex; gap: 4px; }
 .shell > main { grid-area: main; padding: 16px 24px; min-width: 0; }
 .shell > nav ul { list-style: none; margin: 8px 0; padding: 0; }
 .shell > nav a { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; color: var(--fg); }
@@ -180,3 +182,39 @@ button.default { border-color: var(--accent); }
 .reason { font-size: 12px; }
 .change pre { margin: 2px 0 8px; white-space: pre-wrap; }
 .change { list-style: none; }
+
+/* web-runs: the plan dialog and the run view (app/runs/). */
+.plan-dialog { max-width: 640px; }
+.plan-dialog .plan-changed { color: var(--warn); font-weight: 600; }
+.plan-dialog .sudo-mark, .run-view .step-kind { font-size: 12px; }
+.plan-dialog .sudo-mark { color: var(--warn); border: 1px solid var(--warn); border-radius: 4px; padding: 0 4px; }
+.plan-dialog .include-sudo { display: block; margin-top: 12px; }
+.run-view .run-head { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 4px 0 10px; }
+.run-view .run-status { font-weight: 600; }
+.run-view .run-status.stopping { color: var(--warn); }
+.run-view .spinner { display: none; }
+.run-view .run-status.running .spinner { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: run-spin 0.9s linear infinite; }
+.run-view .step-state[data-state="running"] { display: inline-block; color: var(--accent); animation: run-spin 1.2s linear infinite; }
+.run-view .step-state[data-state="ok"] { color: var(--ok); }
+.run-view .step-state[data-state="failed"] { color: var(--err); }
+.run-view .step-state { width: 1.2em; text-align: center; }
+@keyframes run-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .run-view .run-status.running .spinner { animation: none; border-top-color: var(--line); }
+  .run-view .step-state[data-state="running"] { animation: none; }
+}
+.run-view .run-body { display: grid; grid-template-columns: minmax(240px, 2fr) 3fr; gap: 16px; margin-top: 12px; }
+.run-view .run-steps .wl { max-height: 60vh; }
+.run-view .output-pane { position: relative; min-width: 0; }
+.run-view .output-pane h2 { font-size: 14px; margin: 0 0 6px; }
+.run-view .output-pane .wl { --wl-row: 20px; max-height: 60vh; background: var(--bg-alt); border: 1px solid var(--line); border-radius: 6px; }
+.run-view .output-pane .wl .wl-row { padding-top: 0; padding-bottom: 0; cursor: default; }
+.run-view .out-line { white-space: pre; font-family: var(--mono); font-size: 12px; }
+.run-view .jump { position: absolute; right: 16px; bottom: 12px; }
+.run-view .run-sudo, .run-view .run-summary { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin: 10px 0; }
+.run-view .run-summary h2 { font-size: 16px; margin: 0 0 4px; }
+.run-view .run-summary.failed { border-color: var(--err); }
+.run-view .run-summary.interrupted { border-color: var(--warn); }
+.run-view .failed-step h3 { font-size: 13px; margin: 8px 0 2px; }
+.run-view .sudo-state.denied { color: var(--err); }
+.run-view .hint-command { padding: 1px 6px; background: var(--bg-alt); border-radius: 4px; }

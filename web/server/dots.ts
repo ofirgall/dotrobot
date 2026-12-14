@@ -21,9 +21,14 @@ export type Pattern = {
   required?: string[];
   /** Longest allowed value of a value-flag. */
   valueMax?: number;
+  /** Either this flag and no positionals, or positionals (at least one, `min` is ignored) and not the flag. */
+  allOrNames?: string;
 };
 
 const MANY = 100;
+
+/** A package or bundle name as `apply`/`upgrade` targets take it (no flags, paths or spaces). */
+const ITEM_NAME = /^[A-Za-z0-9_][A-Za-z0-9._+@-]*$/;
 
 /** Read commands the query API may run. */
 export const QUERY_ALLOWLIST: Pattern[] = [
@@ -43,6 +48,7 @@ export const QUERY_ALLOWLIST: Pattern[] = [
   { cmd: ["bins"], flags: ["--managed", "--unmanaged", "--unknown", "--shadowed"], max: 1 },
   { cmd: ["diff"], min: 1, max: 1 },
   { cmd: ["plan"], flags: ["--files-only", "--packages-only", "--check"], max: MANY },
+  // `dots upgrade` has no --dry-run (cli.rs), so there is no read form of it to list here.
   { cmd: ["override", "list"] },
   { cmd: ["override", "diff"], min: 1, max: 1 },
   { cmd: ["config", "list"] },
@@ -67,6 +73,13 @@ export const RUN_ALLOWLIST: Pattern[] = [
   // because the web never prompts.
   { cmd: ["apply"], flags: ["--yes"], required: ["--yes"], min: 1, max: MANY, positional: /^[A-Za-z0-9_][A-Za-z0-9._+@-]*$/ },
   // --- end web-inventory-panels ---
+
+  // --- web-runs: the plan dialog's apply/upgrade (with no names: the whole machine / --all) ---
+  // `restore` takes no --yes (cli.rs); `upgrade` takes neither --yes nor --dry-run (it never
+  // asks), and `--sudo-only` is the terminal hand-off, so it is not offered.
+  { cmd: ["apply"], flags: ["--yes", "--with-sudo"], required: ["--yes"], max: MANY, positional: ITEM_NAME },
+  { cmd: ["upgrade"], flags: ["--all", "--with-sudo"], allOrNames: "--all", max: MANY, positional: ITEM_NAME },
+  // --- end web-runs ---
 ];
 
 /** The kinds `dots edit --kind` takes. */
@@ -137,6 +150,11 @@ export function matches(p: Pattern, argv: string[]): boolean {
     positionals++;
   }
   if (p.required?.some((f) => !argv.includes(f))) return false;
+  if (p.allOrNames) {
+    const all = argv.includes(p.allOrNames);
+    if (all !== (positionals === 0)) return false;
+    return positionals <= (p.max ?? 0);
+  }
   return positionals >= (p.min ?? 0) && positionals <= (p.max ?? 0);
 }
 
@@ -175,6 +193,14 @@ export class Dots {
   /** The full child argv: `<exe> <argv> --json --no-input --color never <base flags>`. */
   command(argv: string[]): string[] {
     return [this.exe, ...argv, "--json", "--no-input", "--color", "never", ...this.base];
+  }
+
+  /**
+   * The child argv of an events run: `<exe> <argv> --events --color never <base flags>`.
+   * `--events` implies `--no-input` and conflicts with `--json`, so neither is added.
+   */
+  eventsCommand(argv: string[]): string[] {
+    return [this.exe, ...argv, "--events", "--color", "never", ...this.base];
   }
 
   /** Run one child (never through a shell), with `stdin` content when given, and return its exit code and stdout. */

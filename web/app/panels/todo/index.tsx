@@ -1,5 +1,5 @@
 import { A, useLocation, useNavigate } from "@solidjs/router";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { openEditor, query, run } from "../../lib/api.ts";
 import { failed, loadErrors } from "../../lib/report.ts";
 import type { TodoReport } from "../../lib/types.gen.ts";
@@ -18,6 +18,9 @@ export default function TodoPanel() {
   const todo = query<TodoReport>(["todo"]);
   const location = useLocation();
   const navigate = useNavigate();
+  // `todo check` opens the live run view (web-runs); only navigate if this page is still showing.
+  let alive = true;
+  onCleanup(() => (alive = false));
   const [closedOpen, setClosedOpen] = createSignal(false);
   const actions = () => todo()?.report.data.actions ?? [];
   const model = createMemo(() => buildTodo(actions()));
@@ -44,7 +47,7 @@ export default function TodoPanel() {
   async function act(argv: string[], after?: string | null) {
     try {
       const f = await run(argv);
-      if (f.exit === 0 && after !== undefined) navigate(after === null ? "/todo" : todoHref(after));
+      if (f.exit === 0 && after !== undefined && alive) navigate(after === null ? "/todo" : todoHref(after));
     } catch {
       // The command bar already says why (busy, unreachable, ...).
     }

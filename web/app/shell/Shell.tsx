@@ -6,6 +6,7 @@ import { loadErrors } from "../lib/report.ts";
 import { getToken } from "../lib/token.ts";
 import type { StatusAll } from "../lib/types.gen.ts";
 import { PANELS } from "../panels/registry.ts";
+import { RunHeader } from "../runs/RunHeader.tsx";
 import { CommandBar } from "../ui/CommandBar.tsx";
 import { ErrorSentence } from "../ui/ErrorSentence.tsx";
 import { buildNav, panelAt, panelForKey } from "./nav.ts";
@@ -19,6 +20,7 @@ export function panelRoutes() {
           <Route path={def.path === "/" ? "/" : [def.path, `${def.path}/*`]} component={lazy(def.component)} />
         )}
       </For>
+      <Route path="/runs/:id" component={lazy(() => import("../runs/RunView.tsx").then((m) => ({ default: m.RunView })))} />
       <Route path="/edit/*target" component={lazy(() => import("../edit/index.tsx"))} />
       <Route path="*" component={NotFound} />
     </>
@@ -54,6 +56,8 @@ export function Shell(props: ParentProps) {
     const panel = panelForKey(PANELS, e.key);
     if (panel) navigate(panel.path);
   };
+  // A run this tab starts opens its live view (web-runs).
+  onCleanup(client.onOwnRunStarted((runId) => navigate(`/runs/${encodeURIComponent(runId)}`)));
   onMount(() => window.addEventListener("keydown", onKey));
   onCleanup(() => window.removeEventListener("keydown", onKey));
 
@@ -80,6 +84,7 @@ export function Shell(props: ParentProps) {
         </ul>
         <Show when={client.serverVersion()}>{(v) => <small class="muted version">dots {v()}</small>}</Show>
       </nav>
+      <RunHeader />
       <main>
         <Show when={blocking().length === 0} fallback={<LoadError errors={blocking()} />}>
           <Suspense fallback={<p class="muted">Loading…</p>}>{props.children}</Suspense>

@@ -88,3 +88,24 @@ export type ServerMsg =
   | { type: "run"; runId: string; phase: "started"; argv: string[] }
   | { type: "run"; runId: string; phase: "event"; event: unknown }
   | { type: "run"; runId: string; phase: "finished"; exit: number; report: Report };
+
+/** WebSocket `/ws`, client to server. `attach` replays a run's log to this socket (design R3). */
+export type ClientMsg = { type: "attach"; runId: string };
+
+/** `GET /api/runs/active` answer (`null` when nothing runs). */
+export type ActiveRun = { runId: string; argv: string[]; startedAt: number };
+/** `GET /api/runs/<id>` answer. `exit` is set once `phase` is `finished`. */
+export type RunSummary = ActiveRun & { phase: "running" | "finished"; exit?: number };
+/** `POST /api/run/<id>/stop` answer, 200. `signal` is what was sent now (`null`: Stop was already requested). */
+export type RunStopped = { runId: string; signal: "SIGINT" | "SIGTERM" | null };
+
+/**
+ * Server-side event types sent inside `{type:"run", phase:"event"}` besides the lines of
+ * `docs/events.md` (design R2, R3). `output-batch` replaces runs of `output` events;
+ * `output-truncated` appears only in replays, before the first retained batch holding `step`.
+ */
+export type OutputBatch = {
+  event: "output-batch";
+  lines: { step: string; line: string; truncated?: true }[];
+};
+export type OutputTruncated = { event: "output-truncated"; step: string; dropped: number };

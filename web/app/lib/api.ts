@@ -4,8 +4,10 @@
 import { batch, createSignal, getOwner, onCleanup, type Accessor } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { getToken } from "./token.ts";
+import { initialRunState, reduceRun, type RunState } from "../runs/model.ts";
+import { usesEvents } from "../runs/events-argv.ts";
 import { editHref } from "../edit/target.ts";
-import type { EditAnswer, EditKind, EditOpened, Health, QueryResponse, Report, ServerMsg } from "./wire.ts";
+import type { ActiveRun, ClientMsg, EditAnswer, EditKind, EditOpened, Health, QueryResponse, Report, RunStopped, RunSummary, ServerMsg } from "./wire.ts";
 
 /** A query answer: the server's `QueryResponse` with the report typed (`StatusReport`, ...). */
 export type Answer<R extends Report = Report> = Omit<QueryResponse, "report"> & { report: R };
@@ -70,6 +72,8 @@ export type WebSocketLike = {
   onclose: ((ev: unknown) => void) | null;
   onmessage: ((ev: { data: unknown }) => void) | null;
   close(): void;
+  /** Client to server messages (`attach`); optional so test doubles need not have it. */
+  send?(data: any): void;
 };
 
 export type ClientDeps = {
@@ -99,6 +103,8 @@ const defaults: ClientDeps = {
 };
 
 const MAX_FINISHED_KEPT = 20;
+/** Runs whose messages the client keeps state for (web-runs R6). */
+const MAX_RUNS_KEPT = 5;
 
 type Entry = {
   key: string;
@@ -136,6 +142,12 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
   const [notice, setNotice] = createSignal<string>();
   const waiters = new Map<string, { resolve(f: Finished): void; reject(e: ApiFailure): void }>();
   const finished = new Map<string, Finished>();
+  const runSlots = new Map<string, { get: Accessor<RunState>; set: (s: RunState) => void }>();
+  /** Runs this tab asked to follow (the run view) and events runs it started: re-attached after a reconnect. */
+  const attached = new Set<string>();
+  const ownEvents = new Set<string>();
+  const startListeners = new Set<(runId: string, argv: string[]) => void>();
+  let socketOpen = false;
   const [editDefault, setEditDefault] = createSignal<"here" | "external">();
   let editDefaultLoad: Promise<"here" | "external"> | undefined;
   let navigate: ((to: string) => void) | undefined;
@@ -149,13 +161,17 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
   let everOpen = false;
   let stopped = true;
 
-  async function post<T>(path: string, body: unknown): Promise<T> {
+  const post = <T,>(path: string, body: unknown): Promise<T> => call<T>("POST", path, body);
+
+  async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
     let res: Response;
     try {
       res = await d.fetch(path, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${d.token() ?? ""}` },
-        body: JSON.stringify(body),
+        method,
+        headers: method === "GET"
+          ? { authorization: `Bearer ${d.token() ?? ""}` }
+          : { "content-type": "application/json", authorization: `Bearer ${d.token() ?? ""}` },
+        ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
       });
     } catch (e) {
       throw new ApiFailure("unreachable", `The server is not reachable (${(e as Error).message})`);
@@ -258,11 +274,12 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
   }
 
   /**
-   * Run a `dots` action (design D7). Resolves with the `finished` message (also for a failing
-   * command: look at `exit` and `report`). Rejects with `ApiFailure`: `busy` when another action is
-   * running (`notice` says so), `command-not-allowed`, `unreachable`. Updates `lastRun`.
+   * Start a `dots` action and return as soon as its run id is known (web-runs). Rejects like
+   * `run()`: `busy` (the error carries the running `runId`; `notice` says so),
+   * `command-not-allowed`, `unreachable`. Updates `lastRun`. A run of an events command (apply,
+   * upgrade, restore, todo check) also tells `onOwnRunStarted` listeners, which open its live view.
    */
-  async function run(argv: readonly string[]): Promise<Finished> {
+  async function startRun(argv: readonly string[]): Promise<{ runId: string }> {
     let started: { runId: string };
     try {
       started = await post<{ runId: string }>("/api/run", { argv });
@@ -274,12 +291,76 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
     if (lastRun()?.runId !== runId) {
       setLastRun({ runId, commandLine: commandLine(argv), running: true });
     }
+    if (usesEvents(argv)) {
+      ownEvents.add(runId);
+      for (const cb of [...startListeners]) cb(runId, [...argv]);
+    }
+    return started;
+  }
+
+  /**
+   * Run a `dots` action (design D7). Resolves with the `finished` message (also for a failing
+   * command: look at `exit` and `report`). Rejects with `ApiFailure`: `busy` when another action is
+   * running (`notice` says so), `command-not-allowed`, `unreachable`. Updates `lastRun`. A dropped
+   * WebSocket rejects a quick action, but not an events run: it outlives the page, so the waiter
+   * stays and resolves from the replay after the reconnect.
+   */
+  async function run(argv: readonly string[]): Promise<Finished> {
+    const { runId } = await startRun(argv);
     const done = finished.get(runId);
     if (done) {
       finished.delete(runId);
       return done;
     }
     return new Promise<Finished>((resolve, reject) => waiters.set(runId, { resolve, reject }));
+  }
+
+  /** `POST /api/run/<id>/stop` (web-runs R4). */
+  const stopRun = (runId: string): Promise<RunStopped> =>
+    post<RunStopped>(`/api/run/${encodeURIComponent(runId)}/stop`, {});
+  /** `GET /api/runs/active`. */
+  const activeRun = (): Promise<ActiveRun | null> => call<ActiveRun | null>("GET", "/api/runs/active");
+  /** `GET /api/runs/<id>`; rejects with `ApiFailure` code `run-not-found` (404) for an unknown run. */
+  const runSummary = (runId: string): Promise<RunSummary> =>
+    call<RunSummary>("GET", `/api/runs/${encodeURIComponent(runId)}`);
+
+  function slot(runId: string) {
+    let sl = runSlots.get(runId);
+    if (sl) return sl;
+    const [get, set] = createSignal<RunState>(initialRunState());
+    sl = { get, set };
+    runSlots.set(runId, sl);
+    while (runSlots.size > MAX_RUNS_KEPT) {
+      const oldest = [...runSlots.keys()].find((k) => k !== runId)!;
+      runSlots.delete(oldest);
+      attached.delete(oldest);
+      ownEvents.delete(oldest);
+    }
+    return sl;
+  }
+
+  /** The reactive state of run `runId`, folded from its `run` messages (broadcast and replays). */
+  const runState = (runId: string): Accessor<RunState> => slot(runId).get;
+
+  function sendRaw(msg: ClientMsg) {
+    if (socketOpen) socket?.send?.(JSON.stringify(msg));
+  }
+
+  /**
+   * Ask the server to replay run `runId` to this page and keep streaming it. Sent now when the
+   * socket is open, and again after every reconnect. The state resets on `started`, so a repeated
+   * attach is harmless.
+   */
+  function attach(runId: string) {
+    attached.add(runId);
+    slot(runId);
+    sendRaw({ type: "attach", runId });
+  }
+
+  /** Called with the run id when THIS tab starts an events run (the shell opens `/runs/<id>`). Returns the unsubscribe. */
+  function onOwnRunStarted(cb: (runId: string, argv: string[]) => void): () => void {
+    startListeners.add(cb);
+    return () => startListeners.delete(cb);
   }
 
   /** `GET /api/health`'s `editDefault`, fetched once; "here" when the server cannot say. */
@@ -339,6 +420,7 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
         notifyInvalidated();
         break;
       case "run":
+        slot(msg.runId).set(reduceRun(slot(msg.runId).get(), msg));
         if (msg.phase === "started") {
           setLastRun({ runId: msg.runId, commandLine: commandLine(msg.argv), running: true });
         } else if (msg.phase === "finished") {
@@ -359,7 +441,6 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
             if (finished.size > MAX_FINISHED_KEPT) finished.delete(finished.keys().next().value!);
           }
         }
-        // phase "event": used by web-runs, ignored here.
         break;
     }
   }
@@ -372,7 +453,11 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
       const reconnected = everOpen;
       everOpen = true;
       attempt = 0;
+      socketOpen = true;
       setConnection("open");
+      for (const id of new Set([...attached, ...(reconnected ? ownEvents : [])])) {
+        if (!runSlots.get(id)?.get().result) sendRaw({ type: "attach", runId: id });
+      }
       if (reconnected) {
         for (const e of entries.values()) {
           if (e.users > 0) void load(e);
@@ -390,13 +475,17 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
     };
     ws.onclose = () => {
       if (socket !== ws) return;
+      socketOpen = false;
       setConnection("closed");
       const lost = new ApiFailure("unreachable", "The server is not reachable");
       for (const [id, w] of waiters) {
+        // An events run outlives the page: keep waiting, the replay after the reconnect ends it.
+        if (ownEvents.has(id)) continue;
         waiters.delete(id);
         w.reject(lost);
       }
-      if (lastRun()?.running) setLastRun({ ...lastRun()!, running: false, headline: lost.message });
+      const last = lastRun();
+      if (last?.running && !ownEvents.has(last.runId)) setLastRun({ ...lastRun()!, running: false, headline: lost.message });
       if (!stopped) reconnectTimer = d.setTimeout(connect, d.backoff(attempt++));
     };
   }
@@ -404,6 +493,13 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
   return {
     query,
     run,
+    startRun,
+    stopRun,
+    activeRun,
+    runSummary,
+    runState,
+    attach,
+    onOwnRunStarted,
     openEditor,
     editRead,
     editWrite,
@@ -427,6 +523,7 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
     },
     stop() {
       stopped = true;
+      socketOpen = false;
       d.clearTimeout(reconnectTimer);
       const ws = socket;
       socket = undefined;
@@ -485,3 +582,6 @@ export const run: (argv: readonly string[]) => Promise<Finished> = client.run;
  * the server's error.
  */
 export const openEditor: (target: EditTarget, mode?: "here" | "external") => Promise<void> = client.openEditor;
+
+/** Start an action and get its run id as soon as the server has it (`run()` waits for the end). */
+export const startRun: (argv: readonly string[]) => Promise<{ runId: string }> = client.startRun;
