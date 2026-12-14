@@ -505,6 +505,10 @@ pub(crate) fn apply_inner_with(
 ) -> (Report, Vec<crate::lock_cmd::Written>) {
     let none = |r: Report| (r, Vec::new());
     let run_id = new_run_id();
+    if let Some(stream) = crate::events::global().filter(|_| ctx.opts.events) {
+        // Nothing is journaled by a dry run.
+        stream.started(command, (!a.dry_run).then_some(run_id.as_str()));
+    }
     let _ = ctx.dirs.ensure_all();
     // Only a real run takes the lock; `--dry-run` is `plan`.
     let acquired = if a.dry_run || held.is_some() {

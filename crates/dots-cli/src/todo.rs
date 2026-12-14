@@ -456,7 +456,7 @@ pub fn run(ctx: &Context, action: Option<&TodoAction>, refresh: bool) -> Report 
         Some(TodoAction::Done { id, note }) => close(ctx, id, ManualStatus::Done, note.clone()),
         Some(TodoAction::Skip { id }) => close(ctx, id, ManualStatus::Skipped, None),
         Some(TodoAction::Reopen { id }) => close(ctx, id, ManualStatus::Pending, None),
-        Some(TodoAction::Check) => check(ctx),
+        Some(TodoAction::Check { .. }) => check(ctx),
     }
 }
 

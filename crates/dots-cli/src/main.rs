@@ -13,6 +13,7 @@ mod context;
 mod doctor;
 mod eject;
 mod elevation;
+mod events;
 mod files_phase;
 mod handlers;
 mod history;

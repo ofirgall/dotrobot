@@ -2,17 +2,17 @@
 
 ## 1. Flag and plumbing
 
-- [ ] 1.1 Add `--events` (with `conflicts_with = "json"`) to `apply`, `upgrade`, `restore` and `todo check` in `dots-cli/src/cli.rs` and to their usage strings. Verify that `dots apply --events --json` and `dots status --events` exit 64, with tests in `crates/dots-cli/tests/events.rs`
-- [ ] 1.2 Carry `events` in the global options: force `no_input` and stderr `quiet`, and verify with a test that `dots apply --events` without `--yes` ends with `confirmation-required` and exit 1 without prompting
-- [ ] 1.3 Add `--events` to the completions for the four commands, and verify the completions golden tests are updated and pass
-- [ ] 1.4 Update the `cli-surface` signature rows in the compat baseline, and verify the `cli_contract` tests pass
+- [x] 1.1 Add `--events` (with `conflicts_with = "json"`) to `apply`, `upgrade`, `restore` and `todo check` in `dots-cli/src/cli.rs` and to their usage strings. Verify that `dots apply --events --json` and `dots status --events` exit 64, with tests in `crates/dots-cli/tests/events.rs`
+- [x] 1.2 Carry `events` in the global options: force `no_input` and stderr `quiet`, and verify with a test that `dots apply --events` without `--yes` ends with `confirmation-required` and exit 1 without prompting
+- [x] 1.3 Add `--events` to the completions for the four commands, and verify the completions golden tests are updated and pass
+- [x] 1.4 Update the `cli-surface` signature rows in the compat baseline, and verify the `cli_contract` tests pass
 
 ## 2. Event stream core
 
-- [ ] 2.1 `dots-cli/src/events.rs`: `EventStream` (`t_ms`, one line per event, flush, a mutex, drops the writer on a write error), with unit tests for line framing and for a failed write not panicking
-- [ ] 2.2 `started` as the first line and `result` (`report`, `exit`) as the last line through the final printer, including usage errors detected in `app.rs`. Verify with tests for a normal run, a usage error and `lock-busy` (exit 75)
-- [ ] 2.3 `Fanout` observer (callbacks and combined output sinks). Verify with a unit test that both children get every callback and every line
-- [ ] 2.4 ANSI stripping and the 4096-byte cut for `output` lines, sharing the stripper with the existing code, and verify with unit tests for colored and long lines
+- [x] 2.1 `dots-cli/src/events.rs`: `EventStream` (`t_ms`, one line per event, flush, a mutex, drops the writer on a write error), with unit tests for line framing and for a failed write not panicking
+- [x] 2.2 `started` as the first line and `result` (`report`, `exit`) as the last line through the final printer, including usage errors detected in `app.rs`. Verify with tests for a normal run, a usage error and `lock-busy` (exit 75)
+- [x] 2.3 `Fanout` observer (callbacks and combined output sinks). Verify with a unit test that both children get every callback and every line
+- [x] 2.4 ANSI stripping and the 4096-byte cut for `output` lines, sharing the stripper with the existing code, and verify with unit tests for colored and long lines
 
 ## 3. Mapping the Observer
 

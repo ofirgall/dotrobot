@@ -492,6 +492,20 @@ mod tests {
         assert_eq!(subs, ["why", "which"]);
         assert!(!complete(&v, &[""]).contains(&"__complete".to_string()));
         assert!(complete(&v, &["apply", "--dry"]).contains(&"--dry-run".to_string()));
+        for cmd in [
+            &["apply"][..],
+            &["upgrade"],
+            &["restore", "r-1"],
+            &["todo", "check"],
+        ] {
+            let mut w = cmd.to_vec();
+            w.push("--ev");
+            assert!(
+                complete(&v, &w).contains(&"--events".to_string()),
+                "{cmd:?} offers --events"
+            );
+        }
+        assert!(!complete(&v, &["status", "--ev"]).contains(&"--events".to_string()));
         assert_eq!(
             complete(&v, &["completions", ""]),
             ["bash", "zsh", "fish", "pwsh"]
