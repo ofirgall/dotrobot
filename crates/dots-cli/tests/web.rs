@@ -245,6 +245,72 @@ mod launcher {
         assert_eq!(tail, ["--home", tmp.path().to_str().unwrap()]);
     }
 
+    /// Writes `<home>/.config/dots/ui.toml`, where `--home <home>` makes dots look for it.
+    fn write_ui_toml(home: &Path, text: &str) {
+        let dir = home.join(".config/dots");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("ui.toml"), text).unwrap();
+    }
+
+    fn flag_value<'a>(argv: &[&'a str], flag: &str) -> Option<&'a str> {
+        argv.iter().position(|a| *a == flag).map(|at| argv[at + 1])
+    }
+
+    #[test]
+    fn edit_default_is_passed_and_editor_only_when_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out_dir = tempfile::tempdir().unwrap();
+        let (_bun, path) = fake_bun("1.4.0");
+        let out = launch(tmp.path(), &path, out_dir.path(), &["--no-open"]);
+        if !bundled(&out) {
+            return;
+        }
+        let argv = fs::read_to_string(out_dir.path().join("argv")).unwrap();
+        let argv: Vec<&str> = argv.lines().collect();
+        assert_eq!(flag_value(&argv, "--edit-default"), Some("here"));
+        assert!(!argv.contains(&"--editor"), "{argv:?}");
+    }
+
+    #[test]
+    fn the_web_table_of_ui_toml_reaches_the_server_before_the_separator() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out_dir = tempfile::tempdir().unwrap();
+        let (_bun, path) = fake_bun("1.4.0");
+        write_ui_toml(
+            tmp.path(),
+            "[web]\nedit = \"external\"\neditor = \"code --wait\"\n",
+        );
+        let out = launch(tmp.path(), &path, out_dir.path(), &["--no-open"]);
+        if !bundled(&out) {
+            return;
+        }
+        let argv = fs::read_to_string(out_dir.path().join("argv")).unwrap();
+        let argv: Vec<&str> = argv.lines().collect();
+        assert_eq!(flag_value(&argv, "--edit-default"), Some("external"));
+        assert_eq!(flag_value(&argv, "--editor"), Some("code --wait"));
+        let sep = argv.iter().position(|a| *a == "--").unwrap();
+        assert!(argv.iter().position(|a| *a == "--editor").unwrap() < sep);
+        assert!(argv.iter().position(|a| *a == "--edit-default").unwrap() < sep);
+    }
+
+    #[test]
+    fn an_invalid_web_value_warns_with_file_and_line_and_keeps_the_default() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out_dir = tempfile::tempdir().unwrap();
+        let (_bun, path) = fake_bun("1.4.0");
+        write_ui_toml(tmp.path(), "[web]\nedit = \"vim\"\n");
+        let out = launch(tmp.path(), &path, out_dir.path(), &["--no-open"]);
+        if !bundled(&out) {
+            return;
+        }
+        assert_eq!(out.status.code(), Some(0), "{}", stderr_of(&out));
+        let text = stderr_of(&out);
+        assert!(text.contains("ui.toml:2"), "{text}");
+        let argv = fs::read_to_string(out_dir.path().join("argv")).unwrap();
+        let argv: Vec<&str> = argv.lines().collect();
+        assert_eq!(flag_value(&argv, "--edit-default"), Some("here"));
+    }
+
     /// A health endpoint on 127.0.0.1 that answers `GET /api/health` for `token` with `version`
     /// and refuses anything else with 401; collects the requests it saw.
     fn health_server(token: &str, version: &str) -> (u16, Arc<Mutex<Vec<String>>>) {

@@ -404,6 +404,8 @@ The keys that affect the output of every command are `color`, `icons`, `theme`, 
 | `[keys]` | action = key | see below | rebind actions |
 | `[cache] installed` | duration | `15m` | how long installed versions are reused |
 | `[cache] latest` | duration | `6h` | how long latest versions are reused |
+| `[web] edit` | `"here"`, `"external"` | `"here"` | what the Edit button in `dots web` does: edit in the page, or open your editor |
+| `[web] editor` | command | system default app for text files | the external editor for `dots web`; the file path is added as the last argument (no shell; `$EDITOR` is not used) |
 
 A previewer that is not on `PATH`, or that fails, falls back to the built-in renderer, and the
 status bar of `dots ui` says so. `[cache]` applies to the CLI too (`status`, `outdated`).

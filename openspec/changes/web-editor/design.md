@@ -10,14 +10,18 @@ See proposal.md for motivation. This change builds on contracts fixed by `web-fo
 
 The shapes of the hook and the endpoints stay. This change implements them.
 
-### Cross-change assumptions
+### Cross-change contract (`cli-edit` as merged)
 
-These match the artifacts of `cli-edit` (its design and `source-editing` spec). Task 1.1 re-checks them against that change as merged:
+Checked in task 1.1 against the real binary; the captured outputs are in `web/test/fixtures/edit/*.json` (`read`, `read-missing-override`, `read-followed`, `read-repo-broken`, `read-override-repo-broken`, `write-success`, `write-create`, `write-conflict`, `write-followed`).
 
-- `dots edit <target> --json` returns `data: {target, kind, path, exists, read_only, language, content, sha}`. `language` is `toml | markdown | json | yaml | text`. When `exists` is false, `sha` is null and `content` is the scaffold (nothing is written). `read_only` is true for items of a followed upstream; writing them is refused with `edit-followed-item`, whose hint names the override address to edit instead.
-- `dots edit <target> --write --expect <sha> --json` reads the new content from stdin. It refuses with error code `edit-conflict`, and then `data.current_sha` holds the sha on disk (the client re-reads to get the content). On success it returns `data: {path, written, created, sha, valid, diagnostics: [{severity, code, message, line, col}]}`. Other refusals: `edit-not-text`, `edit-too-large` (over 1 MiB), `edit-ambiguous-target` (settled with `--kind`).
-- Creating a file uses `--expect none` ("the file must not exist yet"). Writing to a path the target does not resolve to is impossible by construction.
-- Targets: `<pkg>`, `<pkg>:<relpath>`, a bundle name, an override address, a todo id, `machine`. These are the same strings the panels pass to `openEditor`.
+- **Read:** `dots edit <target> [--kind K] --json` returns `data: {target, kind, path, exists, read_only, language, content, sha}`. `kind` is `package | file | bundle | override | todo | machine` (the same names `--kind` takes). `language` is `toml | markdown | json | yaml | text`. When `exists` is false, `sha` is null and `content` is the scaffold (nothing is written). `read_only` is true for items of a followed upstream.
+- **Write:** `dots edit <target> [--kind K] --write --expect <sha|none> --json` reads the new content from stdin. On success (exit 0) `data` is the read fields **without `content`**, plus `{written, created, valid, diagnostics: [{severity, code, message, line, col}]}`, where `sha` is the new sha. Diagnostics never turn a success into a failure.
+- **Conflict:** exit 1, `ok: false`, error code `edit-conflict`, `data: {target, kind, path, current_sha}`. There is no content: the client re-reads to get it. The server passes this through as HTTP 200 data (the exit code is in the answer).
+- **Other refusals** (exit 1, `data: {}`, error in `errors[0]`): `edit-followed-item` (hint: `Run \`dots edit pkg:<name>\` instead...`; for writes and for opening an editor), `edit-unknown-target`, `edit-ambiguous-target` (settled with `--kind`), `edit-outside-target`, `edit-not-text`, `edit-too-large` (over 1 MiB), and `edit-repo-broken`. A missing `--expect` with `--write` is a usage error (exit 64).
+- **A repo that does not load (cli-edit D10):** package, `<pkg>:<relpath>`, bundle and `machine` targets resolve from the folders, so a read works and carries the load errors as `warnings`, and a write works (its `valid` and `diagnostics` come from the lint after the write, so fixing the file gives `valid: true`). Override and todo targets fail with `edit-repo-broken`, whose hint names the first load error; the load errors follow it in `errors`. The page can therefore fix a broken `package.toml`.
+- Creating a file uses `--expect none`. Writing to a path the target does not resolve to is impossible by construction.
+- **Targets:** `<pkg>`, `<pkg>:<relpath>`, a bundle name, an override address, a todo id `<pkg>/<id>`, `machine`; the same strings the panels pass to `openEditor`.
+- **Superseded:** `cli-edit` D9 had "Open in editor" run bare `dots edit <t>` with `VISUAL` set to a waiting editor command. This change does not do that (E1, E2): the server gets the path from `--json`, scaffolds a missing file itself with `--expect none`, and spawns the editor itself, so the editor does not need to wait.
 
 ## Goals / Non-Goals
 
@@ -35,15 +39,19 @@ These match the artifacts of `cli-edit` (its design and `source-editing` spec). 
 
 ### E1. Server endpoints (`server/edit.ts`)
 
-- `POST /api/edit/read {target}` runs `dots edit <target> --json` and returns the report.
-- `POST /api/edit/write {target, content, expect}` runs `dots edit <target> --write --expect <sha|none> --json` with `content` on stdin, and returns the report. A conflict is a normal report with error `edit-conflict`, passed through with HTTP 200 so the client handles it as data.
-- `POST /api/edit/open {target}` runs `dots edit <target> --json` to get `path` (never a path from the client). If `exists` is false, it first creates the file with the returned scaffold through `dots edit <target> --write --expect none --json`, so dots stays the only writer and a non-waiting GUI editor cannot lose the scaffold. Then it spawns the external editor detached. A `read_only` target is refused with the override hint.
-- Allowlist patterns: `edit <target> --json` and `edit <target> --write --expect <sha|none> --json`, each optionally with `--kind <kind>`. The target must match the target grammar: no leading `-`, no NUL, at most 512 bytes. Bare `dots edit <target>`, the terminal mode, is never run by the server because it has no terminal.
-- Saves do not take the D7 run lock: a save is a file write that dots guards with `--expect`, not an apply, so it can happen while a run is active. The server does serialize writes to the same target.
+All three take JSON bodies; the client never sends argv. The server builds the `dots` argv itself from `{target, kind?, expect?}`.
+
+- `POST /api/edit/read {target, kind?}` runs `dots edit <target> [--kind K] --json` and answers `{exit, report}`.
+- `POST /api/edit/write {target, content, expect, kind?}` runs `dots edit <target> [--kind K] --write --expect <sha|none> --json` with `content` on stdin, and answers `{exit, report}`. A conflict is HTTP 200 with `report.ok = false` and error `edit-conflict`, so the client handles it as data. `--write` always comes with `--expect`, which must be 64 lowercase hex characters or `none` (else 400 `bad-request`).
+- `POST /api/edit/open {target, kind?}` runs `dots edit <target> --json` to get `path` (never a path from the client). If `exists` is false, it first creates the file with the returned scaffold through `--write --expect none`, so dots stays the only writer and a non-waiting GUI editor cannot lose the scaffold. Then it spawns the external editor detached and answers `{path, created}`. A `read_only` target is refused with `edit-followed-item` (409) carrying dots' hint; a spawn failure or a non-zero exit within 1 s is `editor-failed` naming the command.
+- **Target grammar:** a string, no leading `-`, no NUL, at most 512 bytes; otherwise 400 `bad-target`. `kind` is one of the six kinds or absent.
+- **Allowlist (defense in depth):** `EDIT_READ` and `EDIT_WRITE` patterns in `server/dots.ts`: `edit <target> --json` and `edit <target> --write --expect <v> --json`, each optionally with `--kind <kind>`. The built argv is checked against them before running. Bare `dots edit <target>`, the terminal mode, is never run by the server because it has no terminal.
+- Saves do not take the D7 run lock: a save is a file write that dots guards with `--expect`, not an apply, so it can happen while a run is active. The server serializes writes to the same target. A successful write marks the query cache stale and publishes `invalidate: "all"` (the watcher does too, but nothing relies on it).
+- `GET /api/health` gains `editDefault: "here" | "external"`, from the `--edit-default` argument.
 
 ### E2. External editor
 
-- `dots web` reads `[web]` from `ui.toml` with `dots-ui`'s `UiConfig` (the lenient parser, so problems are warnings) and passes `--edit-default here|external` and `--editor <cmd>` to the server. The server never reads `ui.toml` itself.
+- `dots web` reads `[web]` from `ui.toml` with `dots-ui`'s `UiConfig` (the lenient parser, so problems are warnings) and passes `--edit-default here|external` and `--editor <cmd>` (only when set, before the `--`) to the server. The server never reads `ui.toml` itself.
 - The command is split with shell-word rules (no shell is run), and the path is appended as the last argument. With no `editor` set, the default is `open -t <path>` on macOS (default text editor), `xdg-open <path>` on Linux, and `cmd /c start "" <path>` on Windows.
 - `$VISUAL` and `$EDITOR` are not used by default. They usually name terminal editors, which can't open without a terminal. Users of GUI editors set `[web] editor`.
 - If the spawn fails, or the process exits non-zero within 1 s, the page reports `editor-failed` with the command. A detached GUI editor that keeps running counts as success.
@@ -89,7 +97,7 @@ CodeMirror injects its styles through `style-mod`. That uses constructable style
 
 ## Risks / Trade-offs
 
-- [The `cli-edit` shapes differ from the assumptions above] → Task 1.1 checks them first. Only `server/edit.ts` and `app/edit/model.ts` depend on them.
+- [The `cli-edit` shapes differ from the contract above] → Task 1.1 checked them against the real binary. Only `server/edit.ts` and `app/edit/model.ts` depend on them.
 - [Coarse invalidation re-reads the open file on unrelated changes] → It's one cheap `dots edit --json` call, and the sha comparison makes it a no-op.
 - [The `open -t` / `xdg-open` default may pick an app the user doesn't want] → Set `[web] editor`. The README documents it.
 - [Users expect `$EDITOR` to be honored] → Documented. A terminal editor can't run without a terminal, which is exactly why the in-page editor exists.

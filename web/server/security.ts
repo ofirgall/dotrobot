@@ -18,11 +18,26 @@ export function tokenEquals(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function csp(port: number): string {
+/** A fresh per-response nonce: 144 random bits, base64. */
+export function newNonce(): string {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString("base64");
+}
+
+/** Put `<meta name="csp-nonce" content="...">` into an HTML document, first thing in `<head>`. */
+export function injectNonce(html: string, nonce: string): string {
+  const meta = `<meta name="csp-nonce" content="${nonce}">`;
+  const head = /<head(\s[^>]*)?>/i.exec(html);
+  if (head) return html.slice(0, head.index + head[0].length) + meta + html.slice(head.index + head[0].length);
+  const doc = /<html(\s[^>]*)?>/i.exec(html);
+  if (doc) return html.slice(0, doc.index + doc[0].length) + "<head>" + meta + "</head>" + html.slice(doc.index + doc[0].length);
+  return meta + html;
+}
+
+export function csp(port: number, nonce?: string): string {
   return [
     "default-src 'self'",
     "script-src 'self'",
-    "style-src 'self'",
+    nonce ? `style-src 'self' 'nonce-${nonce}'` : "style-src 'self'",
     "img-src 'self' data:",
     `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}`,
     "frame-ancestors 'none'",
@@ -31,11 +46,11 @@ export function csp(port: number): string {
   ].join("; ");
 }
 
-/** Headers of HTML responses (index.html and the SPA fallback). */
-export function htmlHeaders(port: number): Record<string, string> {
+/** Headers of HTML responses (index.html and the SPA fallback); `nonce` is added to `style-src`. */
+export function htmlHeaders(port: number, nonce?: string): Record<string, string> {
   return {
     "content-type": "text/html; charset=utf-8",
-    "content-security-policy": csp(port),
+    "content-security-policy": csp(port, nonce),
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
   };

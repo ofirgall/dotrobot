@@ -115,6 +115,22 @@ fn launch(
     if !no_open {
         cmd.arg("--open");
     }
+    // `[web]` from ui.toml: the server never reads the file itself. Problems are warnings and
+    // the defaults stay (the lenient parser keeps every valid key).
+    let (ui_cfg, problems) = dots_ui::load_config(&ctx.dirs);
+    for d in &problems {
+        eprintln!("warning: {}", d.message);
+    }
+    cmd.args([
+        "--edit-default",
+        match ui_cfg.web.edit {
+            dots_ui::WebEditMode::Here => "here",
+            dots_ui::WebEditMode::External => "external",
+        },
+    ]);
+    if let Some(editor) = &ui_cfg.web.editor {
+        cmd.arg("--editor").arg(editor);
+    }
     cmd.arg("--");
     if let Some(home) = &ctx.opts.home {
         cmd.arg("--home").arg(home);

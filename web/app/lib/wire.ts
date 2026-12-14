@@ -38,7 +38,48 @@ export type RunStarted = { runId: string };
 export type RunBusy = { code: "busy"; runId: string };
 
 /** `GET /api/health` answer. */
-export type Health = { version: string; dots: string };
+export type Health = { version: string; dots: string; editDefault: "here" | "external" };
+
+/** What `dots edit --kind` takes. */
+export type EditKind = "package" | "file" | "bundle" | "override" | "todo" | "machine";
+
+/** `POST /api/edit/read` request. Answer: `EditAnswer`. */
+export type EditReadRequest = { target: string; kind?: EditKind };
+/**
+ * `POST /api/edit/write` request. `expect` is the sha the client read (64 lowercase hex) or
+ * `none` ("the file must not exist yet"). Answer: `EditAnswer`; a conflict is HTTP 200 with
+ * `report.ok = false` and error `edit-conflict`.
+ */
+export type EditWriteRequest = { target: string; content: string; expect: string; kind?: EditKind };
+/** `POST /api/edit/open` request. Answer, 200: `EditOpened`; errors are `ApiError` (`edit-followed-item`, `editor-failed`, ...). */
+export type EditOpenRequest = { target: string; kind?: EditKind; mode?: "here" | "external" };
+/** The exit code of `dots edit` and its report (`dots/edit@1`). */
+export type EditAnswer = { exit: number; report: Report };
+export type EditOpened = { path: string; created: boolean };
+
+/** `data` of a `dots/edit@1` read, as saved in `test/fixtures/edit/`. */
+export type EditFile = {
+  target: string;
+  kind: EditKind;
+  path: string;
+  exists: boolean;
+  read_only: boolean;
+  language: "toml" | "markdown" | "json" | "yaml" | "text";
+  content: string;
+  /** Lowercase hex SHA-256 of the bytes; null when the file does not exist. */
+  sha: string | null;
+};
+export type EditDiagnostic = { severity: string; code: string; message: string; line?: number; col?: number };
+/** `data` of a successful write: the read fields without `content`, and the lint feedback. */
+export type EditWritten = Omit<EditFile, "content" | "sha"> & {
+  sha: string;
+  written: boolean;
+  created: boolean;
+  valid: boolean;
+  diagnostics: EditDiagnostic[];
+};
+/** `data` of an `edit-conflict` error. */
+export type EditConflict = { target: string; kind: EditKind; path: string; current_sha: string };
 
 /** WebSocket `/ws`, server to client. */
 export type ServerMsg =

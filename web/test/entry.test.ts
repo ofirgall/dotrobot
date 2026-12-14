@@ -43,7 +43,7 @@ describe("entry point", () => {
     expect(statSync(record).mode & 0o777).toBe(0o600);
 
     const health = await fetch(`http://127.0.0.1:${port}/api/health`, { headers: { authorization: `Bearer ${TOKEN}` } });
-    expect(await health.json()).toEqual({ version: "1.2.3", dots: fx.fake });
+    expect(await health.json()).toEqual({ version: "1.2.3", dots: fx.fake, editDefault: "here" });
     expect((await fetch(`http://127.0.0.1:${port}/api/health`)).status).toBe(401);
 
     proc.kill("SIGINT");

@@ -1,0 +1,16 @@
+{
+  "data": {
+    "content": "schema = 1\nname = \"ghostty\"\n",
+    "exists": true,
+    "kind": "package",
+    "language": "toml",
+    "path": "/tmp/dots-fixture/repo/packages/term/ghostty/package.toml",
+    "read_only": false,
+    "sha": "8f75d436b3839b376a229b20d157256471b4f020bcfc623c1669145a5203d401",
+    "target": "ghostty"
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/edit@1",
+  "warnings": []
+}

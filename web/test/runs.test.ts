@@ -67,12 +67,12 @@ describe("run API", () => {
 });
 
 describe("edit API", () => {
-  test("open, read and write answer 501 edit-not-available", async () => {
+  test("a body without a valid target is 400 bad-target (the stub is gone; see edit.test.ts)", async () => {
     s = await start();
     for (const p of ["open", "read", "write"]) {
       const r = await s.post(`/api/edit/${p}`, {});
-      expect(r.status).toBe(501);
-      expect(await r.json()).toMatchObject({ code: "edit-not-available" });
+      expect(r.status).toBe(400);
+      expect(await r.json()).toMatchObject({ code: "bad-target" });
     }
   });
 });

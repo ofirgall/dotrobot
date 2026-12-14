@@ -1,0 +1,19 @@
+{
+  "data": {
+    "current_sha": "1746fede2a0386cd3d14cb64de9d5ee94d55983e5e2550001808e659bbeb85da",
+    "kind": "package",
+    "path": "/tmp/dots-fixture/repo/packages/term/ghostty/package.toml",
+    "target": "ghostty"
+  },
+  "errors": [
+    {
+      "code": "edit-conflict",
+      "hint": "Nothing was written. Read it again (the current sha is in the data), then merge and retry.",
+      "message": "ghostty changed on disk since it was read",
+      "provenance": []
+    }
+  ],
+  "ok": false,
+  "schema": "dots/edit@1",
+  "warnings": []
+}

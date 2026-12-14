@@ -181,6 +181,16 @@ dots web --no-open        # print the address and leave the browser alone
 
 Requirements: [Bun](https://bun.sh) 1.2 or newer on your `PATH`. Only `dots web` needs it; without it the command stops with `bun-missing` and says how to install Bun (`bun-too-old` names the version it found). The page itself is inside the `dots` binary. When you build `dots` from source, the build packs it if Bun is installed; set `DOTS_WEB_SKIP=1` to leave it out (then `dots web` reports `web-not-built`). `dots web` has no `--json` output: use `dots status --json` for the data.
 
+Editing: every Edit button offers **Edit here** (an editor in the page, saved through `dots edit`) and **Open in editor**. Set which one the button does, and your editor, in `~/.config/dots/ui.toml`:
+
+```toml
+[web]
+edit = "here"            # or "external": the Edit button opens your editor instead
+editor = "code"          # the command for Open in editor; the file path is added last
+```
+
+Without `editor`, Open in editor uses the system's default app for text files (`open -t` on macOS, `xdg-open` on Linux). `$EDITOR` and `$VISUAL` are not used: they usually name terminal editors, which cannot open without a terminal, and that is what Edit here is for. The editor command does not need to wait for the window to close (no `--wait`), because `dots web` creates a missing file from its scaffold before starting it. The command is split into words like a shell would, but no shell runs, so quote arguments with spaces and do not expect `~` or `$VAR` expansion.
+
 How it is kept private:
 
 - The server listens on `127.0.0.1` only. Requests whose `Host` or `Origin` is not that address are refused, so another site you have open cannot talk to it.

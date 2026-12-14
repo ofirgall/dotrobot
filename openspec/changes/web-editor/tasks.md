@@ -2,20 +2,20 @@
 
 ## 1. Align with the CLI change
 
-- [ ] 1.1 Read the merged `cli-edit` spec and update the response shapes, error codes and target grammar in `design.md` (Cross-change assumptions) to match. Verify by running `dots edit <pkg> --json` and a conflicting `--write` against a fixture repo, and saving both outputs as `web/test/fixtures/edit/*.json`
+- [x] 1.1 Read the merged `cli-edit` spec and update the response shapes, error codes and target grammar in `design.md` (Cross-change assumptions) to match. Verify by running `dots edit <pkg> --json` and a conflicting `--write` against a fixture repo, and saving both outputs as `web/test/fixtures/edit/*.json`
 
 ## 2. Preferences
 
-- [ ] 2.1 Accept the `[web]` table (`edit = here|external`, `editor = <command>`) in `dots-ui`'s `UiConfig`, reporting invalid values with file and line and falling back to defaults. Verify with unit tests for valid, unknown-key and invalid-value cases
-- [ ] 2.2 Pass `--edit-default` and `--editor` from `dots web` to the server, and verify with the fake-`bun` launcher test that both arguments are passed
-- [ ] 2.3 Document `[web] edit` and `editor` in the README's `ui.toml` section, including why `$EDITOR` is not used, and verify the example parses with `UiConfig`
+- [x] 2.1 Accept the `[web]` table (`edit = here|external`, `editor = <command>`) in `dots-ui`'s `UiConfig`, reporting invalid values with file and line and falling back to defaults. Verify with unit tests for valid, unknown-key and invalid-value cases
+- [x] 2.2 Pass `--edit-default` and `--editor` from `dots web` to the server, and verify with the fake-`bun` launcher test that both arguments are passed
+- [x] 2.3 Document `[web] edit` and `editor` in the README's `ui.toml` section, including why `$EDITOR` is not used, and verify the example parses with `UiConfig`
 
 ## 3. Server
 
-- [ ] 3.1 Implement `POST /api/edit/read` and `/write` on `dots edit` (content on stdin, conflict passed through as data, writes to the same target serialized). Verify with bun tests against a fake `dots` for success, conflict and create (`--expect none`), and followed-item refusal
-- [ ] 3.2 Add allowlist patterns for `edit <target> --json` and `edit <target> --write --expect <sha|none> --json`, plus the target grammar (no leading `-`, no NUL, at most 512 bytes). Verify with bun tests that `edit --help`, `edit -x` and bare `edit <t>` are refused
-- [ ] 3.3 Implement `POST /api/edit/open`: get the path from `dots edit --json`, create a missing file from its scaffold with `--write --expect none` first, refuse `read_only` targets with the override hint, split the editor command without a shell, use the per-OS default when it is unset, spawn detached, and report `editor-failed` on a spawn error or a non-zero exit within 1 s. Verify with bun tests using a fake editor script (success, missing binary, immediate exit 1, missing override created before opening, followed item refused)
-- [ ] 3.4 Add the per-response CSP nonce for styles in `security.ts` and inject it as `<meta name="csp-nonce">` into `index.html`. Verify with a bun test that two responses carry different nonces and `script-src` is unchanged
+- [x] 3.1 Implement `POST /api/edit/read` and `/write` on `dots edit` (content on stdin, conflict passed through as data, writes to the same target serialized). Verify with bun tests against a fake `dots` for success, conflict and create (`--expect none`), and followed-item refusal
+- [x] 3.2 Add allowlist patterns for `edit <target> --json` and `edit <target> --write --expect <sha|none> --json`, plus the target grammar (no leading `-`, no NUL, at most 512 bytes). Verify with bun tests that `edit --help`, `edit -x` and bare `edit <t>` are refused
+- [x] 3.3 Implement `POST /api/edit/open`: get the path from `dots edit --json`, create a missing file from its scaffold with `--write --expect none` first, refuse `read_only` targets with the override hint, split the editor command without a shell, use the per-OS default when it is unset, spawn detached, and report `editor-failed` on a spawn error or a non-zero exit within 1 s. Verify with bun tests using a fake editor script (success, missing binary, immediate exit 1, missing override created before opening, followed item refused)
+- [x] 3.4 Add the per-response CSP nonce for styles in `security.ts` and inject it as `<meta name="csp-nonce">` into `index.html`. Verify with a bun test that two responses carry different nonces and `script-src` is unchanged
 
 ## 4. Client editor
 
