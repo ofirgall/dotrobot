@@ -42,6 +42,8 @@
 //! A script package is "installed" while `$HOME/<name>.ver` exists.
 #![cfg_attr(not(unix), allow(dead_code, unused_imports))] // helpers of unix-only tests
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -546,6 +548,7 @@ fn todo_check_events_emit_check_done_per_action() {
     manual(&b, "no", "title: B\ncheck: 'test -f $HOME/never'");
     write(&b.home.join("granted"), "");
     let o = run(&b, &["todo", "check", "--events"]);
+    common::validate_lines(&o.stdout);
     let l: Vec<Value> = o
         .stdout
         .lines()

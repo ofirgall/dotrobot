@@ -1,4 +1,6 @@
 use std::fs;
+mod common;
+
 use std::process::Command;
 
 use dots_files::{FilesCtx, LayerSrc, Mode, ResolvedFile, apply, plan};
@@ -75,6 +77,7 @@ fn restore_events_stream_started_then_the_restore_document() {
         .output()
         .unwrap();
     assert_eq!(ev.status.code(), Some(0));
+    common::validate_lines(&String::from_utf8_lossy(&ev.stdout));
     let lines: Vec<serde_json::Value> = String::from_utf8_lossy(&ev.stdout)
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())

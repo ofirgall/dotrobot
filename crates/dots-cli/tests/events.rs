@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+mod common;
+use common::validate_lines;
+
 struct Box_ {
     tmp: tempfile::TempDir,
     home: PathBuf,
@@ -96,22 +99,38 @@ fn wait_for(p: &Path) {
     }
 }
 
-/// Every stdout line parsed; each must be an object with `event` and `t_ms`.
+/// Every stdout line parsed and validated against the events schema.
 fn events(o: &Out) -> Vec<Value> {
     assert!(
         o.stdout.ends_with('\n') || o.stdout.is_empty(),
         "{}",
         o.stdout
     );
+    validate_lines(&o.stdout);
     o.stdout
         .lines()
-        .map(|l| {
-            let v: Value = serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}"));
-            assert!(v["event"].is_string(), "{l}");
-            assert!(v["t_ms"].is_u64(), "{l}");
-            v
-        })
+        .map(|l| serde_json::from_str(l).unwrap())
         .collect()
+}
+
+/// The example stream in `docs/events.md` validates too.
+#[test]
+fn the_documented_example_stream_validates() {
+    let doc = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/events.md"),
+    )
+    .unwrap();
+    let block = doc
+        .split("```jsonl\n")
+        .nth(1)
+        .and_then(|r| r.split("```").next())
+        .expect("a ```jsonl block in docs/events.md");
+    assert!(block.lines().count() >= 3);
+    validate_lines(block);
+    let first = block.lines().next().unwrap();
+    let last = block.lines().last().unwrap();
+    assert!(first.contains("\"event\":\"started\""));
+    assert!(last.contains("\"event\":\"result\""));
 }
 
 #[test]

@@ -33,8 +33,8 @@
 
 ## 6. Schema and docs
 
-- [ ] 6.1 Generate `schemas/dots-events.schema.json` from `dots-core/src/commands.rs` (`oneOf` over the events, additive fields, `result.report` referencing the command schemas). Verify that the schema-sync test passes and that every line of the test runs in groups 2–5 validates
-- [ ] 6.2 Document `--events` (the event table, framing, versioning rules, interrupt) in the README or `docs/`, and verify the example stream in the docs validates against the schema
+- [x] 6.1 Generate `schemas/dots-events.schema.json` from `dots-core/src/commands.rs` (`oneOf` over the events, additive fields, `result.report` referencing the command schemas). Verify that the schema-sync test passes and that every line of the test runs in groups 2–5 validates
+- [x] 6.2 Document `--events` (the event table, framing, versioning rules, interrupt) in the README or `docs/`, and verify the example stream in the docs validates against the schema
 
 ## Workflow follow-up
 

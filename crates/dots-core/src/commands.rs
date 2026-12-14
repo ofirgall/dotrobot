@@ -1787,6 +1787,284 @@ pub fn schema_text(command: &str) -> String {
     s
 }
 
+/// File name of the `--events` stream schema.
+pub const EVENTS_SCHEMA_FILE: &str = "dots-events.schema.json";
+
+pub fn events_schema_text() -> String {
+    let mut s = serde_json::to_string_pretty(&events_schema()).expect("schema serializes");
+    s.push('\n');
+    s
+}
+
+/// JSON Schema of one line of the `--events` stream (`dots/events@1`): a `oneOf` over the event
+/// objects, discriminated by `event`. Every event is open (`additionalProperties: true`) so
+/// fields can be added within `@1`.
+pub fn events_schema() -> Value {
+    let int = json!({ "type": "integer", "minimum": 0 });
+    let string = json!({ "type": "string" });
+    let nullable_string = json!({ "type": ["string", "null"] });
+    let boolean = json!({ "type": "boolean" });
+    let strings = json!({ "type": "array", "items": { "type": "string" } });
+    let diagnostic = json!({ "type": "object" });
+    // One event: `event` const, `t_ms`, the required fields and the optional ones.
+    let ev = |name: &str, required: &[&str], props: Vec<(&str, Value)>| -> Value {
+        let mut properties = serde_json::Map::new();
+        properties.insert("event".into(), json!({ "const": name }));
+        properties.insert("t_ms".into(), int.clone());
+        for (k, v) in props {
+            properties.insert(k.into(), v);
+        }
+        let mut req: Vec<&str> = vec!["event", "t_ms"];
+        req.extend(required);
+        json!({
+            "title": name,
+            "type": "object",
+            "required": req,
+            "properties": properties,
+            "additionalProperties": true
+        })
+    };
+    let mut report_options: Vec<Value> = ["apply", "upgrade", "restore", "todo"]
+        .iter()
+        .map(|c| json!({ "$ref": schema_file_name(c) }))
+        .collect();
+    // Every other command (a usage error, or a failure before the command ran) answers with
+    // the plain envelope.
+    report_options.push(json!({
+        "type": "object",
+        "required": ["schema", "ok", "data", "warnings", "errors"],
+        "properties": {
+            "schema": { "type": "string", "pattern": "^dots/[a-z-]+@[0-9]+$" },
+            "ok": { "type": "boolean" },
+            "data": { "type": "object" },
+            "warnings": { "type": "array", "items": diagnostic },
+            "errors": { "type": "array", "items": diagnostic }
+        }
+    }));
+    let events = vec![
+        ev(
+            "started",
+            &["schema", "command", "run_id", "dots_version"],
+            vec![
+                ("schema", json!({ "const": "dots/events@1" })),
+                ("command", string.clone()),
+                ("run_id", nullable_string.clone()),
+                ("dots_version", string.clone()),
+            ],
+        ),
+        ev(
+            "planned",
+            &[
+                "batches", "files", "settings", "services", "shims", "hooks", "sudo", "packages",
+            ],
+            vec![
+                ("batches", int.clone()),
+                ("files", int.clone()),
+                ("settings", int.clone()),
+                ("services", int.clone()),
+                ("shims", int.clone()),
+                ("hooks", int.clone()),
+                ("sudo", int.clone()),
+                ("packages", strings.clone()),
+            ],
+        ),
+        ev(
+            "batch-started",
+            &[
+                "step",
+                "provider",
+                "instance",
+                "packages",
+                "interactive",
+                "sudo",
+            ],
+            vec![
+                ("step", string.clone()),
+                ("provider", string.clone()),
+                ("instance", nullable_string.clone()),
+                ("packages", strings.clone()),
+                ("interactive", boolean.clone()),
+                ("sudo", boolean.clone()),
+            ],
+        ),
+        ev(
+            "output",
+            &["step", "line"],
+            vec![
+                ("step", string.clone()),
+                ("line", string.clone()),
+                ("truncated", boolean.clone()),
+            ],
+        ),
+        ev(
+            "batch-finished",
+            &["step", "results"],
+            vec![
+                ("step", string.clone()),
+                (
+                    "results",
+                    json!({
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["package", "action", "from", "to", "state", "dur_ms"],
+                            "properties": {
+                                "package": string.clone(),
+                                "action": string.clone(),
+                                "from": nullable_string.clone(),
+                                "to": nullable_string.clone(),
+                                "state": string.clone(),
+                                "error": string.clone(),
+                                "log": string.clone(),
+                                "dur_ms": int.clone()
+                            },
+                            "additionalProperties": true
+                        }
+                    }),
+                ),
+            ],
+        ),
+        ev(
+            "phase-started",
+            &["phase", "total"],
+            vec![
+                (
+                    "phase",
+                    json!({ "enum": ["files", "settings", "services"] }),
+                ),
+                ("total", int.clone()),
+            ],
+        ),
+        ev(
+            "file-done",
+            &["step", "package", "dst", "kind", "ok", "dur_ms"],
+            vec![
+                ("step", string.clone()),
+                ("package", string.clone()),
+                ("dst", string.clone()),
+                ("kind", string.clone()),
+                ("ok", boolean.clone()),
+                ("detail", string.clone()),
+                ("error", diagnostic.clone()),
+                ("dur_ms", int.clone()),
+            ],
+        ),
+        ev(
+            "setting-done",
+            &["package", "label", "ok", "dur_ms"],
+            vec![
+                ("package", string.clone()),
+                ("label", string.clone()),
+                ("ok", boolean.clone()),
+                ("detail", string.clone()),
+                ("dur_ms", int.clone()),
+            ],
+        ),
+        ev(
+            "service-done",
+            &["package", "service", "action", "ok", "dur_ms"],
+            vec![
+                ("package", string.clone()),
+                ("service", string.clone()),
+                ("action", string.clone()),
+                ("ok", boolean.clone()),
+                ("detail", string.clone()),
+                ("dur_ms", int.clone()),
+            ],
+        ),
+        ev(
+            "hook-started",
+            &["step", "package", "hook"],
+            vec![
+                ("step", string.clone()),
+                ("package", string.clone()),
+                ("hook", string.clone()),
+            ],
+        ),
+        ev(
+            "hook-done",
+            &["step", "package", "hook", "ok", "dur_ms"],
+            vec![
+                ("step", string.clone()),
+                ("package", string.clone()),
+                ("hook", string.clone()),
+                ("ok", boolean.clone()),
+                ("detail", string.clone()),
+                ("log", string.clone()),
+                ("dur_ms", int.clone()),
+            ],
+        ),
+        ev(
+            "shim-done",
+            &["package", "bin", "action", "ok"],
+            vec![
+                ("package", string.clone()),
+                ("bin", string.clone()),
+                ("action", string.clone()),
+                ("ok", boolean.clone()),
+                ("detail", string.clone()),
+            ],
+        ),
+        ev(
+            "sudo",
+            &["state"],
+            vec![
+                (
+                    "state",
+                    json!({ "enum": ["prompting", "authorized", "denied", "skipped"] }),
+                ),
+                (
+                    "method",
+                    json!({ "enum": ["cached", "terminal", "askpass", null] }),
+                ),
+                ("reason", string.clone()),
+                (
+                    "steps",
+                    json!({
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "what", "provider"],
+                            "properties": {
+                                "name": string.clone(),
+                                "what": string.clone(),
+                                "provider": string.clone()
+                            },
+                            "additionalProperties": true
+                        }
+                    }),
+                ),
+                ("hint", string.clone()),
+            ],
+        ),
+        ev(
+            "check-done",
+            &["id", "result"],
+            vec![
+                ("id", string.clone()),
+                (
+                    "result",
+                    json!({ "enum": ["closed", "reopened", "not-yet"] }),
+                ),
+            ],
+        ),
+        ev(
+            "result",
+            &["report", "exit"],
+            vec![
+                ("report", json!({ "anyOf": report_options })),
+                ("exit", json!({ "type": "integer" })),
+            ],
+        ),
+    ];
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": format!("https://dots.dev/schemas/{EVENTS_SCHEMA_FILE}"),
+        "title": "dots --events (schema dots/events@1): one line of the stream",
+        "oneOf": events
+    })
+}
+
 fn state_words() -> Value {
     json!({ "enum": crate::State::ALL.iter().map(|s| s.word()).collect::<Vec<_>>() })
 }
