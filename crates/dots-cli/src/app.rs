@@ -31,8 +31,8 @@ pub(crate) fn command_line(args: &[OsString]) -> Option<String> {
         .map(|a| a.to_string_lossy().into_owned());
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--json" | "-q" | "--quiet" | "-v" | "-vv" | "--verbose" | "--no-input"
-            | "--offline" => {}
+            "--json" | "--events" | "-q" | "--quiet" | "-v" | "-vv" | "--verbose"
+            | "--no-input" | "--offline" => {}
             "--color" | "--machine-config" | "--home" => {
                 it.next();
             }
@@ -48,13 +48,18 @@ pub(crate) fn command_line(args: &[OsString]) -> Option<String> {
 pub fn run(args: Vec<OsString>) -> i32 {
     let env = ProcessEnv;
     let json_requested = args.iter().any(|a| a == "--json");
+    // `--json` keeps its single document; with both flags the usage error goes there.
+    let events_requested = !json_requested && args.iter().any(|a| a == "--events");
+    if events_requested {
+        crate::events::install();
+    }
 
     let cli = match cli::command()
         .try_get_matches_from(&args)
         .and_then(|m| Cli::from_arg_matches(&m).map_err(|e| e.format(&mut cli::command())))
     {
         Ok(cli) => cli,
-        Err(err) => return handle_parse_error(err, &args, json_requested),
+        Err(err) => return handle_parse_error(err, &args, json_requested, events_requested),
     };
 
     // Hidden: candidates for the completion scripts. Quiet, fast, never fails.
@@ -62,7 +67,13 @@ pub fn run(args: Vec<OsString>) -> i32 {
         return crate::completions::run_hidden(words);
     }
     dots_engine::set_command(command_line(&args));
-    let opts = cli.global.to_options();
+    let mut opts = cli.global.to_options();
+    if cli.command.as_ref().is_some_and(cli::Cmd::events) {
+        // The stream is the output: nothing prompts, and stderr stays free of progress.
+        opts.events = true;
+        opts.no_input = true;
+        opts.quiet = true;
+    }
     let dirs = Dirs::resolve(opts.home.as_deref(), &env);
     let any_dots_version = matches!(cli.command, Some(cli::Cmd::Doctor { .. }));
     let ctx = Context {
@@ -81,7 +92,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             ExitCode::Error,
             vec![Diagnostic::from_code("run-as-root", &[("user", &user)])],
         );
-        return dots_ui::emit(&report, &ctx.opts, &env, &ctx.dirs);
+        return finish(&report, &ctx, &env);
     }
     // An elevated shell cannot follow links a normal one made (Windows): refuse before the
     // run misreads them.
@@ -92,11 +103,14 @@ pub fn run(args: Vec<OsString>) -> i32 {
     {
         let name = cli.command.as_ref().map_or("status", cli::Cmd::name);
         let report = Report::failure(name, ExitCode::Error, vec![d]);
-        return dots_ui::emit(&report, &ctx.opts, &env, &ctx.dirs);
+        return finish(&report, &ctx, &env);
     }
     // `dots ui`, and bare `dots` when ui.toml says `home = "ui"`, take over the terminal.
     match &cli.command {
         Some(cli::Cmd::Ui { no_mouse }) => return crate::tui::run(&ctx, *no_mouse, &env),
+        Some(cli::Cmd::Web { port, no_open }) => {
+            return crate::web::run(&ctx, *port, *no_open, &env);
+        }
         None if args.len() == 1 && crate::tui::home_is_ui(&ctx, &env) => {
             return crate::tui::run(&ctx, false, &env);
         }
@@ -104,8 +118,22 @@ pub fn run(args: Vec<OsString>) -> i32 {
     }
     let report = handlers::dispatch(cli.command.as_ref(), &ctx);
 
-    // Resolves flags > env > ui.toml > detection, pages long output, writes stdout/stderr.
-    dots_ui::emit(&report, &ctx.opts, &env, &ctx.dirs)
+    finish(&report, &ctx, &env)
+}
+
+/// The final printer. With `--events` the last line is the `result` event (after a `started`
+/// when the command never got to write one); otherwise resolves flags > env > ui.toml >
+/// detection, pages long output, writes stdout/stderr.
+fn finish(report: &Report, ctx: &Context, env: &ProcessEnv) -> i32 {
+    if ctx.opts.events
+        && let Some(stream) = crate::events::global()
+    {
+        let exit = report.exit.code();
+        stream.started(&report.command, None);
+        stream.result(report.envelope(), exit);
+        return exit;
+    }
+    dots_ui::emit(report, &ctx.opts, env, &ctx.dirs)
 }
 
 fn emit(report: &Report, mode: Mode, opts: &GlobalOptions) {
@@ -116,7 +144,7 @@ fn emit(report: &Report, mode: Mode, opts: &GlobalOptions) {
 }
 
 /// Help and version exit 0. Every real parse failure is a usage error: exit 64, not clap's 2.
-fn handle_parse_error(err: clap::Error, args: &[OsString], json: bool) -> i32 {
+fn handle_parse_error(err: clap::Error, args: &[OsString], json: bool, events: bool) -> i32 {
     if matches!(
         err.kind(),
         ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
@@ -124,7 +152,7 @@ fn handle_parse_error(err: clap::Error, args: &[OsString], json: bool) -> i32 {
         let _ = err.print();
         return ExitCode::Success.code();
     }
-    if json {
+    if json || events {
         // Under --json stdout carries exactly one document, so the error goes there.
         let recognised = args
             .iter()
@@ -142,14 +170,21 @@ fn handle_parse_error(err: clap::Error, args: &[OsString], json: bool) -> i32 {
             diag.hint = format!("Did you mean `{s}`?");
         }
         let report = Report::failure(recognised.unwrap_or(USAGE), ExitCode::Usage, vec![diag]);
-        emit(
-            &report,
-            Mode::Json,
-            &GlobalOptions {
-                json: true,
-                ..Default::default()
-            },
-        );
+        match crate::events::global().filter(|_| events) {
+            // Under --events the stream still starts and ends: `started`, then `result`.
+            Some(stream) => {
+                stream.started(&report.command, None);
+                stream.result(report.envelope(), ExitCode::Usage.code());
+            }
+            None => emit(
+                &report,
+                Mode::Json,
+                &GlobalOptions {
+                    json: true,
+                    ..Default::default()
+                },
+            ),
+        }
     } else {
         let _ = err.print();
     }

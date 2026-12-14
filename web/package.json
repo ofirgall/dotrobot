@@ -1,0 +1,23 @@
+{
+  "name": "dots-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gen-types": "bun scripts/gen-types.ts",
+    "build": "bun run gen-types && bun scripts/build.ts",
+    "typecheck": "bun run gen-types && tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@babel/core": "^7",
+    "@babel/preset-typescript": "^7",
+    "@happy-dom/global-registrator": "^21.0.4",
+    "@solidjs/router": "~0.16.3",
+    "@types/babel__core": "^7.20.5",
+    "@types/bun": "^1.4.5",
+    "babel-preset-solid": "^1.9",
+    "json-schema-to-typescript": "^16.0.0",
+    "solid-js": "~1.9.21",
+    "typescript": "^7.0.2"
+  }
+}

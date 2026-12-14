@@ -13,6 +13,11 @@ fn main() -> std::io::Result<()> {
             .join(dots_core::commands::schema_file_name(c));
         std::fs::write(path, dots_core::commands::schema_text(c))?;
     }
+    std::fs::write(
+        root.join("schemas")
+            .join(dots_core::commands::EVENTS_SCHEMA_FILE),
+        dots_core::commands::events_schema_text(),
+    )?;
     println!("regenerated docs/errors.md and schemas/");
     Ok(())
 }

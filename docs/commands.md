@@ -453,6 +453,59 @@ opens, and the default stays. The action names and their default keys:
 | `prev_match` | `N` | `help` | `?` |
 | `quit` | `q` `Esc` | `view_1` ... `view_9` | `1` ... `9` |
 
+## `dots edit`: open, read or write a source file by name
+
+```
+dots edit <target> [--kind package|file|bundle|override|todo|machine] [--machine]
+dots edit <target> --json
+dots edit <target> --write --expect <sha|none> [--json]
+```
+
+One resolver turns a target into one file, and three modes use it.
+
+| Target | File |
+|---|---|
+| `ghostty` | the package's `package.toml` (or the bundle of that name) |
+| `ghostty:config/macos` | that file inside the package directory |
+| `desktop` | the bundle's `.toml` |
+| `pkg:ghostty`, `pkg:ghostty/setting:font_size`, `<alias>:<name>` | the override file `dots override edit` uses (`--machine` for the machine scope) |
+| `karabiner/permissions` | the package's `manual/permissions.md` |
+| `machine` | the machine file |
+
+A name that is both a package and a bundle (or a package and an upstream alias) fails with
+`edit-ambiguous-target`; `--kind` picks one. A `<pkg>:<relpath>` that leaves the package
+(`..`, an absolute path, a symlink out) is `edit-outside-target`, a directory or a missing name is
+`edit-unknown-target` (with a "did you mean"). Items of a followed upstream are read-only:
+`edit-followed-item` for the editor and for `--write`, with the override address to edit instead;
+`--json` still reads them (`read_only: true`).
+
+**Editor mode** (no flag): runs `$VISUAL`, else `$EDITOR`, else `vi` on the path and waits. A new
+override starts from its scaffold and is removed again if it is left unchanged, so a GUI editor
+must wait for the window to close (`VISUAL="code --wait"`); otherwise the scaffold is removed at
+once. A failing editor is `editor-failed`.
+
+**`--json`** opens no editor and returns `{target, kind, path, exists, read_only, language,
+content, sha}`. `sha` is the SHA-256 (lowercase hex) of the bytes, `null` when the file does not
+exist (then `content` is the override scaffold, or empty, and nothing is created). `language` is
+`toml`, `markdown`, `json`, `yaml` or `text`. Only UTF-8 files up to 1 MiB are read:
+`edit-not-text`, `edit-too-large`.
+
+**`--write --expect <sha|none>`** reads the new content from stdin and saves it only if the file's
+current sha is `<sha>` (`none`: the file must not exist). Otherwise it exits 1 with
+`edit-conflict`, writes nothing, and `data.current_sha` holds the sha on disk (`null` when
+missing). Missing parent folders are created for package files and overrides only. The write is
+atomic (a temp file in the same folder, then a rename) and keeps the file's mode. Afterwards the
+repo is linted and the result lists the diagnostics that point into the saved file:
+
+```
+$ printf 'schema = 1\nname = "ghostty"\nbogus = 1\n' | dots edit ghostty --write --expect <sha> --json
+{"data": {"target": "ghostty", "kind": "package", "written": true, "created": false, "sha": "...",
+ "valid": false, "diagnostics": [{"severity": "error", "code": "schema-unknown-key", "line": 3, "col": 1, ...}], ...}}
+```
+
+The exit code is 0 whatever the diagnostics say; `valid` is whether the repo still loads. A bad
+`--expect` value (not `none` or 64 lowercase hex digits) is exit 64.
+
 ## Sources and `dots search`
 
 A *source* is someone else's dots repository. A source is written as:

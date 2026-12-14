@@ -361,6 +361,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "interrupted",
+        "interrupted by a second signal; the run was cut short",
+        "Check the state with `dots status`, then re-run the command.",
+        []
+    ),
+    def!(
         "lock-busy",
         "another dots run holds the lock (pid {pid})",
         "Wait for it to finish, then retry.",
@@ -1015,6 +1021,54 @@ pub static REGISTRY: &[ErrorDef] = &[
         ["file", "line"]
     ),
     def!(
+        "edit-unknown-target",
+        "nothing to edit at `{target}`",
+        "Targets are a package, `<pkg>:<relpath>`, a bundle, an override address, a todo id or `machine`.{suggestion}",
+        []
+    ),
+    def!(
+        "edit-repo-broken",
+        "the repo does not load, so `{target}` cannot be resolved",
+        "{detail}. Package, bundle, package-file and machine targets still work; fix the repo first for override and todo targets.",
+        []
+    ),
+    def!(
+        "edit-ambiguous-target",
+        "`{target}` matches more than one thing: {matches}",
+        "Pick one with `--kind {choices}`.",
+        []
+    ),
+    def!(
+        "edit-outside-target",
+        "`{target}` points outside its package",
+        "Use a path inside the package directory, without `..` or links that leave it.",
+        []
+    ),
+    def!(
+        "edit-followed-item",
+        "`{target}` comes from a followed upstream and cannot be edited here",
+        "Run `dots edit {address}` instead; an override changes it without touching the upstream.",
+        []
+    ),
+    def!(
+        "edit-not-text",
+        "{target} is not valid UTF-8 text",
+        "`dots edit` handles text files only; edit this one with another tool.",
+        []
+    ),
+    def!(
+        "edit-too-large",
+        "{target} is larger than 1 MiB",
+        "`dots edit` handles files up to 1 MiB; edit this one with another tool.",
+        []
+    ),
+    def!(
+        "edit-conflict",
+        "{target} changed on disk since it was read",
+        "Nothing was written. Read it again (the current sha is in the data), then merge and retry.",
+        []
+    ),
+    def!(
         "editor-failed",
         "the editor `{editor}` did not finish cleanly",
         "Set $EDITOR to a command that exits 0 once the file is saved.",
@@ -1060,6 +1114,36 @@ pub static REGISTRY: &[ErrorDef] = &[
         "adopt-unknown-layer",
         "`{layer}` is not a layer of `{dst}` (layers: {layers})",
         "Pass one of the listed layers, a platform name such as `macos`, or use `--machine`.",
+        []
+    ),
+    def!(
+        "bun-missing",
+        "`dots web` needs Bun, and `bun` is not on PATH",
+        "Install Bun 1.2 or newer from https://bun.sh, then run `dots web` again.",
+        []
+    ),
+    def!(
+        "bun-too-old",
+        "`dots web` needs Bun {required} or newer, but found Bun {found}",
+        "Upgrade Bun (`bun upgrade`, or see https://bun.sh), then run `dots web` again.",
+        []
+    ),
+    def!(
+        "web-not-built",
+        "this dots binary was built without the web app",
+        "Build dots with Bun installed (and without DOTS_WEB_SKIP) to include it, or install a release build.",
+        []
+    ),
+    def!(
+        "web-start-failed",
+        "could not start the web server: {detail}",
+        "Check that `bun` runs (`bun --version`) and that the data directory is writable.",
+        []
+    ),
+    def!(
+        "port-in-use",
+        "port {port} is already in use",
+        "Pick another port with `dots web --port <n>`, or omit `--port` to use a free one.",
         []
     ),
 ];

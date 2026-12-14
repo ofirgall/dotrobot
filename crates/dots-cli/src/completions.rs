@@ -219,6 +219,8 @@ enum Kind {
     PackagesAndBundles,
     Bundles,
     Addresses,
+    /// `edit`: packages, bundles, todo ids, `machine` and override addresses.
+    EditTargets,
     Todos,
     Settings,
     Worktrees,
@@ -246,6 +248,7 @@ fn positional_kind(path: &str, idx: usize, prior: &[String]) -> Kind {
         },
         ("add", 0) => Kind::Words(&["bundle", "pkg"]),
         ("show" | "eject" | "uneject" | "override edit" | "override diff", 0) => Kind::Addresses,
+        ("edit", 0) => Kind::EditTargets,
         ("config get" | "config unset" | "config explain" | "config set", 0) => Kind::Settings,
         ("todo show" | "todo done" | "todo skip" | "todo reopen", 0) => Kind::Todos,
         ("use", 0) => Kind::Worktrees,
@@ -380,6 +383,15 @@ fn values(kind: Kind, vals: &Values, cur: &str) -> Vec<String> {
             );
             v
         }
+        Kind::EditTargets => {
+            let mut v = vals.packages();
+            v.extend(vals.bundles());
+            v.extend(vals.todos());
+            v.push("machine".into());
+            v.extend(vals.packages().iter().map(|p| format!("pkg:{p}")));
+            v.extend(vals.bundles().iter().map(|b| format!("bundle:{b}")));
+            v
+        }
         Kind::Todos => vals.todos(),
         Kind::Settings => vals.settings(),
         Kind::Worktrees => {
@@ -492,6 +504,20 @@ mod tests {
         assert_eq!(subs, ["why", "which"]);
         assert!(!complete(&v, &[""]).contains(&"__complete".to_string()));
         assert!(complete(&v, &["apply", "--dry"]).contains(&"--dry-run".to_string()));
+        for cmd in [
+            &["apply"][..],
+            &["upgrade"],
+            &["restore", "r-1"],
+            &["todo", "check"],
+        ] {
+            let mut w = cmd.to_vec();
+            w.push("--ev");
+            assert!(
+                complete(&v, &w).contains(&"--events".to_string()),
+                "{cmd:?} offers --events"
+            );
+        }
+        assert!(!complete(&v, &["status", "--ev"]).contains(&"--events".to_string()));
         assert_eq!(
             complete(&v, &["completions", ""]),
             ["bash", "zsh", "fish", "pwsh"]

@@ -49,9 +49,16 @@ pub struct Saved {
     pub fetched: SystemTime,
 }
 
+impl SnapshotKey {
+    /// Names what the key stands for (repo, machine and home), for file names.
+    pub fn scope(&self) -> u64 {
+        fnv(&[&self.repo, &self.machine, &self.home])
+    }
+}
+
 impl Snapshots {
     pub fn new(key: SnapshotKey) -> Snapshots {
-        let scope = fnv(&[&key.repo, &key.machine, &key.home]);
+        let scope = key.scope();
         let dir = key.dir.join(format!("{scope:016x}"));
         Snapshots { key, dir }
     }

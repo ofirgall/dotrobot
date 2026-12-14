@@ -15,12 +15,21 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # Bun is installed below, so a web bundle that fails to build is an error here, not a
+      # warning that leaves `dots web` silently unavailable.
+      DOTS_WEB_REQUIRED: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      # build.rs builds the web bundle (web/, run by Bun) when bun is on PATH, and the web smoke
+      # test in crates/dots-cli/tests/web.rs needs it, so Bun goes in before any cargo step.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.x
       # Windows: the runner account is elevated with Developer Mode on. Tests that need a normal
       # account or Developer Mode off are #[ignore]d; run them by hand (docs/windows-testing.md).
       # The completion tests drive real zsh and fish; they skip when a shell is absent, so
@@ -31,5 +40,16 @@ jobs:
       - name: Install fish (macos)
         if: runner.os == 'macOS'
         run: brew install fish
+      - name: Web app (install, typecheck)
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+      # The web tests drive a `#!/bin/sh` fake `dots` and POSIX signals, so they run on Linux and
+      # macOS only; Windows still builds and typechecks the app above.
+      - name: Web app (bun test)
+        if: runner.os != 'Windows'
+        working-directory: web
+        run: bun test
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast

@@ -407,6 +407,11 @@ pub fn sudo_heads_up(n: usize) -> String {
     )
 }
 
+/// The command that runs the sudo steps a plain run skipped.
+pub fn sudo_only_hint(command: &str) -> String {
+    format!("dots {command} --sudo-only")
+}
+
 /// The end-of-run warning of what `apply` left undone because of sudo, as blocks.
 fn sudo_skipped_blocks(r: &ApplyReport, command: &str) -> Vec<Block> {
     let n = r.sudo_skipped.len();
@@ -454,9 +459,12 @@ fn sudo_skipped_blocks(r: &ApplyReport, command: &str) -> Vec<Block> {
         }
         out.push(Block::Table(t));
         out.push(Block::hint(if why.is_some() {
-            format!("dots {command} --sudo-only   (in a terminal)")
+            format!("{}   (in a terminal)", sudo_only_hint(command))
         } else {
-            format!("dots {command} --sudo-only   (or dots {command} --with-sudo for everything)")
+            format!(
+                "{}   (or dots {command} --with-sudo for everything)",
+                sudo_only_hint(command)
+            )
         }));
     }
     if r.sudo_unselected > 0 {

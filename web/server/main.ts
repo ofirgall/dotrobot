@@ -1,0 +1,347 @@
+// The dots web server: static app, query/run/edit API and the WebSocket (design D3-D9).
+// The server never reads the setup itself; everything goes through `dots` children.
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
+import type { Health, QueryRequest, RunRequest, ServerMsg } from "../app/lib/wire.ts";
+import { QueryCache, QueryError } from "./cache.ts";
+import { allowed, Dots, QUERY_ALLOWLIST, RUN_ALLOWLIST } from "./dots.ts";
+import { EDIT_PATHS, editHandler } from "./edit.ts";
+import { type Executor, Runs, stubExecutor } from "./runs.ts";
+import {
+  apiError,
+  baseHeaders,
+  checkBearer,
+  checkHostAndOrigin,
+  htmlHeaders,
+  json,
+  wsProtocol,
+} from "./security.ts";
+import { startWatch, type WatchOptions } from "./watch.ts";
+
+export type ServerOptions = {
+  dots: string;
+  /** 0 picks a free port. */
+  port: number;
+  token: string;
+  version: string;
+  /** Base flags appended to every `dots` child. */
+  base: string[];
+  /** Where to write `{pid, port, token, version}`; removed on stop. */
+  record?: string;
+  /** Directory holding index.html and the assets. */
+  staticRoot: string;
+  /** Fetch the startup queries (default true). */
+  prefetch?: boolean;
+  /** Watch files (default true). */
+  watch?: boolean;
+  watchOptions?: Partial<WatchOptions>;
+  /** Replaces the stub run executor. */
+  executor?: Executor;
+};
+
+export class ServerError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly hint: string,
+  ) {
+    super(message);
+  }
+}
+
+export type RunningServer = {
+  port: number;
+  /** Resolves once the file watchers are in place. */
+  watching: Promise<void>;
+  stop(): Promise<void>;
+};
+
+const HEALTH_PATH = "/api/health";
+
+export async function createServer(opts: ServerOptions): Promise<RunningServer> {
+  const dots = new Dots(opts.dots, opts.base);
+  const cache = new QueryCache(dots, undefined, (key) => publish({ type: "invalidate", keys: [key] }));
+  let port = opts.port;
+
+  const publish = (msg: ServerMsg) => server.publish("all", JSON.stringify(msg));
+  const runs = new Runs(opts.executor ?? stubExecutor(dots), publish, () => cache.markStale());
+
+  const root = resolve(opts.staticRoot);
+
+  async function api(req: Request, path: string): Promise<Response> {
+    if (path === HEALTH_PATH) {
+      if (req.method !== "GET") return apiError(405, "method-not-allowed");
+      const body: Health = { version: opts.version, dots: opts.dots };
+      return json(200, body);
+    }
+    const isQuery = path === "/api/query";
+    const isRun = path === "/api/run";
+    if (!isQuery && !isRun && !EDIT_PATHS.includes(path)) return apiError(404, "not-found");
+    if (req.method !== "POST") return apiError(405, "method-not-allowed");
+    if (EDIT_PATHS.includes(path)) return editHandler();
+
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return apiError(400, "bad-request", "body is not JSON");
+    }
+    const { argv } = (body ?? {}) as { argv?: unknown };
+    if (!Array.isArray(argv) || !argv.every((a) => typeof a === "string")) {
+      return apiError(400, "bad-request", "argv must be an array of strings");
+    }
+    if (isQuery) {
+      if (!allowed(QUERY_ALLOWLIST, argv)) return apiError(400, "command-not-allowed");
+      try {
+        return json(200, await cache.query(argv, (body as QueryRequest).refresh === true));
+      } catch (e) {
+        if (e instanceof QueryError) return apiError(502, e.code, e.message);
+        throw e;
+      }
+    }
+    if (!allowed(RUN_ALLOWLIST, argv)) return apiError(400, "command-not-allowed");
+    const started = runs.start(argv as RunRequest["argv"]);
+    return "busy" in started ? json(409, { code: "busy", runId: started.busy }) : json(200, started);
+  }
+
+  async function staticFile(pathname: string): Promise<Response> {
+    let rel: string;
+    try {
+      rel = decodeURIComponent(pathname);
+    } catch {
+      return apiError(400, "bad-request");
+    }
+    if (rel.includes("\0") || rel.split(/[\\/]/).includes("..")) return apiError(404, "not-found");
+    const file = resolve(root, "." + rel);
+    if (file !== root && !file.startsWith(root + sep)) return apiError(404, "not-found");
+    const isFile = existsSync(file) && statSync(file).isFile();
+    const last = rel.split("/").pop() ?? "";
+    if (isFile) {
+      const f = Bun.file(file);
+      return new Response(f, {
+        headers: f.type.startsWith("text/html") ? htmlHeaders(port) : baseHeaders,
+      });
+    }
+    // Deep links (/packages, /packages/foo) get the app; missing assets stay 404.
+    if (!last.includes(".")) return new Response(Bun.file(join(root, "index.html")), { headers: htmlHeaders(port) });
+    return apiError(404, "not-found");
+  }
+
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: opts.port,
+    async fetch(req, srv) {
+      const denied = checkHostAndOrigin(req, port);
+      if (denied) return denied;
+      const { pathname } = new URL(req.url);
+      if (pathname === "/ws") {
+        const proto = wsProtocol(req, opts.token);
+        if (!proto) return apiError(401, "unauthorized", "Missing or wrong token");
+        if (srv.upgrade(req, { headers: { "sec-websocket-protocol": proto } })) return undefined as never;
+        return apiError(400, "bad-request", "WebSocket upgrade failed");
+      }
+      if (pathname === "/api" || pathname.startsWith("/api/")) {
+        const unauth = checkBearer(req, opts.token);
+        if (unauth) return unauth;
+        return api(req, pathname);
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") return apiError(405, "method-not-allowed");
+      return staticFile(pathname);
+    },
+    websocket: {
+      open(ws) {
+        ws.subscribe("all");
+        const hello: ServerMsg = { type: "hello", version: opts.version, dots: opts.dots };
+        ws.send(JSON.stringify(hello));
+      },
+      message() {},
+    },
+    error(e) {
+      console.error(`dots web: ${e.message}`);
+      return apiError(500, "internal-error");
+    },
+  });
+  port = server.port as number;
+  // Bun listens before this point only if the port was free.
+
+  const writeRecord = () => {
+    if (!opts.record) return;
+    mkdirSync(dirname(opts.record), { recursive: true });
+    rmSync(opts.record, { force: true });
+    writeFileSync(
+      opts.record,
+      JSON.stringify({ pid: process.pid, port, token: opts.token, version: opts.version }),
+      { mode: 0o600 },
+    );
+    chmodSync(opts.record, 0o600);
+  };
+  writeRecord();
+
+  if (opts.prefetch !== false) cache.prefetch();
+
+  // The watcher needs `dots roots` first; it starts in the background so the address is
+  // printed (and the page served) at once.
+  let watcher: { close(): void } | undefined;
+  let stopped = false;
+  let watching: Promise<void> = Promise.resolve();
+  if (opts.watch !== false) {
+    watching = startWatch({
+      dots,
+      onChange: (lock) => {
+        cache.markStale((argv) => argv[0] === "outdated" && !lock);
+        publish({ type: "invalidate", keys: "all" });
+      },
+      ...opts.watchOptions,
+    }).then((w) => {
+      if (stopped) w.close();
+      else watcher = w;
+    }, (e) => console.error(`dots web: file watching is off: ${(e as Error).message}`));
+  }
+
+  return {
+    port,
+    watching,
+    async stop() {
+      stopped = true;
+      watcher?.close();
+      if (opts.record) removeOwnRecord(opts.record, port);
+      await server.stop(true);
+    },
+  };
+}
+
+/**
+ * Remove the record only while it still describes this server: a server that started after
+ * this one (same repo, machine and home) has replaced it, and its record must stay.
+ */
+function removeOwnRecord(path: string, port: number) {
+  try {
+    const r = JSON.parse(readFileSync(path, "utf8")) as { pid?: number; port?: number };
+    if (r.pid !== process.pid || r.port !== port) return;
+  } catch {
+    return;
+  }
+  rmSync(path, { force: true });
+}
+
+// ---- command line ----
+
+type Args = {
+  dots: string;
+  port: number;
+  record?: string;
+  version: string;
+  tokenFd: boolean;
+  tokenEnv?: string;
+  open: boolean;
+  base: string[];
+};
+
+export function parseArgs(argv: string[]): Args {
+  const dd = argv.indexOf("--");
+  const own = dd >= 0 ? argv.slice(0, dd) : argv;
+  const base = dd >= 0 ? argv.slice(dd + 1) : [];
+  const a: Args = { dots: "dots", port: 0, version: "unknown", tokenFd: false, open: false, base };
+  for (let i = 0; i < own.length; i++) {
+    const flag = own[i]!;
+    const value = () => {
+      const v = own[++i];
+      if (v === undefined) throw new Error(`${flag} needs a value`);
+      return v;
+    };
+    switch (flag) {
+      case "--dots": a.dots = value(); break;
+      case "--port": a.port = Number(value()); break;
+      case "--record": a.record = value(); break;
+      case "--version": a.version = value(); break;
+      case "--token-fd": value(); a.tokenFd = true; break;
+      case "--token-env": a.tokenEnv = value(); break;
+      case "--open": a.open = true; break;
+      default: throw new Error(`unknown argument ${flag}`);
+    }
+  }
+  if (!Number.isInteger(a.port) || a.port < 0 || a.port > 65535) throw new Error("--port must be 0-65535");
+  return a;
+}
+
+/** The launch token: fd 3, an environment variable, or (dev loop only) a random one. */
+function readToken(a: Args): string {
+  let token: string | undefined;
+  if (a.tokenFd) token = readFileSync(3, "utf8").trim();
+  else if (a.tokenEnv) token = process.env[a.tokenEnv]?.trim();
+  else return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+  if (!token || token.length < 32) throw new Error("the access token is missing or shorter than 128 bits");
+  return token;
+}
+
+function fail(code: string, message: string, hint: string): never {
+  console.error(`error[${code}]: ${message}\n  -> ${hint}`);
+  process.exit(1);
+}
+
+function openBrowser(url: string) {
+  const cmd =
+    process.platform === "darwin" ? ["open", url] : process.platform === "win32" ? ["cmd", "/c", "start", "", url] : ["xdg-open", url];
+  try {
+    Bun.spawn(cmd, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited.catch(() => {});
+  } catch {
+    // No browser: the address is printed anyway.
+  }
+}
+
+type Live = { stop(): Promise<void>; port: number; token: string };
+const g = globalThis as { __dotsWeb?: Live };
+
+export async function main(argv: string[]): Promise<void> {
+  let a: Args;
+  try {
+    a = parseArgs(argv);
+  } catch (e) {
+    return fail("usage-error", (e as Error).message, "See web/README.md for the server arguments.");
+  }
+  // `bun --hot` re-runs this module: stop the previous server and keep its port and token.
+  const prev = g.__dotsWeb;
+  if (prev) await prev.stop();
+  const token = prev?.token ?? (() => {
+    try {
+      return readToken(a);
+    } catch (e) {
+      return fail("usage-error", (e as Error).message, "Pass --token-fd 3 or --token-env <var>.");
+    }
+  })();
+  const here = import.meta.dir;
+  // In dist/ the app sits next to server.js; under `bun --hot server/main.ts` it is ../dist.
+  const staticRoot = existsSync(join(here, "index.html")) ? here : join(here, "..", "dist");
+  let srv: RunningServer;
+  try {
+    srv = await createServer({
+      dots: a.dots,
+      port: a.port || prev?.port || 0,
+      token,
+      version: a.version,
+      base: a.base,
+      record: a.record,
+      staticRoot,
+    });
+  } catch (e) {
+    const err = e as { code?: string; message: string };
+    if (err.code === "EADDRINUSE") {
+      return fail("port-in-use", `port ${a.port} is already in use`, "Choose another port with `--port`, or omit it for a free one.");
+    }
+    return fail("server-failed", err.message, "Run again; if it persists, report it.");
+  }
+  g.__dotsWeb = { stop: srv.stop, port: srv.port, token };
+  const url = `http://127.0.0.1:${srv.port}/#t=${token}`;
+  console.error(`dots web: ${url}`);
+  if (a.open) openBrowser(url);
+
+  if (!prev) {
+    const quit = () => {
+      void g.__dotsWeb?.stop().finally(() => process.exit(0));
+    };
+    process.on("SIGINT", quit);
+    process.on("SIGTERM", quit);
+  }
+}
+
+if (import.meta.main) await main(Bun.argv.slice(2));

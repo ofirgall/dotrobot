@@ -1,0 +1,691 @@
+{
+  "$id": "https://dots.dev/schemas/dots-events.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "additionalProperties": true,
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "dots_version": {
+          "type": "string"
+        },
+        "event": {
+          "const": "started"
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema": {
+          "const": "dots/events@1"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "schema",
+        "command",
+        "run_id",
+        "dots_version"
+      ],
+      "title": "started",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "batches": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "event": {
+          "const": "planned"
+        },
+        "files": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hooks": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "packages": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "services": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shims": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sudo": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "batches",
+        "files",
+        "settings",
+        "services",
+        "shims",
+        "hooks",
+        "sudo",
+        "packages"
+      ],
+      "title": "planned",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "event": {
+          "const": "batch-started"
+        },
+        "instance": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interactive": {
+          "type": "boolean"
+        },
+        "packages": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "sudo": {
+          "type": "boolean"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "step",
+        "provider",
+        "instance",
+        "packages",
+        "interactive",
+        "sudo"
+      ],
+      "title": "batch-started",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "event": {
+          "const": "output"
+        },
+        "line": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "step",
+        "line"
+      ],
+      "title": "output",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "event": {
+          "const": "batch-finished"
+        },
+        "results": {
+          "items": {
+            "additionalProperties": true,
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "dur_ms": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "error": {
+                "type": "string"
+              },
+              "from": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "log": {
+                "type": "string"
+              },
+              "package": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "to": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "package",
+              "action",
+              "from",
+              "to",
+              "state",
+              "dur_ms"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "step": {
+          "type": "string"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "step",
+        "results"
+      ],
+      "title": "batch-finished",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "event": {
+          "const": "phase-started"
+        },
+        "phase": {
+          "enum": [
+            "files",
+            "settings",
+            "services"
+          ]
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "phase",
+        "total"
+      ],
+      "title": "phase-started",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "dst": {
+          "type": "string"
+        },
+        "dur_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "type": "object"
+        },
+        "event": {
+          "const": "file-done"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "package": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "step",
+        "package",
+        "dst",
+        "kind",
+        "ok",
+        "dur_ms"
+      ],
+      "title": "file-done",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "dur_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "event": {
+          "const": "setting-done"
+        },
+        "label": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "package": {
+          "type": "string"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "package",
+        "label",
+        "ok",
+        "dur_ms"
+      ],
+      "title": "setting-done",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "dur_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "event": {
+          "const": "service-done"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "package": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "package",
+        "service",
+        "action",
+        "ok",
+        "dur_ms"
+      ],
+      "title": "service-done",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "event": {
+          "const": "hook-started"
+        },
+        "hook": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "step",
+        "package",
+        "hook"
+      ],
+      "title": "hook-started",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "dur_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "event": {
+          "const": "hook-done"
+        },
+        "hook": {
+          "type": "string"
+        },
+        "log": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "package": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "step",
+        "package",
+        "hook",
+        "ok",
+        "dur_ms"
+      ],
+      "title": "hook-done",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "bin": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "event": {
+          "const": "shim-done"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "package": {
+          "type": "string"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "package",
+        "bin",
+        "action",
+        "ok"
+      ],
+      "title": "shim-done",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "event": {
+          "const": "sudo"
+        },
+        "hint": {
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "cached",
+            "terminal",
+            "askpass",
+            null
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "prompting",
+            "authorized",
+            "denied",
+            "skipped"
+          ]
+        },
+        "steps": {
+          "items": {
+            "additionalProperties": true,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "what": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "what",
+              "provider"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "state"
+      ],
+      "title": "sudo",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "event": {
+          "const": "check-done"
+        },
+        "id": {
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "closed",
+            "reopened",
+            "not-yet"
+          ]
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "id",
+        "result"
+      ],
+      "title": "check-done",
+      "type": "object"
+    },
+    {
+      "additionalProperties": true,
+      "properties": {
+        "event": {
+          "const": "result"
+        },
+        "exit": {
+          "type": "integer"
+        },
+        "report": {
+          "anyOf": [
+            {
+              "$ref": "dots-apply.schema.json"
+            },
+            {
+              "$ref": "dots-upgrade.schema.json"
+            },
+            {
+              "$ref": "dots-restore.schema.json"
+            },
+            {
+              "$ref": "dots-todo.schema.json"
+            },
+            {
+              "properties": {
+                "data": {
+                  "type": "object"
+                },
+                "errors": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "schema": {
+                  "pattern": "^dots/[a-z-]+@[0-9]+$",
+                  "type": "string"
+                },
+                "warnings": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "schema",
+                "ok",
+                "data",
+                "warnings",
+                "errors"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "t_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event",
+        "t_ms",
+        "report",
+        "exit"
+      ],
+      "title": "result",
+      "type": "object"
+    }
+  ],
+  "title": "dots --events (schema dots/events@1): one line of the stream"
+}

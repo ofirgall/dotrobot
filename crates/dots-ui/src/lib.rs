@@ -20,6 +20,7 @@ pub use layout::{truncate_end, truncate_middle, width};
 pub use pager::{page, run_pager};
 pub use progress::{
     HEARTBEAT, Overall, Progress, ProgressSink, TaskId, bar, clear_on_exit, format_duration,
+    strip_ansi,
 };
 pub use render::{Blocks, Rendered, render, render_with};
 pub use theme::{paint, state_symbol};

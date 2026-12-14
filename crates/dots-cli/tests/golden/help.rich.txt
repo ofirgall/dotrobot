@@ -27,6 +27,7 @@ Inspect:
   verify       Recompute checksums and report drift
   diff         Compare two roots
   ui           Browse and act on everything in a full-screen view
+  web          Browse and act on everything in a browser
 
 Share and reuse:
   add          Add a bundle or package from a source
@@ -43,6 +44,7 @@ Files and settings:
   config       Read and change package settings
   questions    List unanswered settings as structured questions
   override     Manage overrides
+  edit         Edit a package, bundle, package file, override, manual action or the machine file
   lint         Check the repo for mistakes
   lock         Repair dots.lock
 

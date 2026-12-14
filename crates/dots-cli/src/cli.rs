@@ -48,12 +48,29 @@ pub struct Global {
     home: Option<PathBuf>,
 }
 
+impl Cmd {
+    /// Whether this command was given `--events`.
+    pub fn events(&self) -> bool {
+        match self {
+            Cmd::Apply { events, .. }
+            | Cmd::Upgrade { events, .. }
+            | Cmd::Restore { events, .. } => *events,
+            Cmd::Todo {
+                action: Some(TodoAction::Check { events }),
+                ..
+            } => *events,
+            _ => false,
+        }
+    }
+}
+
 impl Global {
     pub fn to_options(&self) -> GlobalOptions {
         GlobalOptions {
             json: self.json,
             verbose: self.verbose.min(2),
             quiet: self.quiet,
+            events: false,
             color: self.color.map(|c| match c {
                 ColorArg::Auto => ColorChoice::Auto,
                 ColorArg::Always => ColorChoice::Always,
@@ -88,7 +105,7 @@ pub enum Cmd {
     },
     /// Make this machine match the repo
     #[command(
-        override_usage = "dots apply [<pkg|bundle>...] [--files-only|--packages-only] [--with-sudo|--sudo-only] [--yes] [--dry-run] [--allow-downgrade] [--root <path>] [--home <dir>]"
+        override_usage = "dots apply [<pkg|bundle>...] [--files-only|--packages-only] [--with-sudo|--sudo-only] [--yes] [--dry-run] [--allow-downgrade] [--root <path>] [--home <dir>] [--events]"
     )]
     Apply {
         #[arg(value_name = "pkg|bundle")]
@@ -111,6 +128,9 @@ pub enum Cmd {
         /// Run only the steps that need sudo (and their hooks), asking for the password once
         #[arg(long)]
         sudo_only: bool,
+        /// Write the run as newline-delimited JSON events (see `dots/events@1`)
+        #[arg(long, conflicts_with = "json")]
+        events: bool,
     },
     /// Show what apply would do
     #[command(
@@ -192,9 +212,19 @@ pub enum Cmd {
         #[arg(long)]
         no_mouse: bool,
     },
+    /// Browse and act on everything in a browser
+    #[command(override_usage = "dots web [--port <n>] [--no-open]")]
+    Web {
+        /// Listen on this port (default: a free one)
+        #[arg(long, value_name = "n")]
+        port: Option<u16>,
+        /// Print the address without opening a browser
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Upgrade packages
     #[command(
-        override_usage = "dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only]"
+        override_usage = "dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only] [--events]"
     )]
     Upgrade {
         #[arg(conflicts_with = "all")]
@@ -211,6 +241,9 @@ pub enum Cmd {
         /// Run only the steps that need sudo (and their hooks), asking for the password once
         #[arg(long)]
         sudo_only: bool,
+        /// Write the run as newline-delimited JSON events (see `dots/events@1`)
+        #[arg(long, conflicts_with = "json")]
+        events: bool,
     },
     /// Pin a package to a version, or raise its min_rev
     #[command(
@@ -343,7 +376,7 @@ pub enum Cmd {
     },
     /// List and complete manual actions
     #[command(
-        override_usage = "dots todo [--refresh] [show <id>|done <id> [--note <text>]|skip <id>|check]"
+        override_usage = "dots todo [--refresh] [show <id>|done <id> [--note <text>]|skip <id>|check [--events]]"
     )]
     Todo {
         /// Ask providers again, ignoring the cache TTLs (the list only)
@@ -416,8 +449,13 @@ pub enum Cmd {
         list: bool,
     },
     /// Put back files replaced by a run
-    #[command(override_usage = "dots restore <run-id>")]
-    Restore { run_id: String },
+    #[command(override_usage = "dots restore <run-id> [--events]")]
+    Restore {
+        run_id: String,
+        /// Write the run as newline-delimited JSON events (see `dots/events@1`)
+        #[arg(long, conflicts_with = "json")]
+        events: bool,
+    },
     /// Read and change package settings
     #[command(
         override_usage = "dots config list | get <pkg>.<key> | set <pkg>.<key> <value> [--repo [--commit]|--machine] | unset <pkg>.<key> | explain <pkg>.<key>"
@@ -441,6 +479,27 @@ pub enum Cmd {
     Override {
         #[command(subcommand)]
         action: OverrideAction,
+    },
+    /// Edit a package, bundle, package file, override, manual action or the machine file
+    #[command(
+        override_usage = "dots edit <target> [--kind <kind>] [--machine] [--write --expect <sha|none>]"
+    )]
+    Edit {
+        /// A package, `<pkg>:<relpath>`, a bundle, an override address, `<pkg>/<id>` or `machine`
+        #[arg(value_name = "target", allow_hyphen_values = true)]
+        target: String,
+        /// Settle a target that could mean more than one thing
+        #[arg(long, value_enum, value_name = "kind")]
+        kind: Option<EditKind>,
+        /// Use the machine scope for an override
+        #[arg(long)]
+        machine: bool,
+        /// Replace the file with the content on stdin
+        #[arg(long, requires = "expect")]
+        write: bool,
+        /// The sha the file had when read, or `none` if it must not exist yet
+        #[arg(long, value_name = "sha|none", requires = "write")]
+        expect: Option<String>,
     },
     /// Install the dots skill for coding agents
     #[command(override_usage = "dots skill install [<name>...] [--agent <id>...] | list")]
@@ -509,6 +568,7 @@ impl Cmd {
             Cmd::Doctor { .. } => "doctor",
             Cmd::Facts => "facts",
             Cmd::Ui { .. } => "ui",
+            Cmd::Web { .. } => "web",
             Cmd::Upgrade { .. } => "upgrade",
             Cmd::Pin { .. } => "pin",
             Cmd::Unpin { .. } => "unpin",
@@ -534,6 +594,7 @@ impl Cmd {
             Cmd::Questions => "questions",
             Cmd::Show { .. } => "show",
             Cmd::Override { .. } => "override",
+            Cmd::Edit { .. } => "edit",
             Cmd::Skill { .. } => "skill",
             Cmd::Lint => "lint",
             Cmd::Lock { .. } => "lock",
@@ -555,7 +616,7 @@ const GROUPS: &[(&str, &[&str])] = &[
         "Inspect",
         &[
             "status", "outdated", "why", "which", "bins", "doctor", "facts", "show", "log",
-            "verify", "diff", "ui",
+            "verify", "diff", "ui", "web",
         ],
     ),
     (
@@ -571,6 +632,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "config",
             "questions",
             "override",
+            "edit",
             "lint",
             "lock",
         ],
@@ -623,7 +685,11 @@ pub enum TodoAction {
     /// Make a done, skipped or closed manual action pending again
     Reopen { id: String },
     /// Re-run the automatic checks
-    Check,
+    Check {
+        /// Write the checks as newline-delimited JSON events (see `dots/events@1`)
+        #[arg(long, conflicts_with = "json")]
+        events: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -657,6 +723,17 @@ pub enum ConfigAction {
         #[arg(value_name = "pkg>.<key")]
         key: String,
     },
+}
+
+/// What kind of thing `dots edit <target>` resolves to.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditKind {
+    Package,
+    File,
+    Bundle,
+    Override,
+    Todo,
+    Machine,
 }
 
 #[derive(Subcommand, Debug)]

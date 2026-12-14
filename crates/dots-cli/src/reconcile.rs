@@ -452,6 +452,10 @@ pub fn on_interrupt() {
     {
         return;
     }
+    // `ctrlc` runs this on its own thread, so the stream's mutex can be taken here.
+    if let Some(stream) = crate::events::global() {
+        stream.interrupted();
+    }
     // No unwinding on exit: leave no half-drawn live region or spinner line behind.
     dots_ui::clear_on_exit();
     std::process::exit(ExitCode::Interrupted.code());
@@ -505,6 +509,10 @@ pub(crate) fn apply_inner_with(
 ) -> (Report, Vec<crate::lock_cmd::Written>) {
     let none = |r: Report| (r, Vec::new());
     let run_id = new_run_id();
+    if let Some(stream) = crate::events::global().filter(|_| ctx.opts.events) {
+        // Nothing is journaled by a dry run.
+        stream.started(command, (!a.dry_run).then_some(run_id.as_str()));
+    }
     let _ = ctx.dirs.ensure_all();
     // Only a real run takes the lock; `--dry-run` is `plan`.
     let acquired = if a.dry_run || held.is_some() {
@@ -641,22 +649,34 @@ pub(crate) fn apply_inner_with(
     let ui = dots_ui::Ui::from_process(&ctx.opts, &dots_core::ProcessEnv);
     // Progress streams on stderr, also when it is a pipe (and under `--json`, whose stdout
     // stays one document); `--quiet` only drops the stderr lines. The live log is always kept.
+    // With `--events` the stderr drawing is off (`--events` sets `quiet`), the log stays.
     let progress = (!a.dry_run).then(|| {
         crate::stream::LiveProgress::new(&ui, !ctx.opts.quiet, pctx.log_dir.join("run.log"))
     });
+    let events = crate::events::global()
+        .filter(|_| ctx.opts.events)
+        .map(|s| crate::events::Events(s.clone()));
     let mut env = dots_env::EnvCtx::new(&ctx.dirs.home);
     env.vars = dots_files::resolve_path_vars(&p.rc.repo.manifest.paths, p.rc.chain.levels());
-    let report = apply_observed(
-        &inp,
-        &cfg,
-        &Tty { interactive },
-        mode,
-        progress
-            .as_ref()
-            .map_or(&dots_engine::NoObserver as &dyn Observer, |p| p),
-        Some(env),
-    );
+    let fanout;
+    let observer: &dyn Observer = match (&progress, &events) {
+        (Some(p), Some(e)) => {
+            fanout = crate::events::Fanout(vec![p, e]);
+            &fanout
+        }
+        (None, Some(e)) => e,
+        (Some(p), None) => p,
+        (None, None) => &dots_engine::NoObserver,
+    };
+    let report = apply_observed(&inp, &cfg, &Tty { interactive }, mode, observer, Some(env));
     drop(progress);
+    // Steps left alone for want of sudo: reported before the final `result`.
+    if let (Some(e), Some(v)) = (
+        &events,
+        crate::events::sudo_skipped(&report.sudo_skipped, command),
+    ) {
+        e.0.emit("sudo", v);
+    }
     // What the run installed or moved must show in the next `status`, whatever the cache TTL.
     if !a.dry_run {
         // Service states and availability probes may have changed too.

@@ -318,6 +318,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: the plan was not confirmed, so nothing was changed
 - Hint: Re-run and answer yes, or pass `--yes`.
 
+## `interrupted`
+
+- Message: interrupted by a second signal; the run was cut short
+- Hint: Check the state with `dots status`, then re-run the command.
+
 ## `lock-busy`
 
 - Message: another dots run holds the lock (pid {pid})
@@ -899,6 +904,46 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Hint: Remove the key from {file}; it changes nothing.
 - Provenance: `file`, `line`
 
+## `edit-unknown-target`
+
+- Message: nothing to edit at `{target}`
+- Hint: Targets are a package, `<pkg>:<relpath>`, a bundle, an override address, a todo id or `machine`.{suggestion}
+
+## `edit-repo-broken`
+
+- Message: the repo does not load, so `{target}` cannot be resolved
+- Hint: {detail}. Package, bundle, package-file and machine targets still work; fix the repo first for override and todo targets.
+
+## `edit-ambiguous-target`
+
+- Message: `{target}` matches more than one thing: {matches}
+- Hint: Pick one with `--kind {choices}`.
+
+## `edit-outside-target`
+
+- Message: `{target}` points outside its package
+- Hint: Use a path inside the package directory, without `..` or links that leave it.
+
+## `edit-followed-item`
+
+- Message: `{target}` comes from a followed upstream and cannot be edited here
+- Hint: Run `dots edit {address}` instead; an override changes it without touching the upstream.
+
+## `edit-not-text`
+
+- Message: {target} is not valid UTF-8 text
+- Hint: `dots edit` handles text files only; edit this one with another tool.
+
+## `edit-too-large`
+
+- Message: {target} is larger than 1 MiB
+- Hint: `dots edit` handles files up to 1 MiB; edit this one with another tool.
+
+## `edit-conflict`
+
+- Message: {target} changed on disk since it was read
+- Hint: Nothing was written. Read it again (the current sha is in the data), then merge and retry.
+
 ## `editor-failed`
 
 - Message: the editor `{editor}` did not finish cleanly
@@ -940,3 +985,28 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 
 - Message: `{layer}` is not a layer of `{dst}` (layers: {layers})
 - Hint: Pass one of the listed layers, a platform name such as `macos`, or use `--machine`.
+
+## `bun-missing`
+
+- Message: `dots web` needs Bun, and `bun` is not on PATH
+- Hint: Install Bun 1.2 or newer from https://bun.sh, then run `dots web` again.
+
+## `bun-too-old`
+
+- Message: `dots web` needs Bun {required} or newer, but found Bun {found}
+- Hint: Upgrade Bun (`bun upgrade`, or see https://bun.sh), then run `dots web` again.
+
+## `web-not-built`
+
+- Message: this dots binary was built without the web app
+- Hint: Build dots with Bun installed (and without DOTS_WEB_SKIP) to include it, or install a release build.
+
+## `web-start-failed`
+
+- Message: could not start the web server: {detail}
+- Hint: Check that `bun` runs (`bun --version`) and that the data directory is writable.
+
+## `port-in-use`
+
+- Message: port {port} is already in use
+- Hint: Pick another port with `dots web --port <n>`, or omit `--port` to use a free one.
