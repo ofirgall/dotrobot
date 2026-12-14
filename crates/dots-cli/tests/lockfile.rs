@@ -443,7 +443,11 @@ fn plain_upgrade_skips_sudo_steps_warns_and_exits_zero() {
 #[test]
 fn upgrade_sudo_only_runs_just_the_sudo_steps() {
     let b = sudo_upgrade_sandbox();
-    let o = run(&b, &["upgrade", "fd", "bat", "--sudo-only", "--json"]);
+    let o = run_env(
+        &b,
+        &[("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_CACHED)],
+        &["upgrade", "fd", "bat", "--sudo-only", "--json"],
+    );
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
     let d = json(&o);
     validate("upgrade", &d);
@@ -455,7 +459,11 @@ fn upgrade_sudo_only_runs_just_the_sudo_steps() {
 #[test]
 fn upgrade_with_sudo_runs_everything() {
     let b = sudo_upgrade_sandbox();
-    let o = run(&b, &["upgrade", "fd", "bat", "--with-sudo", "--json"]);
+    let o = run_env(
+        &b,
+        &[("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_CACHED)],
+        &["upgrade", "fd", "bat", "--with-sudo", "--json"],
+    );
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
     let d = json(&o);
     validate("upgrade", &d);
@@ -463,6 +471,33 @@ fn upgrade_with_sudo_runs_everything() {
     assert!(d["data"]["sudo"]["skipped"].as_array().unwrap().is_empty());
     assert_eq!(ver(&b, "fd"), "1.1.0");
     assert_eq!(ver(&b, "bat"), "1.1.0");
+}
+
+/// No credential and no terminal (the default fake sudo): `--with-sudo` skips the sudo step
+/// instead of failing, never asks, and the run succeeds.
+#[test]
+fn upgrade_with_sudo_without_a_credential_or_terminal_skips_the_sudo_step() {
+    let b = sudo_upgrade_sandbox();
+    let log = b.tmp.path().join("sudo.log");
+    let o = run_env(
+        &b,
+        &[("DOTS_FAKE_SUDO_LOG", log.to_str().unwrap())],
+        &["upgrade", "fd", "bat", "--with-sudo", "--json"],
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let d = json(&o);
+    validate("upgrade", &d);
+    assert_eq!(ver(&b, "bat"), "1.1.0");
+    assert_eq!(ver(&b, "fd"), "1.0.0");
+    // The sudo step is reported as skipped (the same listing plain `upgrade` gives).
+    assert_eq!(d["data"]["sudo"]["mode"], "with", "{d}");
+    assert_eq!(d["data"]["sudo"]["skipped"][0]["name"], "fd", "{d}");
+    let argv = std::fs::read_to_string(&log).unwrap();
+    assert!(argv.lines().any(|l| l == "-n true"), "{argv}");
+    assert!(
+        !argv.lines().any(|l| l.contains("-v") || l.contains("-A")),
+        "{argv}"
+    );
 }
 
 #[test]

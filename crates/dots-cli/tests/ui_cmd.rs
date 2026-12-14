@@ -11,6 +11,7 @@ fn dots(home: &std::path::Path, args: &[&str], env: &[(&str, &str)]) -> std::pro
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_dots"));
     cmd.arg("--home").arg(home).args(args);
     cmd.env("HOME", home.join("sentinel"));
+    cmd.env("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_NONE);
     for (k, v) in env {
         cmd.env(k, v);
     }

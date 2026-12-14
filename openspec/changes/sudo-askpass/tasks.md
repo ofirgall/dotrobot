@@ -2,11 +2,11 @@
 
 ## 1. Engine: method choice and skip path
 
-- [ ] 1.1 Add `SudoMethod`, `SudoOutcome`, and `Observer::sudo_asking`/`sudo_resolved` with no-op defaults in `dots-engine/src/apply.rs`. Verify that the workspace builds and that existing `Observer` impls compile unchanged
-- [ ] 1.2 Add `sudo_interactive` and an injected `askpass_available` to `ApplyConfig`/`Ctx`, and set them from `reconcile.rs`'s `interactive` value. Verify with `cargo test -p dots-engine`
-- [ ] 1.3 Implement the method choice (cached via `sudo -n true`, terminal unchanged, askpass via `sudo -A -v` with stdin null, none), never using bare `-v` in non-interactive mode. Verify with engine tests using the fake runner that assert the exact sudo argv for each branch
-- [ ] 1.4 Skip path: with no credential in non-interactive mode, mark sudo batches and their dependents `skipped-sudo` with reason `no-prompt-available` or `declined`, and leave the exit code alone. Verify with engine tests: a headless run completes ordinary steps and exits 0, and a declined run reports `declined`
-- [ ] 1.5 Call `sudo_asking` before prompting and `sudo_resolved` once per run that has sudo steps (including `not-requested` under `SudoPolicy::Skip`). Verify with an engine test whose observer records the calls
+- [x] 1.1 Add `SudoMethod`, `SudoOutcome`, and `Observer::sudo_asking`/`sudo_resolved` with no-op defaults in `dots-engine/src/apply.rs`. Verify that the workspace builds and that existing `Observer` impls compile unchanged
+- [x] 1.2 Add `sudo_interactive` and an injected `askpass_available` to `ApplyConfig`/`Ctx`, and set them from `reconcile.rs`'s `interactive` value. Verify with `cargo test -p dots-engine`
+- [x] 1.3 Implement the method choice (cached via `sudo -n true`, terminal unchanged, askpass via `sudo -A -v` with stdin null, none), never using bare `-v` in non-interactive mode. Verify with engine tests using the fake runner that assert the exact sudo argv for each branch
+- [x] 1.4 Skip path: with no credential in non-interactive mode, mark sudo batches and their dependents `skipped-sudo` (each step's reason keeps saying why it needs sudo), carry the run-level reason `no-prompt-available` or `declined` in `SudoOutcome.reason` (and later the warning), and leave the exit code alone. Verify with engine tests: a headless run completes ordinary steps and exits 0, and a declined run reports `declined`
+- [x] 1.5 Call `sudo_asking` before prompting and `sudo_resolved` once per run that has sudo steps (including `not-requested` under `SudoPolicy::Skip`). Verify with an engine test whose observer records the calls
 
 ## 2. Askpass helper
 

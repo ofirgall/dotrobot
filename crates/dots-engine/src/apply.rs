@@ -1,7 +1,7 @@
 //! `apply`: confirm, prime sudo once, run batches on a DAG scheduler, apply files, record.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -25,7 +25,6 @@ use crate::render::plan_text;
 use crate::shims::{self, ShimStep, ShimStepResult};
 use crate::state::{OwnedFile, OwnedPackage, State, Todo};
 
-const SUDO: &str = "/usr/bin/sudo";
 /// How often the sudo credential is refreshed while a run is going.
 const SUDO_KEEPALIVE: Duration = Duration::from_secs(60);
 
@@ -54,8 +53,19 @@ impl Prompter for NoPrompt {
 pub trait Observer: Send + Sync {
     /// The confirmed plan, before anything runs.
     fn planned(&self, _plan: &Plan) {}
-    /// The one sudo prompt is about to be shown / has been answered.
+    /// The one sudo prompt is about to be shown / has been answered (terminal prompts only:
+    /// the display suspends and resumes around it).
     fn sudo_prompt(&self, _begin: bool) {}
+    /// The run is about to ask for the sudo password by this method (`Terminal` or `Askpass`;
+    /// never for `Cached`, which asks for nothing).
+    fn sudo_asking(&self, _method: SudoMethod) {}
+    /// How the run's sudo request ended. Called once per run that needs root (or has sudo
+    /// steps) and has sudo available to dots (not when running as root, `ApplyConfig::sudo`
+    /// false, where sudo steps are ordinary). When sudo is usable (or a terminal refusal) it
+    /// is called right after the decision, before any step starts, with `skipped` empty.
+    /// Skip outcomes (`not-requested` under [`SudoPolicy::Skip`] with method `None`,
+    /// `no-prompt-available`, `declined`) come at the end of the run with the skipped steps.
+    fn sudo_resolved(&self, _outcome: &SudoOutcome) {}
     /// A provider batch starts (its packages are about to be acted on).
     fn batch_started(&self, _batch: &Batch) {}
     /// A batch finished; `results` has one entry per package of the batch.
@@ -129,6 +139,57 @@ impl SudoPolicy {
     }
 }
 
+/// How a run got (or tried to get) root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SudoMethod {
+    /// `sudo -n true` already worked: nothing was asked.
+    Cached,
+    /// `sudo -v` on the terminal.
+    Terminal,
+    /// `sudo -A -v` through an askpass dialog.
+    Askpass,
+}
+
+impl SudoMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SudoMethod::Cached => "cached",
+            SudoMethod::Terminal => "terminal",
+            SudoMethod::Askpass => "askpass",
+        }
+    }
+}
+
+/// The outcome of the run's sudo request, for observers and the report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SudoOutcome {
+    /// What was used or tried; `None` when nothing was tried (`not-requested`,
+    /// `no-prompt-available`).
+    pub method: Option<SudoMethod>,
+    /// Whether root actions could run.
+    pub authorized: bool,
+    /// Why the sudo steps were left alone: `not-requested` (plain `apply`),
+    /// `no-prompt-available`, or `declined`. `None` when authorized (or a terminal refusal,
+    /// which still fails the root actions as `sudo-failed`).
+    pub reason: Option<&'static str>,
+    /// The steps that were not applied, as in [`ApplyReport::sudo_skipped`].
+    pub skipped: Vec<SudoItem>,
+}
+
+/// A program that can ask for the sudo password without a terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskpassHelper {
+    /// Becomes `SUDO_ASKPASS`.
+    pub program: PathBuf,
+    /// It is dots' own helper (`DOTS_ASKPASS=1` and a message are passed); false for the user's
+    /// own `SUDO_ASKPASS` program.
+    pub dots_helper: bool,
+}
+
+/// Finds an askpass helper; called only when a run needs one.
+pub type AskpassProbe = Arc<dyn Fn() -> Option<AskpassHelper> + Send + Sync>;
+
 pub struct ApplyConfig {
     pub run_id: String,
     /// `--yes`.
@@ -138,6 +199,13 @@ pub struct ApplyConfig {
     pub sudo: bool,
     /// Which steps run: see [`SudoPolicy`].
     pub sudo_policy: SudoPolicy,
+    /// The sudo binary (`/usr/bin/sudo`; tests inject a fake).
+    pub sudo_program: PathBuf,
+    /// A terminal can show sudo's password prompt (not `--no-input`, `--json`, `--events`,
+    /// or a non-TTY). When false, sudo is never run bare `-v` and never given the terminal.
+    pub sudo_interactive: bool,
+    /// Used when not interactive and no credential is cached.
+    pub askpass: AskpassProbe,
     pub journal: JournalMeta,
     /// Set from a SIGINT handler: the run stops after the current action.
     pub stop: Arc<AtomicBool>,
@@ -262,6 +330,8 @@ pub struct ApplyReport {
     /// `--sudo-only`: how many ordinary steps (packages, files, settings, services) were left
     /// for a plain `dots apply`.
     pub sudo_unselected: usize,
+    /// How root was obtained; `None` when the plan needed none (or dots runs as root).
+    pub sudo_auth: Option<SudoOutcome>,
 }
 
 /// A lock row to delete after a provider switch.
@@ -312,6 +382,7 @@ impl ApplyReport {
             sudo_policy: SudoPolicy::default(),
             sudo_skipped: Vec::new(),
             sudo_unselected: 0,
+            sudo_auth: None,
         }
     }
 }
@@ -356,6 +427,7 @@ fn exec_action(
     action: &Action,
     use_sudo: bool,
     sudo_ok: bool,
+    sudo_program: &Path,
 ) -> (ActionOutcome, bool) {
     let natives: Vec<String> = action.ops.iter().map(|o| o.spec.name.clone()).collect();
     let started = Instant::now();
@@ -375,7 +447,10 @@ fn exec_action(
                 false,
             );
         }
-        let mut argv = vec![SUDO.to_string(), "-n".to_string()];
+        let mut argv = vec![
+            sudo_program.to_string_lossy().into_owned(),
+            "-n".to_string(),
+        ];
         argv.append(&mut act.argv);
         act.argv = argv;
     }
@@ -432,10 +507,11 @@ fn run_batch(
     ctx: &Ctx,
     batch: &Batch,
     stop: &AtomicBool,
-    use_sudo: bool,
-    sudo_ok: bool,
+    // (prefix root actions with sudo, sudo is primed, the sudo binary)
+    sudo: (bool, bool, &Path),
     pre: (&dyn HooksPhase, &[HookStep]),
 ) -> BatchOutcome {
+    let (use_sudo, sudo_ok, sudo_program) = sudo;
     // `pre_install` hooks of the batch's packages, before anything is installed. The batch is
     // one provider call, so a failing hook fails every package of the batch.
     let mut hooks = Vec::new();
@@ -501,7 +577,8 @@ fn run_batch(
             });
             continue;
         }
-        let (out, plain_failure) = exec_action(provider, ctx, action, use_sudo, sudo_ok);
+        let (out, plain_failure) =
+            exec_action(provider, ctx, action, use_sudo, sudo_ok, sudo_program);
         // A batch of packages that failed as a whole may be down to one bad member (or to a
         // package manager that stopped at the first failure, leaving the rest half done):
         // find out what the failed command did install, keep that, and run the rest one at a
@@ -568,7 +645,9 @@ fn run_batch(
                                 });
                                 continue;
                             }
-                            actions.push(exec_action(provider, ctx, one, use_sudo, sudo_ok).0);
+                            actions.push(
+                                exec_action(provider, ctx, one, use_sudo, sudo_ok, sudo_program).0,
+                            );
                         }
                     }
                     // Nothing to retry with: what is still missing failed with the batch.
@@ -1142,18 +1221,77 @@ fn execute(
 
     // One sudo prompt for the whole run.
     // Sudo steps the policy leaves alone (the batches are marked below) never prompt.
-    let skip_sudo = cfg.sudo && cfg.sudo_policy == SudoPolicy::Skip;
+    let policy_skip = cfg.sudo && cfg.sudo_policy == SudoPolicy::Skip;
     let only = cfg.sudo_policy == SudoPolicy::Only;
-    let needs_sudo = cfg.sudo && !skip_sudo && (plan_v.needs_root() || plan_v.sudo_count() > 0);
+    let wants_root = cfg.sudo && (plan_v.needs_root() || plan_v.sudo_count() > 0);
+    let needs_sudo = wants_root && !policy_skip;
+    // Also set when a non-interactive run could not get a credential: its sudo steps are then
+    // skipped exactly as a plain `dots apply` skips them.
+    let mut skip_sudo = policy_skip;
+    let mut sudo_method: Option<SudoMethod> = None;
+    let mut sudo_reason: Option<&'static str> = None;
     let sudo_ok = if needs_sudo {
-        let cmd = Cmd::new(SUDO).arg("-v").stdin(Stdin::Inherit).timeout(None);
-        obs.sudo_prompt(true);
-        let ok = ctx.runner.run(&cmd).is_ok_and(|o| o.success());
-        obs.sudo_prompt(false);
-        ok
+        let run_sudo = |cmd: &Cmd| ctx.runner.run(cmd).is_ok_and(|o| o.success());
+        if run_sudo(&Cmd::new(&cfg.sudo_program).arg("-n").arg("true")) {
+            sudo_method = Some(SudoMethod::Cached);
+            true
+        } else if cfg.sudo_interactive {
+            sudo_method = Some(SudoMethod::Terminal);
+            obs.sudo_asking(SudoMethod::Terminal);
+            let cmd = Cmd::new(&cfg.sudo_program)
+                .arg("-v")
+                .stdin(Stdin::Inherit)
+                .timeout(None);
+            obs.sudo_prompt(true);
+            let ok = run_sudo(&cmd);
+            obs.sudo_prompt(false);
+            ok
+        } else if let Some(helper) = (cfg.askpass)() {
+            sudo_method = Some(SudoMethod::Askpass);
+            obs.sudo_asking(SudoMethod::Askpass);
+            let mut cmd = Cmd::new(&cfg.sudo_program)
+                .arg("-A")
+                .arg("-v")
+                .stdin(Stdin::Null)
+                .timeout(None)
+                .env(
+                    "SUDO_ASKPASS",
+                    helper.program.to_string_lossy().into_owned(),
+                );
+            if helper.dots_helper {
+                cmd = cmd
+                    .env("DOTS_ASKPASS", "1")
+                    .env("DOTS_ASKPASS_MESSAGE", askpass_message(&plan_v));
+            }
+            let ok = run_sudo(&cmd);
+            if !ok {
+                skip_sudo = true;
+                sudo_reason = Some("declined");
+            }
+            ok
+        } else {
+            skip_sudo = true;
+            sudo_reason = Some("no-prompt-available");
+            false
+        }
     } else {
         true
     };
+
+    // Sudo is usable (or a terminal refusal, which still fails root actions as `sudo-failed`):
+    // say so now, so a UI showing "answer the dialog" stops waiting. Skip outcomes are
+    // reported at the end, once the skipped steps are known. The report mirrors what was
+    // sent, so its `skipped` is empty here (`ApplyReport::sudo_skipped` has the steps).
+    let early_outcome = (needs_sudo && !skip_sudo).then(|| {
+        let o = SudoOutcome {
+            method: sudo_method,
+            authorized: sudo_ok,
+            reason: None,
+            skipped: Vec::new(),
+        };
+        obs.sudo_resolved(&o);
+        o
+    });
 
     // Repair sub-phase: links whose destination is a dangling symlink are replaced BEFORE any
     // package step. A broken link makes tools that stat the path fail (`cargo install --git`
@@ -1227,7 +1365,9 @@ fn execute(
                 while let Err(mpsc::RecvTimeoutError::Timeout) =
                     ka_stop_rx.recv_timeout(SUDO_KEEPALIVE)
                 {
-                    let _ = ctx.runner.run(&Cmd::new(SUDO).arg("-n").arg("-v"));
+                    let _ = ctx
+                        .runner
+                        .run(&Cmd::new(&cfg.sudo_program).arg("-n").arg("-v"));
                 }
             });
         }
@@ -1398,7 +1538,8 @@ fn execute(
                     // A sudo step run with `--with-sudo` keeps the terminal: its tool may call
                     // sudo itself (a cask's .pkg installer), and the ticket primed above is
                     // keyed by the terminal.
-                    let keep_tty = b.sudo && use_sudo;
+                    // Not when the run is not interactive: sudo never gets the terminal then.
+                    let keep_tty = b.sudo && use_sudo && cfg.sudo_interactive;
                     scope.spawn(move || {
                         let out = with_line_sink(sink, || {
                             with_tty(keep_tty, || {
@@ -1407,8 +1548,7 @@ fn execute(
                                     &bctx,
                                     b,
                                     stop,
-                                    use_sudo,
-                                    sudo_ok,
+                                    (use_sudo, sudo_ok, &cfg.sudo_program),
                                     (hooks_phase, &pre_hooks),
                                 )
                             })
@@ -1971,6 +2111,26 @@ fn execute(
         });
     }
     sudo_skipped.append(&mut sudo_skipped_settings);
+    // Skip outcomes are reported now, with the full list; the others were reported right
+    // after priming (see `early_outcome`).
+    let sudo_auth = match early_outcome {
+        Some(o) => Some(o),
+        None => wants_root.then(|| {
+            let (method, reason) = if policy_skip {
+                (None, Some("not-requested"))
+            } else {
+                (sudo_method, sudo_reason)
+            };
+            let o = SudoOutcome {
+                method,
+                authorized: false,
+                reason,
+                skipped: sudo_skipped.clone(),
+            };
+            obs.sudo_resolved(&o);
+            o
+        }),
+    };
     let sudo_unselected = if only {
         run.results
             .values()
@@ -2023,7 +2183,22 @@ fn execute(
         sudo_policy: cfg.sudo_policy,
         sudo_skipped,
         sudo_unselected,
+        sudo_auth,
     }
+}
+
+/// What the askpass dialog says: what needs root, kept short.
+fn askpass_message(plan: &Plan) -> String {
+    let items = plan.sudo_items();
+    let mut names: Vec<&str> = items.iter().take(3).map(|i| i.name.as_str()).collect();
+    if items.len() > 3 {
+        names.push("...");
+    }
+    format!(
+        "dots needs your password to run {} as root: {}",
+        plural_steps(items.len()),
+        names.join(", ")
+    )
 }
 
 /// Let the files phase update record metadata that is not a plan action. A failure here changes
@@ -2209,7 +2384,7 @@ fn apply_switch(
         }
         if failure.is_none() {
             for a in &sw.remove {
-                let (out, _) = exec_action(provider, ctx, a, cfg.sudo, sudo_ok);
+                let (out, _) = exec_action(provider, ctx, a, cfg.sudo, sudo_ok, &cfg.sudo_program);
                 if !out.ok {
                     failure = Some(out.error.unwrap_or_else(|| "the removal failed".into()));
                     break;
