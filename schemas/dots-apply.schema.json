@@ -1087,6 +1087,32 @@
           ],
           "type": "object"
         },
+        "sudo_auth": {
+          "description": "how the run got root: null when it needed none (or, for `upgrade`, did not run `apply`)",
+          "properties": {
+            "authorized": {
+              "description": "whether root steps could run",
+              "type": "boolean"
+            },
+            "method": {
+              "description": "`cached` (a credential already existed), `terminal` (prompted on the terminal), `askpass` (password dialog); null when nothing was asked",
+              "enum": [
+                "cached",
+                "terminal",
+                "askpass",
+                null
+              ]
+            }
+          },
+          "required": [
+            "method",
+            "authorized"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "summary": {
           "properties": {
             "deferred": {

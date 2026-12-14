@@ -116,6 +116,14 @@ A plain `dots apply` never asks for a password and never runs a sudo step. It ap
 - `dots apply --with-sudo`: everything, password once at the start.
 - `dots apply --sudo-only`: only the sudo steps.
 
+Without a terminal (`--no-input`, `--json`, piped output, a script, the web UI), dots can't prompt for the password. `--with-sudo` and `--sudo-only` then work in this order:
+
+1. A cached sudo credential (`sudo -n true`) is used silently.
+2. Otherwise sudo's askpass mechanism shows a password dialog: your own `SUDO_ASKPASS` program if it is set, else dots' helper (the macOS system dialog; zenity, kdialog or ssh-askpass on Linux with a desktop session). The password goes from the dialog straight to sudo; it never passes through dots, its logs or its output.
+3. With no way to ask (no desktop session or dialog program) or a cancelled dialog, the sudo steps and what depends on them are skipped, not failed. The run ends with the warning `sudo-unavailable` or `sudo-declined`, hints `dots apply --sudo-only` (or `dots upgrade --sudo-only`) to run in a terminal, and exits 0. In these runs sudo never prompts on a controlling terminal.
+
+`--json` reports how root was obtained in `data.sudo_auth` (`method`: `cached`, `terminal`, `askpass` or null; `authorized`).
+
 `dots upgrade` takes the same two flags. A step needs sudo when its provider runs as root (apt), when a script declares `needs_root = true`, when it is a `root = true` system setting, or when its package declares `requires_sudo = true`. `dots plan` marks and counts these steps.
 
 ### Settings

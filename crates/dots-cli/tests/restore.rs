@@ -7,6 +7,7 @@ use dots_files::{FilesCtx, LayerSrc, Mode, ResolvedFile, apply, plan};
 
 fn dots(home: &std::path::Path, args: &[&str]) -> (i32, serde_json::Value) {
     let out = Command::new(env!("CARGO_BIN_EXE_dots"))
+        .env("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_NONE)
         .arg("--home")
         .arg(home)
         .args(args)

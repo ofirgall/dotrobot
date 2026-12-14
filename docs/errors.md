@@ -303,6 +303,16 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: could not get root access for `{package}`
 - Hint: Run `sudo -v` in a terminal and retry `dots apply --with-sudo`, or move the package to a provider that needs no root.
 
+## `sudo-unavailable`
+
+- Message: no way to ask for the sudo password without a terminal, so the steps that need sudo were not applied
+- Hint: Run `dots {command} --sudo-only` in a terminal.
+
+## `sudo-declined`
+
+- Message: the sudo password dialog was cancelled or the password was refused, so the steps that need sudo were not applied
+- Hint: Run `dots {command} --sudo-only` in a terminal.
+
 ## `declined`
 
 - Message: the plan was not confirmed, so nothing was changed
