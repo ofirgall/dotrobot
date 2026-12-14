@@ -27,8 +27,8 @@
 
 ## 5. Machine and Sources
 
-- [ ] 5.1 `panels/machine/`: name, platform chain, tags, facts with sources, bundles active and skipped, packages skipped, with reasons, and the `attention` function (skipped items are not attention). Verify with an app test on a canned `facts` report
-- [ ] 5.2 `panels/sources/` and `/sources/<name>`: sources and copies with how far behind each is, and "sharing is not available yet" when the command is unavailable. Verify with app tests for both reports
+- [x] 5.1 `panels/machine/`: name, platform chain, tags, facts with sources, bundles active and skipped, packages skipped, with reasons, and the `attention` function (skipped items are not attention). Verify with an app test on a canned `facts` report
+- [x] 5.2 `panels/sources/` and `/sources/<name>`: sources and copies with how far behind each is, and "sharing is not available yet" when the command is unavailable. Verify with app tests for both reports
 
 ## 6. Integration
 
