@@ -1,0 +1,30 @@
+{
+  "data": {
+    "content": "schema = 1\nname = \"ghostty\"\nbad = \n",
+    "exists": true,
+    "kind": "package",
+    "language": "toml",
+    "path": "/tmp/dots-fixture/repo/packages/term/ghostty/package.toml",
+    "read_only": false,
+    "sha": "d44c1c89f25fcac2fac4999c0675149b1a3c66794524b7a17f67886aee60c930",
+    "target": "ghostty"
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/edit@1",
+  "warnings": [
+    {
+      "code": "schema-syntax",
+      "hint": "Fix the syntax error at the reported position.",
+      "message": "packages/term/ghostty/package.toml:3 is not valid TOML: string values must be quoted, expected literal string",
+      "provenance": [
+        {
+          "col": 7,
+          "file": "packages/term/ghostty/package.toml",
+          "line": 3,
+          "source": "package:ghostty"
+        }
+      ]
+    }
+  ]
+}

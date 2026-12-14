@@ -1,0 +1,16 @@
+{
+  "data": {
+    "content": "schema = 1\n",
+    "exists": false,
+    "kind": "override",
+    "language": "toml",
+    "path": "/tmp/dots-fixture/repo/overrides/packages/ghostty/override.toml",
+    "read_only": false,
+    "sha": null,
+    "target": "pkg:ghostty"
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/edit@1",
+  "warnings": []
+}

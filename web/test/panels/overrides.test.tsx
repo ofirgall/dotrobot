@@ -106,11 +106,12 @@ describe("overrides panel", () => {
     dispose();
   });
 
-  test("Edit opens the address; 501 says editing is not available yet", async () => {
-    const { root, dispose } = await mount(sel);
+  test("Edit opens the address: the page editor opens it (web-editor)", async () => {
+    const { root, history, dispose } = await mount(sel);
     await click(button(root, "Edit"));
-    expect(env.edits).toEqual([{ target: "pkg:ghostty", mode: "here" }] as any);
-    expect(root.querySelector(".command-bar")!.textContent).toContain("Editing is not available yet");
+    expect(history.get()).toBe("/edit/pkg:ghostty");
+    expect(env.edits).toEqual([]);
+    expect(root.textContent).not.toContain("Editing is not available yet");
     dispose();
   });
 });

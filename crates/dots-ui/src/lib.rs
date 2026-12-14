@@ -13,7 +13,8 @@ mod tier;
 mod ui;
 
 pub use config::{
-    CacheTtls, HomeChoice, IconSet, Previewers, ThemeChoice, Toggle, UiConfig, parse_duration,
+    CacheTtls, HomeChoice, IconSet, Previewers, ThemeChoice, Toggle, UiConfig, WebEditMode,
+    WebPrefs, parse_duration,
 };
 pub use emit::{emit, load_config};
 pub use layout::{truncate_end, truncate_middle, width};

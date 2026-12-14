@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { injectNonce } from "../server/security.ts";
 import { start, type Started, TOKEN, VERSION } from "./helpers.ts";
 
 let s: Started;
@@ -43,7 +44,7 @@ describe("token", () => {
   test("health answers version and dots path", async () => {
     const r = await s.get("/api/health", bearer());
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ version: VERSION, dots: s.fx.fake });
+    expect(await r.json()).toEqual({ version: VERSION, dots: s.fx.fake, editDefault: "here" });
   });
   test("unauthenticated actions run nothing", async () => {
     const r = await fetch(s.url + "/api/run", { method: "POST", body: JSON.stringify({ argv: ["todo", "done", "x"] }) });
@@ -75,7 +76,8 @@ describe("methods", () => {
 describe("headers and static files", () => {
   test("HTML carries the exact CSP, nosniff and no-referrer", async () => {
     const r = await s.get("/");
-    expect(r.headers.get("content-security-policy")).toBe(
+    // Only `style-src` differs from the original policy: it carries the per-response nonce.
+    expect(r.headers.get("content-security-policy")!.replace(/ 'nonce-[A-Za-z0-9+/=]+'/, "")).toBe(
       "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
         `connect-src 'self' ws://127.0.0.1:${s.port} ws://localhost:${s.port}; ` +
         "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
@@ -83,6 +85,32 @@ describe("headers and static files", () => {
     expect(r.headers.get("x-content-type-options")).toBe("nosniff");
     expect(r.headers.get("referrer-policy")).toBe("no-referrer");
     expect(r.headers.get("content-type")).toContain("text/html");
+  });
+  test("each HTML response has its own style nonce, in the CSP and in the meta tag; script-src is unchanged", async () => {
+    const nonces: string[] = [];
+    for (const p of ["/", "/", "/edit/ghostty", "/index.html"]) {
+      const r = await s.get(p);
+      const policy = r.headers.get("content-security-policy")!;
+      const m = /style-src 'self' 'nonce-([A-Za-z0-9+/=]+)'/.exec(policy);
+      expect(m).not.toBeNull();
+      nonces.push(m![1]!);
+      expect(policy).toContain("script-src 'self';");
+      expect(policy).not.toContain("unsafe");
+      const html = await r.text();
+      expect(html).toContain(`<meta name="csp-nonce" content="${m![1]}">`);
+      expect(html).toContain("<title>dots</title>");
+    }
+    expect(new Set(nonces).size).toBe(nonces.length);
+    // At least 128 bits.
+    for (const n of nonces) expect(Buffer.from(n, "base64").length).toBeGreaterThanOrEqual(16);
+  });
+  test("the nonce goes first in <head> when there is one", () => {
+    expect(injectNonce("<html><head><title>x</title></head></html>", "N")).toBe(
+      '<html><head><meta name="csp-nonce" content="N"><title>x</title></head></html>',
+    );
+    expect(injectNonce("<!doctype html><title>x</title>", "N")).toBe(
+      '<meta name="csp-nonce" content="N"><!doctype html><title>x</title>',
+    );
   });
   test("non-HTML responses have nosniff too", async () => {
     const r = await s.get("/assets/app.js");

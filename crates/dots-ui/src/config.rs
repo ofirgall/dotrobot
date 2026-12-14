@@ -63,6 +63,24 @@ impl Default for CacheTtls {
     }
 }
 
+/// `[web] edit`: what the Edit button in `dots web` does by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WebEditMode {
+    /// Edit in the page.
+    #[default]
+    Here,
+    /// Open the file in an external editor.
+    External,
+}
+
+/// `[web]`: preferences for `dots web`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WebPrefs {
+    pub edit: WebEditMode,
+    /// The external editor command line; the file path is added as its last argument.
+    pub editor: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiConfig {
     pub color: Option<ColorChoice>,
@@ -79,6 +97,7 @@ pub struct UiConfig {
     /// `[keys]`: action name to key string, in file order. Names are validated by the TUI.
     pub keys: Vec<(String, String)>,
     pub cache: CacheTtls,
+    pub web: WebPrefs,
 }
 
 impl Default for UiConfig {
@@ -95,11 +114,12 @@ impl Default for UiConfig {
             previewer: Previewers::default(),
             keys: Vec::new(),
             cache: CacheTtls::default(),
+            web: WebPrefs::default(),
         }
     }
 }
 
-pub const KEYS: [&str; 11] = [
+pub const KEYS: [&str; 12] = [
     "color",
     "icons",
     "theme",
@@ -111,9 +131,11 @@ pub const KEYS: [&str; 11] = [
     "previewer",
     "keys",
     "cache",
+    "web",
 ];
 const PREVIEWER_KEYS: [&str; 3] = ["markdown", "text", "diff"];
 const CACHE_KEYS: [&str; 2] = ["installed", "latest"];
+const WEB_KEYS: [&str; 2] = ["edit", "editor"];
 
 /// `30s`, `15m`, `6h` or `1d`.
 pub fn parse_duration(s: &str) -> Option<Duration> {
@@ -140,7 +162,11 @@ fn nested_line(text: &str, table: &str, key: &str) -> usize {
         if t.starts_with('[') {
             break;
         }
-        if t.starts_with(key) || t.starts_with(&format!("\"{key}\"")) {
+        let is_key = |k: &str| {
+            t.strip_prefix(k)
+                .is_some_and(|rest| rest.trim_start().starts_with('='))
+        };
+        if is_key(key) || is_key(&format!("\"{key}\"")) {
             return i + 1;
         }
     }
@@ -330,6 +356,39 @@ impl UiConfig {
                             match k {
                                 "installed" => cfg.cache.installed = d,
                                 _ => cfg.cache.latest = d,
+                            }
+                        }
+                    }
+                },
+                "web" => match item.as_table() {
+                    None => diags.push(bad("a [web] table")),
+                    Some(t) => {
+                        for (k, v) in t.iter() {
+                            let line = nested_line(text, "web", k);
+                            if !WEB_KEYS.contains(&k) {
+                                diags.push(unknown_key(&format!("web.{k}"), file, line, &WEB_KEYS));
+                                continue;
+                            }
+                            match (k, v.as_str()) {
+                                ("edit", Some("here")) => cfg.web.edit = WebEditMode::Here,
+                                ("edit", Some("external")) => cfg.web.edit = WebEditMode::External,
+                                ("edit", _) => diags.push(invalid(
+                                    "web.edit",
+                                    file,
+                                    line,
+                                    "expected here or external",
+                                    "Set `edit` to \"here\" or \"external\".",
+                                )),
+                                (_, Some(cmd)) if !cmd.trim().is_empty() => {
+                                    cfg.web.editor = Some(cmd.to_string());
+                                }
+                                _ => diags.push(invalid(
+                                    "web.editor",
+                                    file,
+                                    line,
+                                    "expected a command string",
+                                    "Set `editor` to a command such as \"code\".",
+                                )),
                             }
                         }
                     }
@@ -541,5 +600,72 @@ mod tests {
             "{}",
             diags[0].message
         );
+    }
+
+    #[test]
+    fn web_defaults_and_valid_values() {
+        let d = UiConfig::parse("", "ui.toml").unwrap();
+        assert_eq!(d.web.edit, WebEditMode::Here);
+        assert_eq!(d.web.editor, None);
+        let c = UiConfig::parse(
+            "[web]\nedit = \"external\"\neditor = \"zed --wait\"\n",
+            "ui.toml",
+        )
+        .unwrap();
+        assert_eq!(c.web.edit, WebEditMode::External);
+        assert_eq!(c.web.editor.as_deref(), Some("zed --wait"));
+    }
+
+    #[test]
+    fn web_invalid_edit_names_file_and_line_and_keeps_the_default() {
+        let text = "mouse = false\n[web]\neditor = \"code\"\nedit = \"vim\"\n";
+        let (c, diags) = UiConfig::parse_lenient(text, "ui.toml");
+        assert_eq!(c.web.edit, WebEditMode::Here);
+        assert_eq!(c.web.editor.as_deref(), Some("code"));
+        assert!(!c.mouse);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, "schema-invalid-value");
+        assert!(
+            diags[0].message.contains("ui.toml:4"),
+            "{}",
+            diags[0].message
+        );
+        assert!(
+            diags[0].message.contains("web.edit"),
+            "{}",
+            diags[0].message
+        );
+    }
+
+    #[test]
+    fn web_unknown_key_and_bad_types() {
+        let d = UiConfig::parse("[web]\nedt = \"here\"\n", "ui.toml").unwrap_err();
+        assert_eq!(d.code, "schema-unknown-key");
+        assert!(d.message.contains("ui.toml:2"), "{}", d.message);
+        assert!(d.hint.contains("`edit`"), "{}", d.hint);
+        for t in [
+            "[web]\neditor = 3",
+            "[web]\neditor = \"\"",
+            "[web]\nedit = true",
+            "web = 1",
+        ] {
+            let d = UiConfig::parse(t, "ui.toml").unwrap_err();
+            assert_eq!(d.code, "schema-invalid-value", "{t}");
+        }
+    }
+
+    #[test]
+    fn the_readme_web_example_parses_cleanly() {
+        let readme = include_str!("../../../README.md");
+        let block = readme
+            .split("```toml\n")
+            .skip(1)
+            .filter_map(|b| b.split("```").next())
+            .find(|b| b.contains("[web]"))
+            .expect("README has a [web] example");
+        let (cfg, diags) = UiConfig::parse_lenient(block, "ui.toml");
+        assert!(diags.is_empty(), "{diags:?}");
+        assert_eq!(cfg.web.edit, WebEditMode::Here);
+        assert_eq!(cfg.web.editor.as_deref(), Some("code"));
     }
 }

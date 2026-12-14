@@ -57,7 +57,7 @@ export function fakeNetwork(respond: (call: Call) => Reply | Promise<Reply>) {
     fetch: async (path, init) => {
       const call: Call = {
         path,
-        body: JSON.parse(String(init.body)),
+        body: init.body ? JSON.parse(String(init.body)) : undefined,
         headers: init.headers as Record<string, string>,
       };
       calls.push(call);
