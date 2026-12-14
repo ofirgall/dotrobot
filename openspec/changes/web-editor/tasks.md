@@ -32,8 +32,9 @@
 
 ## 6. Integration
 
-- [ ] 6.1 End-to-end against a fixture repo: open a package in the page editor, introduce an unknown key and save (diagnostic at the right line), modify the file on disk while dirty (banner), keep mine, and check the disk content. Verify it passes in CI on Linux and macOS
+- [x] 6.1 End-to-end against a fixture repo: open a package in the page editor, introduce an unknown key and save (diagnostic at the right line), modify the file on disk while dirty (banner), keep mine, and check the disk content. Verify it passes in CI on Linux and macOS
 - [ ] 6.2 Manual check of Open in editor with `[web] editor = "code"` and with no editor set on macOS, and that the page updates when the file is saved externally
+  - Not done: launching a real editor (`code`, `open -t`) was out of bounds for the automated run. Checked instead in the browser with `[web] editor` set to a fake editor script: `/api/edit/open` created the missing file from its scaffold first, the script got the path as its last argument, and a clean open editor reloaded quietly when the file changed on disk. Still needs a person to try it with `code` and with no editor set.
 
 ## Workflow follow-up
 

@@ -493,6 +493,7 @@ mod smoke {
     use std::time::{Duration, Instant};
 
     use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
 
     /// Kills the server if the test fails before it is stopped.
     struct Server(Child);
@@ -504,8 +505,15 @@ mod smoke {
         }
     }
 
-    /// One HTTP/1.1 request to 127.0.0.1:`port`; returns the status code and the body.
-    fn http(port: u16, method: &str, path: &str, token: Option<&str>, body: &str) -> (u16, Value) {
+    /// One HTTP/1.1 request to 127.0.0.1:`port`; returns the status code, the raw header block
+    /// and the body text.
+    fn http_raw(
+        port: u16,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: &str,
+    ) -> (u16, String, String) {
         let mut conn = TcpStream::connect(("127.0.0.1", port)).unwrap();
         conn.set_read_timeout(Some(Duration::from_secs(20)))
             .unwrap();
@@ -521,8 +529,14 @@ mod smoke {
         let mut raw = String::new();
         conn.read_to_string(&mut raw).unwrap();
         let status = raw.split(' ').nth(1).unwrap().parse().unwrap();
-        let body = raw.split("\r\n\r\n").nth(1).unwrap_or("");
-        (status, serde_json::from_str(body).unwrap_or(Value::Null))
+        let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+        (status, head.to_string(), body.to_string())
+    }
+
+    /// Like [`http_raw`], with the body parsed as JSON (`null` when it is not).
+    fn http(port: u16, method: &str, path: &str, token: Option<&str>, body: &str) -> (u16, Value) {
+        let (status, _, body) = http_raw(port, method, path, token, body);
+        (status, serde_json::from_str(&body).unwrap_or(Value::Null))
     }
 
     /// A repo with one script package, so `status --all` has something to report.
@@ -554,11 +568,20 @@ mod smoke {
         (home, machine)
     }
 
-    #[test]
-    fn serves_health_and_status_behind_the_token_and_stops_cleanly_on_sigint() {
+    /// A running `dots web` on a fixture repo; the server is killed on drop.
+    struct Running {
+        server: Server,
+        port: u16,
+        token: String,
+        tmp: tempfile::TempDir,
+    }
+
+    /// Starts the real `dots web --no-open`; `None` (after saying why) when Bun or the bundle is
+    /// missing.
+    fn start() -> Option<Running> {
         if Command::new("bun").arg("--version").output().is_err() {
             eprintln!("skipped: bun is not on PATH");
-            return;
+            return None;
         }
         let tmp = tempfile::tempdir().unwrap();
         let (home, machine) = fixture(tmp.path());
@@ -596,7 +619,7 @@ mod smoke {
                     let text = seen.join("\n");
                     if text.contains("web-not-built") {
                         eprintln!("skipped: this dots binary was built without the web bundle");
-                        return;
+                        return None;
                     }
                     panic!("no address line from dots web:\n{text}");
                 }
@@ -606,7 +629,33 @@ mod smoke {
         let (port, token) = url.split_once("/#t=").expect("address with a token");
         let port: u16 = port.parse().unwrap();
         assert_eq!(token.len(), 64, "{address}");
+        Some(Running {
+            server,
+            port,
+            token: token.to_string(),
+            tmp,
+        })
+    }
 
+    fn sha(bytes: &[u8]) -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    #[test]
+    fn serves_health_and_status_behind_the_token_and_stops_cleanly_on_sigint() {
+        let Some(Running {
+            mut server,
+            port,
+            token,
+            tmp: _tmp,
+        }) = start()
+        else {
+            return;
+        };
+        let token = token.as_str();
         let (status, health) = http(port, "GET", "/api/health", Some(token), "");
         assert_eq!(status, 200);
         assert_eq!(health["version"], env!("CARGO_PKG_VERSION"));
@@ -646,5 +695,139 @@ mod smoke {
             std::thread::sleep(Duration::from_millis(50));
         };
         assert_eq!(code, Some(0));
+    }
+
+    /// The `<meta name="csp-nonce">` value in `html`.
+    fn meta_nonce(html: &str) -> String {
+        let tail = html
+            .split("<meta name=\"csp-nonce\" content=\"")
+            .nth(1)
+            .unwrap_or_else(|| panic!("no csp-nonce meta in {html}"));
+        tail.split('"').next().unwrap().to_string()
+    }
+
+    /// The page editor's scenario at the HTTP level, against the real server and real `dots edit`.
+    #[test]
+    fn the_editor_api_reads_writes_lints_and_detects_conflicts() {
+        let Some(run) = start() else { return };
+        let (port, token) = (run.port, run.token.as_str());
+        let repo = run.tmp.path().join("repo");
+        let pkg = repo.join("packages/demo/package.toml");
+
+        // 1. The deep link serves index.html with a matching nonce, without a token.
+        let (status, head, html) = http_raw(port, "GET", "/edit/demo", None, "");
+        assert_eq!(status, 200, "{head}");
+        let csp = head
+            .lines()
+            .find_map(|l| l.strip_prefix("content-security-policy: "))
+            .or_else(|| {
+                head.lines()
+                    .find_map(|l| l.strip_prefix("Content-Security-Policy: "))
+            })
+            .unwrap_or_else(|| panic!("no CSP header in {head}"));
+        let nonce = meta_nonce(&html);
+        assert!(!nonce.is_empty());
+        assert!(
+            csp.contains(&format!("style-src 'self' 'nonce-{nonce}'")),
+            "{csp}"
+        );
+        assert!(csp.contains("script-src 'self'"), "{csp}");
+        let script = csp
+            .split(';')
+            .find(|d| d.trim().starts_with("script-src"))
+            .unwrap();
+        assert!(
+            !script.contains("unsafe-inline") && !script.contains("unsafe-eval"),
+            "{csp}"
+        );
+        assert!(
+            !html.contains("src=\"./") && !html.contains("href=\"./"),
+            "{html}"
+        );
+        assert!(html.contains("src=\"/"), "{html}");
+        let (_, _, again) = http_raw(port, "GET", "/edit/demo", None, "");
+        assert_ne!(meta_nonce(&again), nonce);
+
+        let call =
+            |path: &str, body: Value| http(port, "POST", path, Some(token), &body.to_string());
+
+        // 2. Read.
+        let original = std::fs::read(&pkg).unwrap();
+        let (status, a) = call("/api/edit/read", json!({"target": "demo"}));
+        assert_eq!(status, 200, "{a}");
+        assert_eq!(a["exit"], 0, "{a}");
+        assert_eq!(a["report"]["ok"], true, "{a}");
+        let d = &a["report"]["data"];
+        assert_eq!(d["language"], "toml", "{a}");
+        assert_eq!(d["sha"], sha(&original).as_str(), "{a}");
+        assert_eq!(d["sha"].as_str().unwrap().len(), 64);
+        assert_eq!(d["content"], String::from_utf8(original.clone()).unwrap());
+
+        // 3. Write an unknown key on line 4; the diagnostic carries the line.
+        let mine = "schema = 1\nname = \"demo\"\n\nbogus_key = 1\n";
+        let (status, a) = call(
+            "/api/edit/write",
+            json!({"target": "demo", "content": mine, "expect": sha(&original)}),
+        );
+        assert_eq!(status, 200, "{a}");
+        assert_eq!(a["exit"], 0, "{a}");
+        assert_eq!(a["report"]["data"]["written"], true, "{a}");
+        let diags = a["report"]["data"]["diagnostics"].as_array().unwrap();
+        let hit = diags
+            .iter()
+            .find(|d| d["code"] == "schema-unknown-key")
+            .unwrap_or_else(|| panic!("{a}"));
+        assert_eq!(hit["line"], 4, "{a}");
+        assert_eq!(std::fs::read_to_string(&pkg).unwrap(), mine);
+
+        // 4. Another editor changes the file; a write with the stale sha is a conflict.
+        let theirs = "schema = 1\nname = \"demo\"\n# theirs\n";
+        std::fs::write(&pkg, theirs).unwrap();
+        let (status, a) = call(
+            "/api/edit/write",
+            json!({"target": "demo", "content": "schema = 1\nname = \"demo\"\n# stale\n", "expect": sha(mine.as_bytes())}),
+        );
+        assert_eq!(status, 200, "{a}");
+        assert_eq!(a["report"]["ok"], false, "{a}");
+        assert_eq!(a["report"]["errors"][0]["code"], "edit-conflict", "{a}");
+        assert_eq!(
+            a["report"]["data"]["current_sha"],
+            sha(theirs.as_bytes()).as_str(),
+            "{a}"
+        );
+        assert_eq!(std::fs::read_to_string(&pkg).unwrap(), theirs);
+
+        // 5. Keep mine: write against the current sha.
+        let (status, a) = call(
+            "/api/edit/write",
+            json!({"target": "demo", "content": mine, "expect": sha(theirs.as_bytes())}),
+        );
+        assert_eq!(status, 200, "{a}");
+        assert_eq!(a["exit"], 0, "{a}");
+        assert_eq!(std::fs::read_to_string(&pkg).unwrap(), mine);
+
+        // 6. A target that does not exist yet is created, with its folder.
+        let (status, a) = call("/api/edit/read", json!({"target": "demo:files/new.conf"}));
+        assert_eq!(status, 200, "{a}");
+        assert_eq!(a["report"]["data"]["exists"], false, "{a}");
+        assert_eq!(a["report"]["data"]["sha"], Value::Null, "{a}");
+        let (status, a) = call(
+            "/api/edit/write",
+            json!({"target": "demo:files/new.conf", "content": "x = 1\n", "expect": "none"}),
+        );
+        assert_eq!(status, 200, "{a}");
+        assert_eq!(a["exit"], 0, "{a}");
+        let created = repo.join("packages/demo/files/new.conf");
+        assert_eq!(std::fs::read_to_string(created).unwrap(), "x = 1\n");
+
+        // 7. Bad requests are refused before dots runs.
+        let (status, a) = call("/api/edit/read", json!({"target": "--help"}));
+        assert_eq!(status, 400, "{a}");
+        assert_eq!(a["code"], "bad-target", "{a}");
+        let (status, a) = call(
+            "/api/edit/write",
+            json!({"target": "demo", "content": "", "expect": "abc"}),
+        );
+        assert_eq!(status, 400, "{a}");
     }
 }

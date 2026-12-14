@@ -95,6 +95,15 @@ CodeMirror injects its styles through `style-mod`. That uses constructable style
 
 `app/ui/EditButton.tsx` (`<EditButton target=… />`) renders the default action and a menu with both modes. Panels from `web-inventory-panels` and `web-activity-panels` already call `openEditor`. Using the button is optional for them, and adopting it is a small follow-up in each panel, not a dependency of this change.
 
+### E8. Client wiring (as implemented)
+
+- `openEditor(target, mode?)` keeps the D8 signature. With no `mode`, the server's `[web] edit` decides: the client fetches `GET /api/health` once for `editDefault` (falling back to `here`). So panels that call `openEditor(target)` get the configured default without changes.
+- `here` navigates to `/edit/<target>` through a navigate function the Shell registers on the client (`client.setNavigate`); each `/`-separated segment is URI-encoded, with `:` kept readable. `external` posts `/api/edit/open {target}` and puts the result or the server's error (`editor-failed`, `edit-followed-item`) in the command bar notice.
+- The editor hears `invalidate` messages and reconnects through an additive `client.onInvalidate(fn)` and re-reads per E4. Reads and writes go through `client.editRead` / `client.editWrite`.
+- The `/edit/*` route is exempt from the Shell's "The repo could not be loaded" gate: `dots edit` resolves package, package-file, bundle and `machine` targets from the folders when the repo does not load (`cli-edit` D10), so the file that breaks the repo can be fixed in the page. The read's load errors (its `warnings`) are shown above the editor; override and todo targets show `edit-repo-broken`.
+- The app is built with absolute asset URLs (`publicPath: "/"`, from `web-activity-panels`), which nested routes like `/edit/ghostty:config/macos` need.
+- Follow-up (not in this change's spec): Home lists load errors with file and line but offers no Edit on them. Mapping a load error's file to a target (`packages/**/<name>/package.toml` → `<name>`, `bundles/**/<name>.toml` → `<name>`, other files in a package → `<name>:<relpath>`, the machine file → `machine`) and adding an Edit button to those rows would let a user fix a broken repo from Home in one click.
+
 ## Risks / Trade-offs
 
 - [The `cli-edit` shapes differ from the contract above] → Task 1.1 checked them against the real binary. Only `server/edit.ts` and `app/edit/model.ts` depend on them.
