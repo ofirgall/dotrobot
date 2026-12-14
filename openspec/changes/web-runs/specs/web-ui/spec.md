@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Plan before apply and upgrade
-Apply and Upgrade, from the header or from a package or bundle, SHALL first show the plan from `dots plan --json` (apply) or `dots upgrade --dry-run --json` (upgrade), grouped by phase, with the steps that need sudo marked. Nothing SHALL run until the user confirms; cancelling SHALL run nothing.
+Apply and Upgrade, from the header or from a package or bundle, SHALL first show the plan from `dots plan --json` (apply) or `dots outdated --json` (upgrade, which has no preview of its own: the packages that would be upgraded), grouped by phase, with the steps that need sudo marked where the plan says so. Nothing SHALL run until the user confirms; cancelling SHALL run nothing.
 
 #### Scenario: Cancel the plan
 - **WHEN** the user clicks Apply, sees the plan and cancels
@@ -75,4 +75,4 @@ The header SHALL offer Apply (the whole machine) and Upgrade (all packages with 
 
 #### Scenario: Upgrade all
 - **WHEN** the user clicks Upgrade in the header
-- **THEN** the page shows the plan from `dots upgrade --all --dry-run --json`
+- **THEN** the page lists the packages from `dots outdated --json` that the upgrade would change, and runs nothing until the user confirms `dots upgrade --all`

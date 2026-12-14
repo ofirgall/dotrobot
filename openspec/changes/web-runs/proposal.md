@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- **Plan first:** Apply and Upgrade (global buttons in the shell header, and the per-package and per-bundle buttons the panels offer) first show the plan (`dots plan --json`, or `dots upgrade --dry-run --json`), grouped by phase, with the steps that need sudo marked. Nothing runs until the user confirms. If the data changes while the plan is open, the plan is fetched again and the page says it changed.
+- **Plan first:** Apply and Upgrade (global buttons in the shell header, and the per-package and per-bundle buttons the panels offer) first show the plan (`dots plan --json`, or, for an upgrade, the packages `dots outdated --json` lists (`dots upgrade` has no preview)), grouped by phase, with the steps that need sudo marked. Nothing runs until the user confirms. If the data changes while the plan is open, the plan is fetched again and the page says it changed.
 - **Live run view:** after confirming, the page opens the run's own address (`/runs/<id>`) and shows it as it happens. This includes progress for each provider batch, file, setting, service and hook; the live output of the running step; elapsed time; and a final summary with a link to the run in History.
 - **Stop:** a Stop button interrupts the run (SIGINT). The run ends the way an interrupted `dots apply` does, and the page says so.
 - **Sudo:** a checkbox in the plan includes the steps that need sudo. The page shows whether sudo was already authorized, whether the system password dialog is showing, or whether the steps were skipped. Skipped steps come with a copyable `dots apply --sudo-only` command for a terminal. No password field ever appears in the page.

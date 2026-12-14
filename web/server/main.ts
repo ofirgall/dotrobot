@@ -2,11 +2,11 @@
 // The server never reads the setup itself; everything goes through `dots` children.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
-import type { Health, QueryRequest, RunRequest, ServerMsg } from "../app/lib/wire.ts";
+import type { ClientMsg, Health, QueryRequest, RunRequest, ServerMsg } from "../app/lib/wire.ts";
 import { QueryCache, QueryError } from "./cache.ts";
 import { allowed, Dots, QUERY_ALLOWLIST, RUN_ALLOWLIST } from "./dots.ts";
 import { EDIT_PATHS, editHandler } from "./edit.ts";
-import { type Executor, Runs, stubExecutor } from "./runs.ts";
+import { type Executor, routedExecutor, Runs, type RunsOptions } from "./runs.ts";
 import {
   apiError,
   baseHeaders,
@@ -35,8 +35,12 @@ export type ServerOptions = {
   /** Watch files (default true). */
   watch?: boolean;
   watchOptions?: Partial<WatchOptions>;
-  /** Replaces the stub run executor. */
+  /** Replaces the run executor (default: events for apply/upgrade/restore/todo check, else the stub). */
   executor?: Executor;
+  /** Output coalescing window of the events executor, ms (default 50). */
+  batchMs?: number;
+  /** Run log and stop tuning (tests shorten the 10 s SIGTERM delay). */
+  runs?: RunsOptions;
 };
 
 export class ServerError extends Error {
@@ -64,7 +68,12 @@ export async function createServer(opts: ServerOptions): Promise<RunningServer> 
   let port = opts.port;
 
   const publish = (msg: ServerMsg) => server.publish("all", JSON.stringify(msg));
-  const runs = new Runs(opts.executor ?? stubExecutor(dots), publish, () => cache.markStale());
+  const runs = new Runs(
+    opts.executor ?? routedExecutor(dots, { batchMs: opts.batchMs }),
+    publish,
+    () => cache.markStale(),
+    opts.runs,
+  );
 
   const root = resolve(opts.staticRoot);
 
@@ -73,6 +82,25 @@ export async function createServer(opts: ServerOptions): Promise<RunningServer> 
       if (req.method !== "GET") return apiError(405, "method-not-allowed");
       const body: Health = { version: opts.version, dots: opts.dots };
       return json(200, body);
+    }
+    // Runs: GET /api/runs/active, GET /api/runs/<id>, POST /api/run/<id>/stop (web-runs R3, R4).
+    const runPath = /^\/api\/runs\/([^/]+)$/.exec(path);
+    if (runPath) {
+      if (req.method !== "GET") return apiError(405, "method-not-allowed");
+      if (runPath[1] === "active") return json(200, runs.activeRun());
+      const summary = runs.summary(decodeURIComponent(runPath[1]!));
+      return summary ? json(200, summary) : apiError(404, "run-not-found");
+    }
+    const stopPath = /^\/api\/run\/([^/]+)\/stop$/.exec(path);
+    if (stopPath) {
+      if (req.method !== "POST") return apiError(405, "method-not-allowed");
+      const runId = decodeURIComponent(stopPath[1]!);
+      const r = runs.stop(runId);
+      if (r === "unknown") return apiError(404, "run-not-found");
+      // 409: nothing to interrupt (already finished, or a quick action that cannot be stopped).
+      if (r === "finished") return apiError(409, "run-finished");
+      if (r === "not-stoppable") return apiError(409, "run-not-stoppable");
+      return json(200, { runId, signal: r.signal });
     }
     const isQuery = path === "/api/query";
     const isRun = path === "/api/run";
@@ -154,7 +182,20 @@ export async function createServer(opts: ServerOptions): Promise<RunningServer> 
         const hello: ServerMsg = { type: "hello", version: opts.version, dots: opts.dots };
         ws.send(JSON.stringify(hello));
       },
-      message() {},
+      message(ws, raw) {
+        // Client to server: only `attach` (web-runs R3). Anything else is ignored.
+        let m: unknown;
+        try {
+          m = JSON.parse(String(raw));
+        } catch {
+          return;
+        }
+        const { type, runId } = (m ?? {}) as Partial<ClientMsg>;
+        if (type !== "attach" || typeof runId !== "string") return;
+        // Synchronous, so no live broadcast lands in the middle of the replay. An unknown
+        // run id gets nothing; the client learns that from GET /api/runs/<id> (404).
+        runs.replay(runId, (msg) => ws.send(JSON.stringify(msg)));
+      },
     },
     error(e) {
       console.error(`dots web: ${e.message}`);
@@ -204,6 +245,7 @@ export async function createServer(opts: ServerOptions): Promise<RunningServer> 
     async stop() {
       stopped = true;
       watcher?.close();
+      await runs.shutdown();
       if (opts.record) removeOwnRecord(opts.record, port);
       await server.stop(true);
     },

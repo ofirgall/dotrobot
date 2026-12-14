@@ -10,15 +10,15 @@ See proposal.md for motivation. This change builds on contracts fixed by `web-fo
 
 Those shapes do not change here. This change adds an executor, two endpoints and one client-to-server WebSocket message.
 
-### Cross-change assumptions
+### Cross-change assumptions (as merged)
 
-These match the artifacts of `cli-events` (design D2) and `sudo-askpass` (design, observer mapping). Task 1.1 re-checks them against those changes as merged:
+`cli-events` and `sudo-askpass` are merged; the contract is [`docs/events.md`](../../../docs/events.md) and `schemas/dots-events.schema.json` (`dots/events@1`). Generated types for it: `bun run gen-types` writes `EventsReport` into `web/app/lib/types.gen.ts`. Recorded streams are in `web/test/fixtures/events/` (`record.sh` regenerates them from the real binary). What this change relies on:
 
-- `dots <cmd> --events` writes NDJSON to stdout. Every line has an `event` field. The first line is `{"event":"started","schema":"dots/events@1","command":...,"run_id":<journal run id or null>,"dots_version":...}`. The last line is always `{"event":"result","report":<the --json envelope>,"exit":<code>}`. Unknown event types are ignored by consumers.
-- Event names follow the engine `Observer` (`crates/dots-engine/src/apply.rs`): `planned`, `batch-started`, `batch-finished`, `phase-started` (`{phase: files|settings|services, total}`), `file-done`, `setting-done`, `service-done`, `hook-started`, `hook-done`, `shim-done`, `check-done` (for `todo check`) and `output` (`{step, line, truncated?}`). Step ids are `batch:<n>`, `hook:<pkg>/<event>` and `file:<pkg>:<dst>`.
-- `--events` implies `--no-input`. The plan is confirmed by `--yes`.
-- From `sudo-askpass`: `--with-sudo` works without a terminal. It first checks `sudo -n true`, then uses askpass (the system dialog), and emits `sudo` events: `{state: "prompting", method}`, then one of `{state: "authorized", method}` (method `cached|terminal|askpass`), `{state: "denied", method, reason: "declined"}` or `{state: "skipped", reason, steps[], hint}`, where `hint` is the hand-off command (`dots <command> --sudo-only`). Without `sudo-askpass` merged, `cli-events` alone emits only `prompting` (terminal) and `skipped` (derived from the report); the view handles both.
-- `--events` is accepted by `apply`, `upgrade`, `restore` and `todo check`.
+- `dots <cmd> --events` writes NDJSON to stdout; **every** event has `event` and `t_ms`. The first line is `started` with `schema`, `command`, `run_id` (journal run id, or null for `--dry-run` and usage errors; the field is `run_id`, not `run`) and `dots_version`. The last line is `result` with `report` (the `--json` envelope) and `exit`, written for every invocation. A second SIGINT writes a minimal `result` (error `interrupted`, exit 130) within 500 ms; if the pipe is blocked it may be missing, which the executor handles as `events-truncated`.
+- `--events` conflicts with `--json` (exit 64) and implies `--no-input`; a plan that needs confirmation without `--yes` ends in a `confirmation-required` result.
+- Event names: `planned`, `batch-started`, `output`, `batch-finished`, `phase-started`, `file-done`, `setting-done`, `service-done`, `hook-started`, `hook-done`, `shim-done`, `sudo`, `check-done`, `result`. Step ids are `batch:<n>`, `hook:<pkg>/<event>`, `file:<pkg>:<dst>`. Batches can run concurrently, so `output` lines of different steps interleave. A `pre_install` hook has `hook-done` but no `hook-started`, and its output carries the batch's step. `restore` emits only `started` and `result`. `--dry-run` emits no `planned`.
+- `sudo` events come before any step except as noted: `prompting` then `authorized|denied`; cached credentials give `authorized` (`method: cached`) with no `prompting`. `method` is `cached|terminal|askpass|null`. `denied` (askpass, `reason: declined`) arrives early, before work; `skipped` is emitted once, just before `result`, with `reason` (`declined|no-prompt-available|not-requested|dependency-not-applied`), `steps[]` (`name`, `what`, `provider`) and `hint` (the `--sudo-only` command). The password never appears.
+- CLI flags (`crates/dots-cli/src/cli.rs`): `apply [pkg|bundle…] [--files-only|--packages-only] [--with-sudo|--sudo-only] [--yes] [--dry-run] [--allow-downgrade] [--root] [--events]`; `upgrade [pkg…|--all] [--provider] [--commit] [--with-sudo|--sudo-only] [--events]` (no `--yes` and no `--dry-run`: it does not ask and has no preview); `restore <run-id> [--events]` (no `--yes`); `todo check [--events]`.
 
 ## Goals / Non-Goals
 
@@ -44,29 +44,29 @@ These match the artifacts of `cli-events` (design D2) and `sudo-askpass` (design
 
 ### R2. Output batching
 
-`output` events are coalesced per run every 50 ms into one `event` of type `output-batch` (`{lines:[{step, line, truncated?}]}`). This is a server-side envelope type and is documented as such. Other events are forwarded immediately. This keeps a chatty `brew` from sending thousands of WebSocket frames per second.
+`output` events are coalesced per run every 50 ms into one `event` of type `output-batch` (`{event:"output-batch", lines:[{step, line, truncated?}]}`; `t_ms` is dropped). It is a server-side event type, not part of `dots/events@1`, sent as a normal `phase:"event"` message (the D7 message shapes do not change); it is typed as `OutputBatch` in `app/lib/wire.ts`. Pending lines are flushed before any other event is forwarded, so order is preserved. Other events are forwarded immediately. This keeps a chatty `brew` from sending thousands of WebSocket frames per second.
 
 ### R3. Event log and reattach
 
 - Each run keeps its messages in memory: started, events and finished. Output lines are capped at 20,000 per step; when the cap is hit, the oldest are dropped and a `truncated` marker records how many. The full output is always in dots' own run logs. The server keeps the last 10 runs.
-- New client-to-server WebSocket message: `{type: "attach", runId}`. The server replays that run's log to that client, then streams it live. The client sends `attach` when it opens `/runs/<id>` and again after every reconnect.
-- `GET /api/runs/active` returns `{runId, argv, startedAt} | null`, and `GET /api/runs/<id>` returns the run's summary (argv, phase, exit) or 404. On load the shell checks for an active run to show the indicator. Both are read-only GETs, and they need the token.
+- New client-to-server WebSocket message: `{type: "attach", runId}`. The server replays that run's log to that socket synchronously (one tick, so no live broadcast interleaves), and the socket keeps receiving the live broadcast. The replay begins with the `started` message, so **clients reset their run state on `started`** (this also makes a repeated attach harmless). An unknown run id gets nothing back; the client learns it from `GET /api/runs/<id>` (404 `run-not-found`). Where lines were dropped, the replay puts `{event:"output-truncated", step, dropped}` before the first retained batch holding that step. The client sends `attach` when it opens `/runs/<id>` and again after every reconnect.
+- `GET /api/runs/active` returns `{runId, argv, startedAt} | null`, and `GET /api/runs/<id>` returns `{runId, argv, startedAt, phase: "running"|"finished", exit?}` or 404. On load the shell checks for an active run to show the indicator. Both are read-only GETs, and they need the token.
 
 ### R4. Stop
 
-`POST /api/run/<id>/stop` sends SIGINT to the run's process group (on Windows, a `CTRL_BREAK_EVENT` to the child's group). If the process is still alive 10 s later, a second Stop sends SIGTERM. The view shows "Stopping…" until `finished` arrives. Exit 130 is shown as "Interrupted", not as a failure.
+`POST /api/run/<id>/stop` sends SIGINT to the run's process group (on Windows, a `CTRL_BREAK_EVENT` to the child's group). Further Stops within 10 s change nothing (a second SIGINT would make dots abort without its summary); once 10 s have passed since the first Stop, the next one sends SIGTERM. Answers: 200 `{runId, signal}` (`signal` null when nothing new was sent), 404 `run-not-found`, 409 `run-finished` or `run-not-stoppable` (a stub run). On Windows there are no process groups to signal, so the best effort is to terminate the child. When the server exits it sends SIGTERM to the active run's group and SIGKILL after 2 s. The view shows "Stopping…" until `finished` arrives. Exit 130 is shown as "Interrupted", not as a failure.
 
 ### R5. Plan, confirm, run
 
 1. Button: Apply (`apply [targets]`) or Upgrade (`upgrade <pkg>…|--all`).
-2. Query `plan [targets] --json` or `upgrade … --dry-run --json` through the query API (allowlisted as reads). Render it grouped by phase (packages by provider batch, files, settings, services, hooks), with sudo steps marked.
+2. Apply: query `plan [targets] --json` through the query API (a read). Render it grouped by phase (packages by provider batch, files, settings, services, hooks), with sudo steps marked. **Upgrade has no preview in the CLI** (`dots upgrade` has no `--dry-run`), so its plan comes from `outdated [names] --json`, which lists what would be upgraded; the dialog says so.
 3. While the dialog is open, an `invalidate` that covers the plan's key refetches it, and if the step list differs the dialog shows "The plan changed". Confirm is disabled until the refetch lands.
-4. Confirm sends `run(["apply", …targets, "--yes", …(includeSudo ? ["--with-sudo"] : [])])` and navigates to `/runs/<id>`.
+4. Confirm sends `run(["apply", …targets, "--yes", …(includeSudo ? ["--with-sudo"] : [])])`, or `run(["upgrade", …names | "--all", …(includeSudo ? ["--with-sudo"] : [])])` (no `--yes`: `upgrade` never asks), and navigates to `/runs/<id>`.
 
 Allowlist patterns added in `server/dots.ts`:
 - `apply [<name>…] --yes [--with-sudo]`
-- `upgrade (<name>…|--all) --yes [--with-sudo]`
-- `restore <run-id> --yes`
+- `upgrade (<name>…|--all) [--with-sudo]` (names and `--all` are mutually exclusive)
+- `restore <run-id>` (existing; the CLI has no `--yes` for it)
 - `todo check`
 
 `--sudo-only` is not offered in the page, since it is the terminal hand-off.
@@ -77,7 +77,7 @@ Allowlist patterns added in `server/dots.ts`:
 
 ### R7. Header and title
 
-The shell header gets Apply, Upgrade and an active-run chip. These are added to the shell layout component, not to any panel, so the panel changes don't conflict with this one. While a run is active, `document.title` becomes `▶ 7/23 apply — dots`, and `✓`/`✗` when it ends. The run summary links to `/history/<run>` when `started.run` is set (that route belongs to `web-activity-panels`, and the link works once it lands).
+The shell header gets Apply, Upgrade and an active-run chip. These are added to the shell layout component, not to any panel, so the panel changes don't conflict with this one. While a run is active, `document.title` becomes `▶ 7/23 apply — dots`, and `✓`/`✗` when it ends. The run summary links to `/history/<run>` when `started.run_id` is set (that route belongs to `web-activity-panels`, and the link works once it lands).
 
 ## Risks / Trade-offs
 
