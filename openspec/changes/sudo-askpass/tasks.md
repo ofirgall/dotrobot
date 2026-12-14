@@ -17,11 +17,11 @@
 
 ## 3. Reporting and wording
 
-- [ ] 3.1 Add `data.sudo_auth` (`method`, `authorized`, or null) to the `apply`/`upgrade` reports and to the schema in `dots-core/src/commands.rs`, and update the compat baseline. Verify that the schema-sync and `json_contract` tests pass
-- [ ] 3.2 `sudo-unavailable` and `sudo-declined` warnings with fix hints (`dots <command> --sudo-only` in a terminal) in the diagnostics catalog and `views.rs`. Verify with a CLI test on a fixture plan with apt steps, run with `--with-sudo --no-input` and no display (fake `sudo` that fails `-n`)
-- [ ] 3.3 Check that terminal runs are unchanged (`sudo -v` on a TTY, refusal still `sudo-failed`), and verify with the existing apply sudo tests passing unmodified
-- [ ] 3.4 Document the non-interactive sudo behavior (cached, then askpass, then hand-off; `SUDO_ASKPASS` respected) in the README, and add a changelog entry for the `--with-sudo --no-input` exit-code change. Verify the documented hand-off command matches the warning text
-- [ ] 3.5 Manually try Touch ID (`pam_tid` enabled) with `sudo -A` and no TTY on macOS, and note the result in design.md's Open Questions
+- [x] 3.1 Add `data.sudo_auth` (`method`, `authorized`, or null) to the `apply`/`upgrade` reports and to the schema in `dots-core/src/commands.rs`, and update the compat baseline. Verify that the schema-sync and `json_contract` tests pass
+- [x] 3.2 `sudo-unavailable` and `sudo-declined` warnings with fix hints (`dots <command> --sudo-only` in a terminal) in the diagnostics catalog and `views.rs`. Verify with a CLI test on a fixture plan with apt steps, run with `--with-sudo --no-input` and no display (fake `sudo` that fails `-n`)
+- [x] 3.3 Check that terminal runs are unchanged (`sudo -v` on a TTY, refusal still `sudo-failed`), and verify with the existing apply sudo tests passing unmodified — passing, but not literally unmodified: ca0d3cd had to script `sudo -n true` to fail and set `sudo_interactive: true` in those engine tests
+- [x] 3.4 Document the non-interactive sudo behavior (cached, then askpass, then hand-off; `SUDO_ASKPASS` respected) in the README, and add a changelog entry for the `--with-sudo --no-input` exit-code change. Verify the documented hand-off command matches the warning text
+- [ ] 3.5 Manually try Touch ID (`pam_tid` enabled) with `sudo -A` and no TTY on macOS, and note the result in design.md's Open Questions — not verified: requires real sudo with pam_tid on a Mac
 
 ## 4. After cli-events is merged: sudo states in the event stream
 

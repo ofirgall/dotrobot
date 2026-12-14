@@ -411,11 +411,26 @@ pub fn sudo_heads_up(n: usize) -> String {
 fn sudo_skipped_blocks(r: &ApplyReport, command: &str) -> Vec<Block> {
     let n = r.sudo_skipped.len();
     let mut out = Vec::new();
+    // A `--with-sudo`/`--sudo-only` run that could not get root without a terminal: say why, and
+    // hand off to a terminal (`--with-sudo` was just tried).
+    let why = match r.sudo_auth.as_ref().and_then(|o| o.reason) {
+        Some("no-prompt-available") => {
+            Some("no way to ask for the sudo password without a terminal")
+        }
+        Some("declined") => {
+            Some("the sudo password dialog was cancelled or the password was refused")
+        }
+        _ => None,
+    };
     if n > 0 {
-        out.push(Block::callout(if n == 1 {
-            "1 step needs sudo and was not applied:".to_string()
+        let head = if n == 1 {
+            "1 step needs sudo and was not applied".to_string()
         } else {
-            format!("{n} steps need sudo and were not applied:")
+            format!("{n} steps need sudo and were not applied")
+        };
+        out.push(Block::callout(match why {
+            Some(w) => format!("{head}: {w}"),
+            None => format!("{head}:"),
         }));
         let mut t = Table::new()
             .styled_column("kind", 3, dots_core::Style::Muted)
@@ -438,9 +453,11 @@ fn sudo_skipped_blocks(r: &ApplyReport, command: &str) -> Vec<Block> {
             );
         }
         out.push(Block::Table(t));
-        out.push(Block::hint(format!(
-            "dots {command} --sudo-only   (or dots {command} --with-sudo for everything)"
-        )));
+        out.push(Block::hint(if why.is_some() {
+            format!("dots {command} --sudo-only   (in a terminal)")
+        } else {
+            format!("dots {command} --sudo-only   (or dots {command} --with-sudo for everything)")
+        }));
     }
     if r.sudo_unselected > 0 {
         out.push(Block::text(format!(

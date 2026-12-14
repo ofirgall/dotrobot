@@ -90,3 +90,4 @@ Behavior changes only for non-interactive runs that need root. Terminal runs are
 ## Open Questions
 
 - Does `pam_tid` (Touch ID for sudo) offer a fingerprint when sudo is run with `-A` and no TTY? This is a verification task only, and the answer changes no spec.
+- Task 3.5 (the Touch ID check) remains unverified: it needs real sudo with `pam_tid` on a Mac, which could not be run here.

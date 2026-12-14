@@ -1012,6 +1012,19 @@ fn sudo_data_schema() -> Value {
     })
 }
 
+/// The `sudo_auth` block of an `apply` or `upgrade` run: how root was obtained.
+fn sudo_auth_data_schema() -> Value {
+    json!({
+        "type": ["object", "null"],
+        "description": "how the run got root: null when it needed none (or, for `upgrade`, did not run `apply`)",
+        "required": ["method", "authorized"],
+        "properties": {
+            "method": { "enum": ["cached", "terminal", "askpass", null], "description": "`cached` (a credential already existed), `terminal` (prompted on the terminal), `askpass` (password dialog); null when nothing was asked" },
+            "authorized": { "type": "boolean", "description": "whether root steps could run" }
+        }
+    })
+}
+
 /// `dots upgrade` data: the `apply` run that moved the packages (when one ran), plus what moved
 /// and what was left alone and why.
 fn upgrade_data_schema() -> Value {
@@ -1019,6 +1032,7 @@ fn upgrade_data_schema() -> Value {
         "type": "object",
         "properties": {
             "sudo": sudo_data_schema(),
+            "sudo_auth": sudo_auth_data_schema(),
             "upgrade": {
                 "type": "object",
                 "required": ["targets", "skipped"],
@@ -1605,6 +1619,7 @@ fn apply_data_schema() -> Value {
                          "confirmation-required", "declined", "plan-failed"]
             },
             "sudo": sudo_data_schema(),
+            "sudo_auth": sudo_auth_data_schema(),
             "patched": patched_schema(),
             "run": { "type": "string" },
             "dry_run": { "type": "boolean" },

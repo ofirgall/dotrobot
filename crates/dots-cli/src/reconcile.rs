@@ -740,6 +740,15 @@ fn to_report(
         }
     };
     warnings.extend(r.warnings.iter().cloned());
+    // A non-interactive run that could not get root skipped its sudo steps: say why.
+    let sudo_code = match r.sudo_auth.as_ref().and_then(|o| o.reason) {
+        Some("no-prompt-available") => Some("sudo-unavailable"),
+        Some("declined") => Some("sudo-declined"),
+        _ => None,
+    };
+    if let Some(code) = sudo_code {
+        warnings.push(Diagnostic::from_code(code, &[("command", command)]));
+    }
     let mut report =
         crate::views::apply_report(Report::ok(command, r.to_json()), &r, backup_dir, command);
     report.exit = exit;
