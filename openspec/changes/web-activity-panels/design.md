@@ -86,6 +86,10 @@ It renders a unified diff with line numbers, or ready-made lines: a file item's 
 
 ## Risks / Trade-offs
 
+- [`dots restore` records no run in the journal] → After an undo, History refreshes but the restore does not appear as the newest run, as the spec scenario expects. That needs the CLI to journal restores; this change does not alter the CLI.
+- [Edits to managed files in the home directory are not watched (foundation D9 watches the repo, the state dir and the machine config)] → The Files view can show a file as ok after it was edited on disk, until something else invalidates `status`. The confirmation dialogs say so implicitly by showing "There is no difference to show"; a later change can watch managed destinations or add a refresh control.
+- [Two foundation bugs found during the browser check, fixed minimally here] → `scripts/build.ts` emitted relative asset URLs, so any nested address (`/todo/<id>`, `/history/<run>`, `/packages/<name>`) loaded a blank page; it now sets `publicPath: "/"`. `shell/nav.ts` showed counts only when `status.ok`, but `status --all` exits 2 (`ok: false`) with full data whenever something needs attention; it now uses `failed()` from `lib/report.ts`.
+
 - [Sanitizer bypasses] → Use a maintained allowlist sanitizer rather than a regex, keep the allowlist small, test with known XSS payloads, and rely on the CSP as a second layer.
 - [A note entered in the page goes into argv] → It's passed as one argument with no shell (foundation D4). Length is capped at 2,000 characters.
 - [`restore` runs with `--no-input` and may hit a step that needs sudo] → The headline reports the failure. `sudo-askpass` and `web-runs` address sudo.

@@ -35,7 +35,7 @@ export default function FilesPanel() {
               {model().total === 0
                 ? "dots manages no files here"
                 : model().attention === 0
-                  ? `All ${model().total} files are as dots wrote them`
+                  ? (model().total === 1 ? "The file is as dots wrote it" : `All ${model().total} files are as dots wrote them`)
                   : `${model().attention} ${model().attention === 1 ? "file needs" : "files need"} attention`}
             </p>
             <SectionList

@@ -1,11 +1,15 @@
 // Navigation as data: built from the registry, so a panel appears in the nav, the routes and the
 // 1-9 shortcuts by being registered once.
+import { failed } from "../lib/report.ts";
 import type { StatusAll } from "../lib/types.gen.ts";
 import type { PanelDef } from "../panels/registry.ts";
 
 export type NavItem = { id: PanelDef["id"]; title: string; path: string; order: number; count: number };
 
-/** Nav entries in order. `count` is the panel's attention count (0 when status could not be read). */
+/**
+ * Nav entries in order. `count` is the panel's attention count (0 when status could not be read).
+ * `ok: false` alone is not a failure: `status` exits 2 with all its data whenever something needs attention.
+ */
 export function buildNav(panels: readonly PanelDef[], status: StatusAll | undefined): NavItem[] {
   return [...panels]
     .sort((a, b) => a.order - b.order)
@@ -14,7 +18,7 @@ export function buildNav(panels: readonly PanelDef[], status: StatusAll | undefi
       title: p.title,
       path: p.path,
       order: p.order,
-      count: status?.ok ? p.attention(status) : 0,
+      count: status && !failed(status) ? p.attention(status) : 0,
     }));
 }
 

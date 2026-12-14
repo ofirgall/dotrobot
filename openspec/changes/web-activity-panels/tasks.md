@@ -33,4 +33,5 @@
 
 ## 6. Integration
 
-- [ ] 6.1 Manual check on a real repo: mark a todo done and reopen it, adopt a deliberately modified file, undo that adopt run from History, and diff an override. Each shows its command line and headline, the views refresh on their own, and no CSP violations appear in the console
+- [x] 6.1 Manual check on a real repo: mark a todo done and reopen it, adopt a deliberately modified file, undo that adopt run from History, and diff an override. Each shows its command line and headline, the views refresh on their own, and no CSP violations appear in the console
+  - Done on a fixture repo in Chrome. `adopt` changes the repo, not the machine, so it records no run; the run undone from History was a Put back (`apply k --files-only --yes`). `restore` succeeded but records no run of its own, so it does not appear as the newest run (CLI behaviour, see design Risks). Found and fixed two foundation bugs on the way: asset URLs were relative, so deep links such as `/todo/k/perm` loaded a blank page (`publicPath: "/"` in `scripts/build.ts`), and the nav hid every attention count because `status --all` is `ok: false` (exit 2) whenever something needs attention (`nav.ts` now uses `failed()`).
