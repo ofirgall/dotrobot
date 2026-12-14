@@ -894,6 +894,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: nothing to edit at `{target}`
 - Hint: Targets are a package, `<pkg>:<relpath>`, a bundle, an override address, a todo id or `machine`.{suggestion}
 
+## `edit-repo-broken`
+
+- Message: the repo does not load, so `{target}` cannot be resolved
+- Hint: {detail}. Package, bundle, package-file and machine targets still work; fix the repo first for override and todo targets.
+
 ## `edit-ambiguous-target`
 
 - Message: `{target}` matches more than one thing: {matches}

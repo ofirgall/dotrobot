@@ -91,6 +91,14 @@ After `--write`, `content` is left out, and `written: true`, `created`, `sha` (n
 
 `web-editor` calls `dots edit <t> --json` to load and `dots edit <t> --write --expect <sha>` with stdin to save. For "Open in editor" it runs `dots edit <t>` with `VISUAL` set to the `ui.toml` editor command. That command must wait for the window to close (`code --wait`); otherwise the untouched-scaffold cleanup would delete a new override at once. That's documented in `web-editor`.
 
+### D10. A repo that does not load
+
+- `run` tries `load_repo` first. If it fails and the root (found by the same step `load_machine` uses, `context::find_root`) holds a `dots.toml`, the resolver works from a `Lookup` built from the folders instead of the loaded repo. If there is no root, it fails with the load errors as before.
+- `Lookup` holds `packages: name -> [dir]` and `bundles: name -> [path]`, built either from the loaded repo or from `dots_model::walk_packages` and `walk_bundles` (the same discovery as loading, no parsing). The D1 order, `--kind`, containment and "did you mean" code is shared. A name that maps to several directories is `edit-ambiguous-target`.
+- Followed items are unknown in this mode; everything found is under the root, so `read_only` is false.
+- Override and todo targets need parsed packages and the override scope, so they fail with `edit-repo-broken` (message names the target, the hint the first load error); the load errors follow it in `errors`.
+- A `--json` read carries the load errors as `warnings`. `--write` needs only the root; its diagnostics come from the lint collect after the write, so a fixed file reports `valid: true`.
+
 ## Risks / Trade-offs
 
 - [Target strings can collide (package vs bundle, package vs alias)] → Deterministic order, `edit-ambiguous-target` naming the matches, and `--kind`.

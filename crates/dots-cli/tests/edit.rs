@@ -1030,3 +1030,130 @@ fn diagnostics_from_other_files_are_left_out() {
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(doc["data"]["diagnostics"], serde_json::json!([]), "{doc:#}");
 }
+
+// ------------------------------------------------------------------ 5.4 a repo that does not load
+
+impl Sandbox {
+    /// `rich()` with a syntax error in `packages/term/ghostty/package.toml`.
+    fn broken() -> Sandbox {
+        let s = Sandbox::rich();
+        put(
+            &s.pkg_dir().join("package.toml"),
+            "schema = 1\nname = = \"ghostty\"\n",
+        );
+        let (code, _) = s.json(&["lint"]);
+        assert_eq!(code, 1, "the fixture repo must not load");
+        s
+    }
+}
+
+const BROKEN_TOML: &[u8] = b"schema = 1\nname = = \"ghostty\"\n";
+
+#[test]
+fn a_broken_package_toml_still_reads() {
+    let s = Sandbox::broken();
+    let (code, doc) = s.json(&["edit", "ghostty"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["kind"], "package");
+    assert_eq!(doc["data"]["read_only"], false);
+    assert_eq!(
+        doc["data"]["content"].as_str().unwrap().as_bytes(),
+        BROKEN_TOML
+    );
+    assert_eq!(doc["data"]["sha"], sha(BROKEN_TOML));
+    assert!(path_of(&doc).ends_with("packages/term/ghostty/package.toml"));
+    assert!(!doc["warnings"].as_array().unwrap().is_empty(), "{doc:#}");
+}
+
+#[test]
+fn writing_a_fix_makes_the_repo_valid() {
+    let s = Sandbox::broken();
+    let fixed = b"schema = 1\nname = \"ghostty\"\n";
+    let (code, doc) = s.write("ghostty", &sha(BROKEN_TOML), fixed);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["valid"], true, "{doc:#}");
+    assert_eq!(doc["data"]["diagnostics"], serde_json::json!([]), "{doc:#}");
+    assert_eq!(fs::read(s.pkg_dir().join("package.toml")).unwrap(), fixed);
+}
+
+#[test]
+fn writing_still_broken_content_reports_a_diagnostic_with_a_position() {
+    let s = Sandbox::broken();
+    let (code, doc) = s.write(
+        "ghostty",
+        &sha(BROKEN_TOML),
+        b"schema = 1\nname = = = \"x\"\n",
+    );
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["valid"], false, "{doc:#}");
+    let d = &doc["data"]["diagnostics"][0];
+    assert!(d["line"].is_u64() && d["col"].is_u64(), "{doc:#}");
+}
+
+#[test]
+fn bundle_file_and_machine_resolve_in_a_broken_repo() {
+    let s = Sandbox::broken();
+    let (code, doc) = s.json(&["edit", "desktop", "--kind", "bundle"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert!(path_of(&doc).ends_with("bundles/desktop.toml"));
+    let (code, doc) = s.json(&["edit", "ghostty:config/macos"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["content"], "font-size = 13\n");
+    assert_eq!(doc["data"]["kind"], "file");
+    let (code, doc) = s.json(&["edit", "machine"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["kind"], "machine");
+    // A bare `desktop` is still ambiguous, as in a loaded repo.
+    assert_eq!(s.err(&["edit", "desktop"]).0, "edit-ambiguous-target");
+    let (code, _) = s.err(&["edit", "ghosty"]);
+    assert_eq!(code, "edit-unknown-target");
+}
+
+#[test]
+fn escapes_are_still_refused_in_a_broken_repo() {
+    let s = Sandbox::broken();
+    assert_eq!(
+        s.err(&["edit", "ghostty:../../dots.toml"]).0,
+        "edit-outside-target"
+    );
+}
+
+#[test]
+fn override_and_todo_targets_need_a_loadable_repo() {
+    let s = Sandbox::broken();
+    for args in [
+        &["edit", "pkg:ghostty"][..],
+        &["edit", "pkg:ghostty/setting:font_size"],
+        &["edit", "karabiner/permissions"],
+        &["edit", "ghostty", "--kind", "override"],
+        &["edit", "karabiner", "--kind", "todo"],
+    ] {
+        let (code, doc) = s.err(args);
+        assert_eq!(code, "edit-repo-broken", "{args:?}: {doc:#}");
+        // The load error itself is reported too.
+        assert!(doc["errors"].as_array().unwrap().len() > 1, "{doc:#}");
+    }
+}
+
+#[test]
+fn duplicate_package_names_on_disk_are_ambiguous() {
+    let s = Sandbox::broken();
+    put(
+        &s.repo().join("packages/other/ghostty/package.toml"),
+        "schema = 1\nname = \"ghostty\"\n",
+    );
+    let (code, doc) = s.err(&["edit", "ghostty"]);
+    assert_eq!(code, "edit-ambiguous-target", "{doc:#}");
+    assert_eq!(
+        s.err(&["edit", "ghostty:config/macos"]).0,
+        "edit-ambiguous-target"
+    );
+}
+
+#[test]
+fn a_loaded_repo_is_unchanged_by_the_filesystem_mode() {
+    let s = Sandbox::rich();
+    let (code, doc) = s.json(&["edit", "pkg:ghostty"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["kind"], "override");
+}

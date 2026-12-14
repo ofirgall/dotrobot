@@ -4,6 +4,7 @@
 //! `machine`) resolves to one file ([`resolve`], design D1). Then one of three modes runs on it:
 //! `--json` reads it, no flag opens an editor, `--write` replaces it ([`write`]).
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -72,38 +73,164 @@ pub struct Resolved {
 
 // ------------------------------------------------------------------ resolution
 
+/// Where one package lives, and its parsed form when the repo loaded.
+type PackageLoc<'a> = (PathBuf, Option<&'a Package>);
+
+/// The names a target can refer to: built from the loaded repo, or (when the repo does not
+/// load) from the folders alone, so a broken `package.toml` can still be opened (design D10).
+/// A name maps to a list so that duplicate directories on disk stay visible as ambiguity.
+pub struct Lookup<'a> {
+    /// The repo root.
+    pub root: PathBuf,
+    /// The loaded repo; `None` when it failed to load.
+    rc: Option<&'a RepoCtx>,
+    packages: BTreeMap<String, Vec<PackageLoc<'a>>>,
+    bundles: BTreeMap<String, Vec<PathBuf>>,
+    /// Followed upstream aliases (always empty without a loaded repo).
+    aliases: Vec<String>,
+    /// Why the repo does not load; empty for a loaded repo.
+    pub load_errors: Vec<Diagnostic>,
+}
+
+impl<'a> Lookup<'a> {
+    /// From the loaded repo.
+    pub fn loaded(ctx: &Context, rc: &'a RepoCtx) -> Lookup<'a> {
+        let mut packages: BTreeMap<String, Vec<PackageLoc<'a>>> = BTreeMap::new();
+        for (name, p) in &rc.repo.packages {
+            packages
+                .entry(name.clone())
+                .or_default()
+                .push((p.dir.clone(), Some(p)));
+        }
+        let mut bundles: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        for (name, b) in &rc.repo.bundles {
+            let path = match &b.followed {
+                Some(f) => upstream_dir(ctx, &f.alias, &f.rev).join(&b.path),
+                None => rc.m.root.join(&b.path),
+            };
+            bundles.entry(name.clone()).or_default().push(path);
+        }
+        Lookup {
+            root: rc.m.root.clone(),
+            rc: Some(rc),
+            packages,
+            bundles,
+            aliases: rc
+                .repo
+                .follows
+                .upstreams
+                .iter()
+                .map(|u| u.alias.clone())
+                .collect(),
+            load_errors: Vec::new(),
+        }
+    }
+
+    /// From the folders under `root`, with the same discovery rules as loading (any depth, a
+    /// directory with `package.toml` is a package, `*.toml` under `bundles/` is a bundle),
+    /// without parsing anything.
+    pub fn scan(root: &Path, load_errors: Vec<Diagnostic>) -> Lookup<'a> {
+        let mut packages: BTreeMap<String, Vec<PackageLoc<'a>>> = BTreeMap::new();
+        for (name, dir) in dots_model::walk_packages(&root.join("packages")).packages {
+            packages.entry(name).or_default().push((dir, None));
+        }
+        let mut bundles: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        for (name, path) in dots_model::walk_bundles(&root.join("bundles")) {
+            bundles.entry(name).or_default().push(path);
+        }
+        Lookup {
+            root: root.to_path_buf(),
+            rc: None,
+            packages,
+            bundles,
+            aliases: Vec::new(),
+            load_errors,
+        }
+    }
+
+    fn is_broken(&self) -> bool {
+        self.rc.is_none()
+    }
+
+    fn package(&self, ctx: &Context, name: &str) -> Vec<Resolved> {
+        let Some(list) = self.packages.get(name) else {
+            return Vec::new();
+        };
+        list.iter()
+            .map(|(dir, _)| {
+                let label = if list.len() > 1 {
+                    format!("package `{name}` ({})", self.rel(dir))
+                } else {
+                    format!("package `{name}`")
+                };
+                resolved(
+                    ctx,
+                    EditKind::Package,
+                    dir.join("package.toml"),
+                    format!("pkg:{name}"),
+                    label,
+                )
+            })
+            .collect()
+    }
+
+    fn bundle(&self, ctx: &Context, name: &str) -> Vec<Resolved> {
+        let Some(list) = self.bundles.get(name) else {
+            return Vec::new();
+        };
+        list.iter()
+            .map(|path| {
+                let label = if list.len() > 1 {
+                    format!("bundle `{name}` ({})", self.rel(path))
+                } else {
+                    format!("bundle `{name}`")
+                };
+                resolved(
+                    ctx,
+                    EditKind::Bundle,
+                    path.clone(),
+                    format!("bundle:{name}"),
+                    label,
+                )
+            })
+            .collect()
+    }
+
+    fn rel(&self, p: &Path) -> String {
+        p.strip_prefix(&self.root)
+            .unwrap_or(p)
+            .display()
+            .to_string()
+    }
+
+    /// The loaded repo, or `edit-repo-broken` for `target` (overrides and todo ids need it).
+    fn need_repo(&self, target: &str) -> Result<&'a RepoCtx, Box<Report>> {
+        self.rc.ok_or_else(|| {
+            let detail = self.load_errors.first().map_or_else(
+                || "an unknown problem".to_string(),
+                |d| d.message.trim_end_matches('.').to_string(),
+            );
+            let d = Diagnostic::from_code(
+                "edit-repo-broken",
+                &[("target", target), ("detail", &detail)],
+            );
+            let mut errors = vec![d];
+            errors.extend(self.load_errors.iter().cloned());
+            Box::new(Report::failure("edit", ExitCode::Error, errors))
+        })
+    }
+}
+
 /// Resolve `target` (D1). `Err` is the finished failure report.
-pub fn resolve(ctx: &Context, rc: &RepoCtx, args: &EditArgs<'_>) -> Result<Resolved, Box<Report>> {
+pub fn resolve(
+    ctx: &Context,
+    lookup: &Lookup<'_>,
+    args: &EditArgs<'_>,
+) -> Result<Resolved, Box<Report>> {
     let target = args.target;
     let allows = |k: EditKind| args.kind.is_none_or(|w| w == k);
-    let repo = &rc.repo;
     let mut found: Vec<Resolved> = Vec::new();
     let mut suggestion: Option<String> = None;
-
-    let package = |name: &str| -> Option<Resolved> {
-        let p = repo.packages.get(name)?;
-        Some(resolved(
-            ctx,
-            EditKind::Package,
-            p.dir.join("package.toml"),
-            format!("pkg:{name}"),
-            format!("package `{name}`"),
-        ))
-    };
-    let bundle = |name: &str| -> Option<Resolved> {
-        let b = repo.bundles.get(name)?;
-        let path = match &b.followed {
-            Some(f) => upstream_dir(ctx, &f.alias, &f.rev).join(&b.path),
-            None => rc.m.root.join(&b.path),
-        };
-        Some(resolved(
-            ctx,
-            EditKind::Bundle,
-            path,
-            format!("bundle:{name}"),
-            format!("bundle `{name}`"),
-        ))
-    };
 
     let head_of = |t: &str| t.split_once(':').map(|(h, _)| h.to_string());
     let head = head_of(target);
@@ -112,7 +239,11 @@ pub fn resolve(ctx: &Context, rc: &RepoCtx, args: &EditArgs<'_>) -> Result<Resol
         .is_some_and(|h| ADDRESS_PREFIXES.contains(&h));
     let alias = head
         .as_deref()
-        .is_some_and(|h| repo.follows.upstreams.iter().any(|u| u.alias == h));
+        .is_some_and(|h| lookup.aliases.iter().any(|a| a == h));
+
+    if lookup.is_broken() && matches!(args.kind, Some(EditKind::Override | EditKind::Todo)) {
+        lookup.need_repo(target)?;
+    }
 
     if target == "machine"
         && args
@@ -124,14 +255,15 @@ pub fn resolve(ctx: &Context, rc: &RepoCtx, args: &EditArgs<'_>) -> Result<Resol
             found.push(machine_file(ctx));
         }
         if allows(EditKind::Package) {
-            found.extend(package("machine"));
+            found.extend(lookup.package(ctx, "machine"));
         }
         if allows(EditKind::Bundle) {
-            found.extend(bundle("machine"));
+            found.extend(lookup.bundle(ctx, "machine"));
         }
     } else if head.is_some() && (prefix || alias) || args.kind == Some(EditKind::Override) {
         // Rule 3 (and `--kind override`, which also takes `<pkg>/<part>` and bare names).
         if allows(EditKind::Override) {
+            let rc = lookup.need_repo(target)?;
             match override_for(ctx, rc, target, args.machine)? {
                 Ok(r) => found.push(r),
                 Err(s) => suggestion = s,
@@ -141,54 +273,58 @@ pub fn resolve(ctx: &Context, rc: &RepoCtx, args: &EditArgs<'_>) -> Result<Resol
         if !prefix
             && head
                 .as_deref()
-                .is_some_and(|h| repo.packages.contains_key(h))
+                .is_some_and(|h| lookup.packages.contains_key(h))
             && allows(EditKind::File)
         {
-            found.extend(file_in_package(ctx, repo, target)?);
+            found.extend(file_in_package(ctx, lookup, target)?);
         }
     } else if let Some((pkg, rest)) = target.split_once(':') {
         // Rule 4: a file of a package.
-        if allows(EditKind::File) && repo.packages.contains_key(pkg) {
-            found.extend(file_in_package(ctx, repo, &format!("{pkg}:{rest}"))?);
-        } else if let Some(s) = suggest(pkg, repo.packages.keys().map(String::as_str)) {
+        if allows(EditKind::File) && lookup.packages.contains_key(pkg) {
+            found.extend(file_in_package(ctx, lookup, &format!("{pkg}:{rest}"))?);
+        } else if let Some(s) = suggest(pkg, lookup.packages.keys().map(String::as_str)) {
             suggestion = Some(format!("{s}:{rest}"));
         }
     } else if let Some((pkg, id)) = target.split_once('/') {
         // Rule 5: a manual action.
-        if allows(EditKind::Todo)
-            && let Some(p) = repo.packages.get(pkg)
-            && let Some(a) = p.manual.iter().find(|a| a.id == id)
-            && a.path.is_file()
-        {
-            found.push(resolved(
-                ctx,
-                EditKind::Todo,
-                a.path.clone(),
-                format!("pkg:{pkg}"),
-                format!("todo `{pkg}/{id}`"),
-            ));
-        } else {
-            let ids: Vec<String> = repo
-                .packages
-                .values()
-                .flat_map(|p| p.manual.iter().map(|a| a.full_id()))
-                .collect();
-            suggestion = suggest(target, ids.iter().map(String::as_str));
+        if allows(EditKind::Todo) {
+            let rc = lookup.need_repo(target)?;
+            if let Some(p) = rc.repo.packages.get(pkg)
+                && let Some(a) = p.manual.iter().find(|a| a.id == id)
+                && a.path.is_file()
+            {
+                found.push(resolved(
+                    ctx,
+                    EditKind::Todo,
+                    a.path.clone(),
+                    format!("pkg:{pkg}"),
+                    format!("todo `{pkg}/{id}`"),
+                ));
+            } else {
+                let ids: Vec<String> = rc
+                    .repo
+                    .packages
+                    .values()
+                    .flat_map(|p| p.manual.iter().map(|a| a.full_id()))
+                    .collect();
+                suggestion = suggest(target, ids.iter().map(String::as_str));
+            }
         }
     } else {
         // Rule 6: a bare name is a package or a bundle.
         if allows(EditKind::Package) {
-            found.extend(package(target));
+            found.extend(lookup.package(ctx, target));
         }
         if allows(EditKind::Bundle) {
-            found.extend(bundle(target));
+            found.extend(lookup.bundle(ctx, target));
         }
         if found.is_empty() {
             suggestion = suggest(
                 target,
-                repo.packages
+                lookup
+                    .packages
                     .keys()
-                    .chain(repo.bundles.keys())
+                    .chain(lookup.bundles.keys())
                     .map(String::as_str),
             );
         }
@@ -207,7 +343,8 @@ pub fn resolve(ctx: &Context, rc: &RepoCtx, args: &EditArgs<'_>) -> Result<Resol
         }
         _ => {
             let matches: Vec<&str> = found.iter().map(|r| r.label.as_str()).collect();
-            let choices: Vec<&str> = found.iter().map(|r| kind_name(r.kind)).collect();
+            let mut choices: Vec<&str> = found.iter().map(|r| kind_name(r.kind)).collect();
+            choices.dedup();
             Err(fail(Diagnostic::from_code(
                 "edit-ambiguous-target",
                 &[
@@ -326,33 +463,39 @@ fn override_for(
 /// `<pkg>:<relpath>`: a file inside the package's own directory.
 fn file_in_package(
     ctx: &Context,
-    repo: &dots_model::Repo,
+    lookup: &Lookup<'_>,
     target: &str,
-) -> Result<Option<Resolved>, Box<Report>> {
+) -> Result<Vec<Resolved>, Box<Report>> {
     let Some((pkg, rel)) = target.split_once(':') else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
-    let Some(p) = repo.packages.get(pkg) else {
-        return Ok(None);
+    let Some(list) = lookup.packages.get(pkg) else {
+        return Ok(Vec::new());
     };
-    let path = contained_path(&p.dir, rel, target)?;
-    let mut r = resolved(
-        ctx,
-        EditKind::File,
-        path,
-        file_hint(p, pkg, rel),
-        format!("file `{target}`"),
-    );
-    r.label = format!("file `{target}`");
-    r.create_root = Some(p.dir.clone());
-    Ok(Some(r))
+    let mut out = Vec::new();
+    for (dir, parsed) in list {
+        let path = contained_path(dir, rel, target)?;
+        let mut r = resolved(
+            ctx,
+            EditKind::File,
+            path,
+            file_hint(*parsed, pkg, rel),
+            format!("file `{target}`"),
+        );
+        if list.len() > 1 {
+            r.label = format!("file `{target}` ({})", lookup.rel(dir));
+        }
+        r.create_root = Some(dir.clone());
+        out.push(r);
+    }
+    Ok(out)
 }
 
 /// The override address for a package file: `pkg:<name>/file:<dst>` when a `files` entry uses
-/// it as its source, otherwise the package.
-fn file_hint(p: &Package, pkg: &str, rel: &str) -> String {
+/// it as its source, otherwise the package (always, when the package did not parse).
+fn file_hint(p: Option<&Package>, pkg: &str, rel: &str) -> String {
     let rel = rel.trim_start_matches("./");
-    for f in &p.files {
+    for f in p.map_or(&[][..], |p| &p.files[..]) {
         if f.src.as_deref() == Some(rel)
             && let Some(dots_model::PlatformString::Plain(dst)) = &f.dst
         {
@@ -494,34 +637,53 @@ pub fn language(path: &Path) -> &'static str {
 // ------------------------------------------------------------------ run
 
 pub fn run(ctx: &Context, args: &EditArgs<'_>) -> Report {
-    let rc = match load_repo(ctx, None) {
-        Ok(rc) => rc,
-        Err((errors, warnings)) => {
-            let mut r = Report::failure("edit", ExitCode::Error, errors);
-            r.warnings = warnings;
-            return r;
+    match load_repo(ctx, None) {
+        Ok(rc) => {
+            let lookup = Lookup::loaded(ctx, &rc);
+            let mut report = match go(ctx, &lookup, args) {
+                Ok(r) => r,
+                Err(r) => *r,
+            };
+            let mut w = rc.m.warnings.clone();
+            w.append(&mut report.warnings);
+            report.warnings = w;
+            report
         }
-    };
-    let mut report = match go(ctx, &rc, args) {
-        Ok(r) => r,
-        Err(r) => *r,
-    };
-    let mut w = rc.m.warnings.clone();
-    w.append(&mut report.warnings);
-    report.warnings = w;
-    report
+        Err((errors, warnings)) => {
+            // The repo does not load: package, bundle, package-file and machine targets still
+            // resolve from the folders (D10), if the root is there at all.
+            let root = crate::context::find_root(ctx);
+            if !root.join("dots.toml").is_file() {
+                let mut r = Report::failure("edit", ExitCode::Error, errors);
+                r.warnings = warnings;
+                return r;
+            }
+            let lookup = Lookup::scan(&root, errors);
+            let mut report = match go(ctx, &lookup, args) {
+                Ok(r) => r,
+                Err(r) => *r,
+            };
+            let mut w = warnings;
+            w.append(&mut report.warnings);
+            report.warnings = w;
+            report
+        }
+    }
 }
 
-fn go(ctx: &Context, rc: &RepoCtx, args: &EditArgs<'_>) -> Result<Report, Box<Report>> {
-    let r = resolve(ctx, rc, args)?;
+fn go(ctx: &Context, lookup: &Lookup<'_>, args: &EditArgs<'_>) -> Result<Report, Box<Report>> {
+    let r = resolve(ctx, lookup, args)?;
     if args.write {
         if r.read_only {
             return Err(followed_error(args.target, &r));
         }
-        return write(ctx, rc, args, &r);
+        return write(ctx, &lookup.root, args, &r);
     }
     if ctx.opts.json {
-        return read(args.target, &r);
+        let mut report = read(args.target, &r)?;
+        // Why the repo does not load, so the page can show it beside the file.
+        report.warnings.extend(lookup.load_errors.iter().cloned());
+        return Ok(report);
     }
     if r.read_only {
         return Err(followed_error(args.target, &r));
@@ -802,7 +964,7 @@ fn atomic_write(
 
 fn write(
     ctx: &Context,
-    rc: &RepoCtx,
+    root: &Path,
     args: &EditArgs<'_>,
     r: &Resolved,
 ) -> Result<Report, Box<Report>> {
@@ -819,8 +981,8 @@ fn write(
     let new_sha = sha_hex(&bytes);
 
     let collected = crate::lint_cmd::collect(ctx);
-    let root = ctx.dirs.home.clone();
-    let repo_root = Some(rc.m.root.clone());
+    let home = ctx.dirs.home.clone();
+    let repo_root = Some(root.to_path_buf());
     let written = r.path.canonicalize().unwrap_or_else(|_| r.path.clone());
     let diagnostics: Vec<Value> = collected
         .errors
@@ -831,7 +993,7 @@ fn write(
             let p = d.provenance.iter().find(|p| {
                 p.file
                     .as_deref()
-                    .is_some_and(|f| same_file(f, &written, repo_root.as_deref(), &root))
+                    .is_some_and(|f| same_file(f, &written, repo_root.as_deref(), &home))
             })?;
             Some(json!({
                 "severity": sev,

@@ -27,6 +27,7 @@
 - [x] 5.1 `--write --expect <sha|none>`: read stdin with the text and size checks, compare hashes (`edit-conflict` with `data.current_sha`), create missing parents only inside the package or override root, atomic temp-file-and-rename keeping the mode, re-hash before the rename. Verify with tests for a matching sha, a stale sha (file untouched), `none` on a missing file, `none` on an existing file (conflict), and that the mode is kept
 - [x] 5.2 Split `lint_cmd.rs` into collect and report, without changing `dots lint` output (verify that its golden tests pass)
 - [x] 5.3 After a write, filter lint and load diagnostics to the written path, and report `diagnostics` (severity, code, message, line, col), `valid`, the new `sha` and `created`, exit 0. Verify with a test that writes an unknown key on line 7 and expects `schema-unknown-key` at line 7, and one that writes a TOML syntax error and expects `valid: false` with a line and column
+- [x] 5.4 Edit a repo that does not load (D10): resolve package, file, bundle and `machine` targets from the folders when the repo fails to load, refuse override and todo targets with the new `edit-repo-broken`, and make `write` need only the root. Verify with tests in `crates/dots-cli/tests/edit.rs` (broken `package.toml` read, fixed and still-broken writes, bundle, file and machine targets, `..` escape, override and todo refusal, duplicate package names)
 
 ## 6. Docs
 

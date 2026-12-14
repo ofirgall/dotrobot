@@ -1009,6 +1009,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "edit-repo-broken",
+        "the repo does not load, so `{target}` cannot be resolved",
+        "{detail}. Package, bundle, package-file and machine targets still work; fix the repo first for override and todo targets.",
+        []
+    ),
+    def!(
         "edit-ambiguous-target",
         "`{target}` matches more than one thing: {matches}",
         "Pick one with `--kind {choices}`.",
