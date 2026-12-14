@@ -1,0 +1,3 @@
+node_modules/
+dist/
+app/lib/types.gen.ts

@@ -30,9 +30,9 @@ This change also fixes the contracts that four wave-2 changes build against in p
 
 ```
 web/
-  package.json          bun workspace root; devDeps only (solid-js, @solidjs/router,
-                        bun-plugin-solid, json-schema-to-typescript, typescript)
-  bunfig.toml           registers the Solid JSX plugin for the bundler and dev server
+  package.json          bun workspace root; devDeps only (solid-js 1.9, @solidjs/router 0.16,
+                        babel-preset-solid + @babel/core, json-schema-to-typescript, typescript)
+  bunfig.toml           registers the Solid JSX plugin for the bundler, dev server and tests
   server/               Bun server (TypeScript)
     main.ts             args, Bun.serve, routes
     security.ts         host/origin/token checks, CSP header
@@ -49,7 +49,10 @@ web/
     lib/states.ts       shared state vocabulary (symbol + word)
     panels/registry.ts  D5
     panels/<id>/        one folder per panel
-  scripts/gen-types.ts  schemas/*.schema.json -> app/lib/types.gen.ts
+  scripts/gen-types.ts  schemas/*.schema.json -> app/lib/types.gen.ts (one `<Cmd>Report`
+                        per schema, the whole envelope; `StatusAll` = `StatusReport`)
+  scripts/solid-plugin.ts  Bun plugin compiling Solid JSX with Babel (`bun-plugin-solid` 1.0
+                        cannot parse JSX in `.tsx` and has no default export)
   test/                 bun test suites (server + app logic)
   dist/                 build output (gitignored)
 ```

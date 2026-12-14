@@ -2,19 +2,19 @@
 
 ## 1. Command surface
 
-- [ ] 1.1 Add `web` to `COMMANDS` in `dots-core/src/commands.rs` next to `ui`, regenerate `schemas/dots-web.schema.json`, and verify the schema-sync test passes
-- [ ] 1.2 Add `Cmd::Web { port: Option<u16>, no_open: bool }` to `dots-cli/src/cli.rs` with `override_usage = "dots web [--port <n>] [--no-open]"`, list it among the inspection commands in help, and verify `dots --help` lists it and `--port 70000` exits 64
-- [ ] 1.3 Refuse `--json` for `web` with a `usage-error` report and exit 64, and verify with a test in `crates/dots-cli/tests/web.rs`
-- [ ] 1.4 Add `web` (with `--port`, `--no-open`) to the completions and verify the completions tests and golden files pass
-- [ ] 1.5 Record `web` in the CLI compat baseline and verify `cli_contract`/`json_contract` tests pass
+- [x] 1.1 Add `web` to `COMMANDS` in `dots-core/src/commands.rs` next to `ui`, regenerate `schemas/dots-web.schema.json`, and verify the schema-sync test passes
+- [x] 1.2 Add `Cmd::Web { port: Option<u16>, no_open: bool }` to `dots-cli/src/cli.rs` with `override_usage = "dots web [--port <n>] [--no-open]"`, list it among the inspection commands in help, and verify `dots --help` lists it and `--port 70000` exits 64
+- [x] 1.3 Refuse `--json` for `web` with a `usage-error` report and exit 64, and verify with a test in `crates/dots-cli/tests/web.rs`
+- [x] 1.4 Add `web` (with `--port`, `--no-open`) to the completions and verify the completions tests and golden files pass
+- [x] 1.5 Record `web` in the CLI compat baseline and verify `cli_contract`/`json_contract` tests pass
 
 ## 2. Web project scaffold and build
 
-- [ ] 2.1 Create `web/` (package.json, bun.lock, bunfig.toml with the Solid plugin, tsconfig, .gitignore for `dist/` and `app/lib/types.gen.ts`) and verify `bun install --frozen-lockfile` succeeds
-- [ ] 2.2 Write `web/scripts/gen-types.ts` (schemas/*.schema.json -> `app/lib/types.gen.ts`) and verify `bun run gen-types` generates types for `status`, `todo`, `log`, `doctor`, and that `tsc --noEmit` passes
-- [ ] 2.3 Add `bun run build` (gen-types, app bundle, server bundle with `--target bun` into `dist/`) and verify `dist/` holds `server.js`, `index.html` and assets, with no `node_modules` needed at run time
-- [ ] 2.4 Add `crates/dots-cli/build.rs`: bundle when Bun is present and `DOTS_WEB_SKIP` is unset, embed the archive from `OUT_DIR`, set the `web-not-built` cfg otherwise, fail when `DOTS_WEB_REQUIRED=1` and the bundle is missing, and add `rerun-if-changed` for `web/` and `schemas/`. Verify that `cargo build` works both with Bun and with `DOTS_WEB_SKIP=1`
-- [ ] 2.5 Document the web dev loop (`bun --hot server/main.ts --dots ../target/debug/dots`) and `DOTS_WEB_SKIP` in `web/README.md`, and verify the documented commands run as written
+- [x] 2.1 Create `web/` (package.json, bun.lock, bunfig.toml with the Solid plugin, tsconfig, .gitignore for `dist/` and `app/lib/types.gen.ts`) and verify `bun install --frozen-lockfile` succeeds
+- [x] 2.2 Write `web/scripts/gen-types.ts` (schemas/*.schema.json -> `app/lib/types.gen.ts`) and verify `bun run gen-types` generates types for `status`, `todo`, `log`, `doctor`, and that `tsc --noEmit` passes
+- [x] 2.3 Add `bun run build` (gen-types, app bundle, server bundle with `--target bun` into `dist/`) and verify `dist/` holds `server.js`, `index.html` and assets, with no `node_modules` needed at run time
+- [x] 2.4 Add `crates/dots-cli/build.rs`: bundle when Bun is present and `DOTS_WEB_SKIP` is unset, embed the archive from `OUT_DIR`, set the `web-not-built` cfg otherwise, fail when `DOTS_WEB_REQUIRED=1` and the bundle is missing, and add `rerun-if-changed` for `web/` and `schemas/`. Verify that `cargo build` works both with Bun and with `DOTS_WEB_SKIP=1`
+- [x] 2.5 Document the web dev loop (`bun --hot server/main.ts --dots ../target/debug/dots`) and `DOTS_WEB_SKIP` in `web/README.md`, and verify the documented commands run as written
 
 ## 3. Launcher (`dots-cli/src/web.rs`)
 
