@@ -9,15 +9,15 @@
 
 ## 2. Todo
 
-- [ ] 2.1 `panels/todo/`: grouped by package, pending first, a collapsed closed section with its count, `requires` badges, `/todo/<id>` routing (catch-all for ids with `/`), and the `attention` function (`pending`). Verify with app tests on a canned `todo` report
-- [ ] 2.2 Selected action: sanitized markdown, and done (with a note), skip, reopen and self-checks via `run()`. Verify with app tests using a fake `run()` that each action sends the exact argv
-- [ ] 2.3 Selection after done or skip (next open action, or the previous one when it was the last) and after reopen (stays). Verify with app tests covering both cases
+- [x] 2.1 `panels/todo/`: grouped by package, pending first, a collapsed closed section with its count, `requires` badges, `/todo/<id>` routing (catch-all for ids with `/`), and the `attention` function (`pending`). Verify with app tests on a canned `todo` report
+- [x] 2.2 Selected action: sanitized markdown, and done (with a note), skip, reopen and self-checks via `run()`. Verify with app tests using a fake `run()` that each action sends the exact argv
+- [x] 2.3 Selection after done or skip (next open action, or the previous one when it was the last) and after reopen (stays). Verify with app tests covering both cases
 
 ## 3. Files
 
-- [ ] 3.1 `panels/files/`: file items from `status --all`, attention first, state and mode, `?path=` selection, and the `attention` function. Verify with app tests on a canned report
-- [ ] 3.2 Details: owning package (linked to `/packages/<pkg>`) and the difference (from `status <pkg>` file items). Verify with an app test on a canned `status <pkg>` report
-- [ ] 3.3 Actions: Adopt and Put back with a confirmation showing the diff ("no" default), and Edit via `openEditor("<pkg>:<src>")`. Verify with app tests (cancel runs nothing; confirm sends `adopt <dst>` / `apply <pkg> --files-only --yes`; Edit shows the stub message)
+- [x] 3.1 `panels/files/`: file items from `status --all`, attention first, state and mode, `?path=` selection, and the `attention` function. Verify with app tests on a canned report
+- [x] 3.2 Details: owning package (linked to `/packages/<pkg>`) and the difference (from `status <pkg>` file items). Verify with an app test on a canned `status <pkg>` report
+- [x] 3.3 Actions: Adopt and Put back with a confirmation showing the diff ("no" default), and Edit via `openEditor("<pkg>:<src>")`. Verify with app tests (cancel runs nothing; confirm sends `adopt <dst>` / `apply <pkg> --files-only --yes`; Edit shows the stub message)
 
 ## 4. History
 

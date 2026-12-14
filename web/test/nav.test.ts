@@ -1,3 +1,4 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { describe, expect, test } from "bun:test";
 import { isTyping, stepKey } from "../app/lib/keys.ts";
 import { PANELS } from "../app/panels/registry.ts";
@@ -17,9 +18,15 @@ describe("registry", () => {
   });
 
   test("every panel's component is a lazy import of its folder's default export", async () => {
-    for (const p of PANELS) {
-      const mod = await p.component();
-      expect(typeof mod.default).toBe("function");
+    // Panels with delegated events (onClick) call solid's `delegateEvents` at import: it needs a window.
+    GlobalRegistrator.register();
+    try {
+      for (const p of PANELS) {
+        const mod = await p.component();
+        expect(typeof mod.default).toBe("function");
+      }
+    } finally {
+      await GlobalRegistrator.unregister();
     }
   });
 

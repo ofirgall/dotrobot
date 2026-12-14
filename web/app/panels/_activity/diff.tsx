@@ -2,7 +2,7 @@
 // classes. Text only (no innerHTML); the symbol means the state never rests on color alone.
 import { For } from "solid-js";
 
-export type DiffKind = "add" | "del" | "context" | "hunk" | "meta";
+export type DiffKind = "add" | "del" | "context" | "hunk" | "meta" | "changed";
 export type DiffLine = { kind: DiffKind; text: string; oldNo: number | null; newNo: number | null };
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
@@ -45,10 +45,11 @@ export function parseUnifiedDiff(text: string): DiffLine[] {
   return out;
 }
 
-const SYMBOL: Record<DiffKind, string> = { add: "+", del: "-", context: " ", hunk: "", meta: "" };
+const SYMBOL: Record<DiffKind, string> = { add: "+", del: "-", context: " ", hunk: "", meta: "", changed: "~" };
 
-export function Diff(props: { text: string }) {
-  const lines = () => parseUnifiedDiff(props.text);
+/** Either unified diff `text`, or ready-made `lines` (e.g. from `status <pkg>`'s structured diff). */
+export function Diff(props: { text?: string; lines?: DiffLine[] }) {
+  const lines = () => props.lines ?? parseUnifiedDiff(props.text ?? "");
   return (
     <table class="diff">
       <tbody>

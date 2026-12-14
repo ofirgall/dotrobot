@@ -108,3 +108,13 @@ button.default { border-color: var(--accent); }
 .diff-add { background: rgb(0 160 0 / 0.12); }
 .diff-del { background: rgb(200 0 0 / 0.12); }
 .diff-hunk, .diff-meta { color: var(--muted); }
+.two-pane { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 20px; align-items: start; }
+.chip { border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; font-size: 12px; }
+.list-heading { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 12px 8px 4px; }
+.closed > button { background: none; border: 0; color: inherit; cursor: pointer; padding: 6px 8px; font: inherit; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
+.actions label { display: block; width: 100%; }
+.actions textarea { display: block; width: 100%; }
+.inline-error { color: var(--err); margin: 0; width: 100%; }
+.body { margin-top: 12px; }
+.diff-changed { background: rgb(200 150 0 / 0.12); }
