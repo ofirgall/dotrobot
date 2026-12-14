@@ -496,6 +496,7 @@ Errors follow `miette`'s style: a title, the source snippet with a caret, a `hel
 - `dots help` groups commands by **task** ("Set up a machine", "Keep things updated", "Change a config", "Try something safely", "When something's wrong"), not alphabetically. Each command line has a one-line description.
 - Every subcommand's help ends with 2–3 **real examples**.
 - `dots explain <topic>` gives short rendered explainers for the concepts (`bundles`, `settings`, `overrides`, `worktrees`, `foreign-entries`, `drift`, `lock`). These are the same pages the agent skill and the hints link to.
+- `dots edit <target>` opens the file behind a name (`ghostty`, `ghostty:config/macos`, a bundle, `pkg:ghostty`, `karabiner/permissions`, `machine`) in `$VISUAL`, else `$EDITOR`, else `vi`. A new override starts from its scaffold and is removed again if you leave it unchanged. Followed items are read-only and the error names the override to edit instead.
 - Shell completions complete package names, bundle names, setting keys (`ghostty.font_size`), todo ids and worktree names, not just subcommands.
 
 ---

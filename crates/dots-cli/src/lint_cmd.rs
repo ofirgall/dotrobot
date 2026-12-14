@@ -8,9 +8,25 @@ use serde_json::json;
 use crate::app::Context;
 use crate::context::load_repo;
 
+/// Everything `dots lint` found, before it is turned into a report.
+pub struct Collected {
+    pub errors: Vec<Diagnostic>,
+    pub warnings: Vec<Diagnostic>,
+    /// False when the repo did not load (the errors are then the load errors).
+    pub loaded: bool,
+    pub packages: usize,
+    pub bundles: usize,
+}
+
 pub fn run(ctx: &Context) -> Report {
-    let (errors, warnings, packages, bundles) = match load_repo(ctx, None) {
-        Err((errors, warnings)) => (errors, warnings, 0, 0),
+    let c = collect(ctx);
+    finish(c.errors, c.warnings, c.packages, c.bundles)
+}
+
+/// Load the repo and lint it; the shared first half of `dots lint` and `dots edit --write`.
+pub fn collect(ctx: &Context) -> Collected {
+    let (errors, warnings, packages, bundles, loaded) = match load_repo(ctx, None) {
+        Err((errors, warnings)) => (errors, warnings, 0, 0, false),
         Ok(rc) => {
             let mut rep = lint(&LintInputs {
                 repo: &rc.repo,
@@ -60,10 +76,17 @@ pub fn run(ctx: &Context) -> Report {
                 warnings,
                 rc.repo.packages.len(),
                 rc.repo.bundles.len(),
+                true,
             )
         }
     };
-    finish(errors, warnings, packages, bundles)
+    Collected {
+        errors,
+        warnings,
+        loaded,
+        packages,
+        bundles,
+    }
 }
 
 fn finish(

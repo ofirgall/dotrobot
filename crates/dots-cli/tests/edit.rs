@@ -135,18 +135,36 @@ impl Sandbox {
             );
         };
         pkg("packages/term/ghostty", "ghostty");
-        put(&repo.join("packages/term/ghostty/config/macos"), "font-size = 13\n");
+        put(
+            &repo.join("packages/term/ghostty/config/macos"),
+            "font-size = 13\n",
+        );
         pkg("packages/karabiner", "karabiner");
         put(
             &repo.join("packages/karabiner/manual/permissions.md"),
             "---\ntitle: Grant access\n---\n\nStep one.\n",
         );
         pkg("packages/desktop", "desktop");
-        put(&repo.join("bundles/desktop.toml"), "schema = 1\npackages = [\"desktop\"]\n");
+        put(
+            &repo.join("bundles/desktop.toml"),
+            "schema = 1\npackages = [\"desktop\"]\n",
+        );
         pkg("packages/wallpaper", "wallpaper");
-        fs::write(repo.join("packages/wallpaper/bg.png"), [0x89, b'P', 0xff, 0xfe, 0]).unwrap();
-        fs::write(repo.join("packages/wallpaper/big.txt"), vec![b'a'; 1024 * 1024 + 1]).unwrap();
-        fs::write(repo.join("packages/wallpaper/ok.txt"), vec![b'a'; 1024 * 1024]).unwrap();
+        fs::write(
+            repo.join("packages/wallpaper/bg.png"),
+            [0x89, b'P', 0xff, 0xfe, 0],
+        )
+        .unwrap();
+        fs::write(
+            repo.join("packages/wallpaper/big.txt"),
+            vec![b'a'; 1024 * 1024 + 1],
+        )
+        .unwrap();
+        fs::write(
+            repo.join("packages/wallpaper/ok.txt"),
+            vec![b'a'; 1024 * 1024],
+        )
+        .unwrap();
         s
     }
 
@@ -154,8 +172,7 @@ impl Sandbox {
         let mut a = args.to_vec();
         a.push("--json");
         let o = self.run(&a);
-        let doc: Value =
-            serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {o:?}"));
+        let doc: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {o:?}"));
         (o.status.code().unwrap(), doc)
     }
 
@@ -202,7 +219,12 @@ impl Sandbox {
         );
         r.write("packages/shell/rc", "export A=1\n");
         r.commit("first");
-        let o = self.run(&["add", "bundle", &format!("{}:all", r.dir.display()), "--yes"]);
+        let o = self.run(&[
+            "add",
+            "bundle",
+            &format!("{}:all", r.dir.display()),
+            "--yes",
+        ]);
         assert_eq!(o.status.code(), Some(0), "{o:?}");
     }
 }
@@ -225,7 +247,10 @@ fn package_name_is_its_package_toml_in_a_category_folder() {
     assert_eq!(doc["data"]["kind"], "package");
     assert_eq!(
         path_of(&doc),
-        s.repo().join("packages/term/ghostty/package.toml").display().to_string()
+        s.repo()
+            .join("packages/term/ghostty/package.toml")
+            .display()
+            .to_string()
     );
 }
 
@@ -237,7 +262,10 @@ fn package_file_resolves_inside_the_category_folder() {
     assert_eq!(doc["data"]["kind"], "file");
     assert_eq!(
         path_of(&doc),
-        s.repo().join("packages/term/ghostty/config/macos").display().to_string()
+        s.repo()
+            .join("packages/term/ghostty/config/macos")
+            .display()
+            .to_string()
     );
     assert_eq!(doc["data"]["content"], "font-size = 13\n");
 }
@@ -249,7 +277,10 @@ fn bundle_name_is_its_toml() {
     let (code, doc) = s.json(&["edit", "work"]);
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(doc["data"]["kind"], "bundle");
-    assert_eq!(path_of(&doc), s.repo().join("bundles/cli/work.toml").display().to_string());
+    assert_eq!(
+        path_of(&doc),
+        s.repo().join("bundles/cli/work.toml").display().to_string()
+    );
 }
 
 #[test]
@@ -268,14 +299,20 @@ fn machine_is_the_machine_file() {
     let (code, doc) = s.json(&["edit", "machine"]);
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(doc["data"]["kind"], "machine");
-    assert_eq!(path_of(&doc), s.base.join("machine.toml").display().to_string());
+    assert_eq!(
+        path_of(&doc),
+        s.base.join("machine.toml").display().to_string()
+    );
     assert_eq!(doc["data"]["language"], "toml");
 }
 
 #[test]
 fn machine_is_ambiguous_with_a_package_of_that_name() {
     let s = Sandbox::rich();
-    put(&s.repo().join("packages/machine/package.toml"), "schema = 1\nname = \"machine\"\n");
+    put(
+        &s.repo().join("packages/machine/package.toml"),
+        "schema = 1\nname = \"machine\"\n",
+    );
     let (code, doc) = s.err(&["edit", "machine"]);
     assert_eq!(code, "edit-ambiguous-target", "{doc:#}");
     let (_, doc) = s.json(&["edit", "machine", "--kind", "machine"]);
@@ -292,7 +329,10 @@ fn override_address_uses_the_repo_scope_and_machine_flag() {
     assert_eq!(doc["data"]["kind"], "override");
     assert_eq!(
         path_of(&doc),
-        s.repo().join("overrides/packages/ghostty/override.toml").display().to_string()
+        s.repo()
+            .join("overrides/packages/ghostty/override.toml")
+            .display()
+            .to_string()
     );
     let (_, doc) = s.json(&["edit", "pkg:ghostty", "--machine"]);
     assert!(
@@ -301,7 +341,10 @@ fn override_address_uses_the_repo_scope_and_machine_flag() {
     );
     assert!(path_of(&doc).starts_with(&s.home.display().to_string()));
     let (_, doc) = s.json(&["edit", "bundle:desktop", "--kind", "override"]);
-    assert!(path_of(&doc).ends_with("overrides/bundles/desktop.toml"), "{doc:#}");
+    assert!(
+        path_of(&doc).ends_with("overrides/bundles/desktop.toml"),
+        "{doc:#}"
+    );
 }
 
 #[test]
@@ -318,7 +361,10 @@ fn package_and_bundle_with_one_name_are_ambiguous_until_kind() {
     let (code, doc) = s.err(&["edit", "desktop"]);
     assert_eq!(code, "edit-ambiguous-target", "{doc:#}");
     let msg = text_of(&doc, "message");
-    assert!(msg.contains("package `desktop`") && msg.contains("bundle `desktop`"), "{msg}");
+    assert!(
+        msg.contains("package `desktop`") && msg.contains("bundle `desktop`"),
+        "{msg}"
+    );
     assert!(text_of(&doc, "hint").contains("package|bundle"), "{doc:#}");
     let (_, doc) = s.json(&["edit", "desktop", "--kind", "bundle"]);
     assert_eq!(doc["data"]["kind"], "bundle");
@@ -360,7 +406,10 @@ fn followed_alias_address_is_an_override_of_the_followed_item() {
     assert_eq!(doc["data"]["kind"], "override");
     assert_eq!(
         path_of(&doc),
-        s.repo().join("overrides/packages/shell/override.toml").display().to_string()
+        s.repo()
+            .join("overrides/packages/shell/override.toml")
+            .display()
+            .to_string()
     );
 }
 
@@ -368,7 +417,10 @@ fn followed_alias_address_is_an_override_of_the_followed_item() {
 fn a_package_named_like_an_alias_makes_alias_targets_ambiguous() {
     let s = Sandbox::rich();
     s.follow_friend();
-    put(&s.repo().join("packages/friend/package.toml"), "schema = 1\nname = \"friend\"\n");
+    put(
+        &s.repo().join("packages/friend/package.toml"),
+        "schema = 1\nname = \"friend\"\n",
+    );
     put(&s.repo().join("packages/friend/shell"), "x\n");
     let (code, doc) = s.err(&["edit", "friend:shell"]);
     assert_eq!(code, "edit-ambiguous-target", "{doc:#}");
@@ -403,7 +455,12 @@ fn symlinks_leaving_the_package_are_outside() {
     std::os::unix::fs::symlink(s.repo().join("dots.toml"), pkg.join("escape")).unwrap();
     std::os::unix::fs::symlink(s.repo(), pkg.join("dirlink")).unwrap();
     std::os::unix::fs::symlink(s.base.join("nowhere"), pkg.join("dangling")).unwrap();
-    for t in ["ghostty:escape", "ghostty:dirlink/dots.toml", "ghostty:dirlink/new", "ghostty:dangling"] {
+    for t in [
+        "ghostty:escape",
+        "ghostty:dirlink/dots.toml",
+        "ghostty:dirlink/new",
+        "ghostty:dangling",
+    ] {
         let (code, doc) = s.err(&["edit", t]);
         assert_eq!(code, "edit-outside-target", "{t}: {doc:#}");
     }
@@ -514,14 +571,20 @@ fn a_missing_override_reads_as_its_scaffold_and_writes_nothing() {
     assert_eq!(code, 0, "{doc:#}");
     assert_eq!(doc["data"]["exists"], false);
     assert_eq!(doc["data"]["sha"], Value::Null);
-    assert_eq!(doc["data"]["content"], "schema = 1\n\n[settings.font_size]\n");
+    assert_eq!(
+        doc["data"]["content"],
+        "schema = 1\n\n[settings.font_size]\n"
+    );
     assert!(!s.repo().join("overrides").exists());
 }
 
 #[test]
 fn an_existing_override_reads_with_its_sha() {
     let s = Sandbox::rich();
-    put(&s.repo().join("overrides/packages/ghostty/override.toml"), "schema = 1\n");
+    put(
+        &s.repo().join("overrides/packages/ghostty/override.toml"),
+        "schema = 1\n",
+    );
     let (_, doc) = s.json(&["edit", "pkg:ghostty"]);
     assert_eq!(doc["data"]["exists"], true);
     assert_eq!(doc["data"]["sha"], sha(b"schema = 1\n").as_str());
@@ -577,8 +640,15 @@ fn untouched_scaffold_is_removed() {
     let ed = s.script("noop", "true");
     let (code, text) = s.human(&["edit", "pkg:ghostty"], &[("EDITOR", &ed)]);
     assert_eq!(code, 0, "{text}");
-    assert!(text.contains("no changes; no override file was created"), "{text}");
-    assert!(!s.repo().join("overrides/packages/ghostty/override.toml").exists());
+    assert!(
+        text.contains("no changes; no override file was created"),
+        "{text}"
+    );
+    assert!(
+        !s.repo()
+            .join("overrides/packages/ghostty/override.toml")
+            .exists()
+    );
 }
 
 #[cfg(unix)]
@@ -586,10 +656,16 @@ fn untouched_scaffold_is_removed() {
 fn an_edited_scaffold_is_kept_and_reported() {
     let s = Sandbox::rich();
     let ed = s.script("add", "echo 'x = 1' >> \"$1\"");
-    let (code, text) = s.human(&["edit", "pkg:ghostty/setting:font_size"], &[("EDITOR", &ed)]);
+    let (code, text) = s.human(
+        &["edit", "pkg:ghostty/setting:font_size"],
+        &[("EDITOR", &ed)],
+    );
     assert_eq!(code, 0, "{text}");
     let path = s.repo().join("overrides/packages/ghostty/override.toml");
-    assert!(text.contains(&format!("created and edited {}", path.display())), "{text}");
+    assert!(
+        text.contains(&format!("created and edited {}", path.display())),
+        "{text}"
+    );
     assert!(fs::read_to_string(path).unwrap().ends_with("x = 1\n"));
 }
 
@@ -605,9 +681,11 @@ fn editing_a_package_file_does_not_change_its_validity_report() {
     let bad = s.script("bad", "echo 'schema = [' > \"$1\"");
     let (code, text) = s.human(&["edit", "ghostty"], &[("EDITOR", &bad)]);
     assert_eq!(code, 0, "{text}");
-    assert!(fs::read_to_string(s.repo().join("packages/term/ghostty/package.toml"))
-        .unwrap()
-        .starts_with("schema = ["));
+    assert!(
+        fs::read_to_string(s.repo().join("packages/term/ghostty/package.toml"))
+            .unwrap()
+            .starts_with("schema = [")
+    );
 }
 
 #[cfg(unix)]
@@ -618,12 +696,337 @@ fn a_failing_editor_is_editor_failed_and_cleans_the_scaffold() {
     let (code, text) = s.human(&["edit", "pkg:ghostty"], &[("EDITOR", &ed)]);
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("editor-failed"), "{text}");
-    assert!(!s.repo().join("overrides/packages/ghostty/override.toml").exists());
+    assert!(
+        !s.repo()
+            .join("overrides/packages/ghostty/override.toml")
+            .exists()
+    );
+}
+
+// ------------------------------------------------------------------ 5 write mode
+
+impl Sandbox {
+    /// `dots edit <target> --write --expect <expect> --json` with `input` on stdin.
+    fn write(&self, target: &str, expect: &str, input: &[u8]) -> (i32, Value) {
+        self.write_args(&[target, "--write", "--expect", expect], input)
+    }
+
+    fn write_args(&self, args: &[&str], input: &[u8]) -> (i32, Value) {
+        use std::io::Write;
+        use std::process::Stdio;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_dots"))
+            .env_clear()
+            .env("VISUAL", "")
+            .env("EDITOR", "false")
+            .envs(dots_testkit::system_env())
+            .env("PATH", dots_testkit::system_path())
+            .env("DOTS_PROVIDERS", "none")
+            .env("HOME", self.base.join("sentinel"))
+            .current_dir(&self.base)
+            .arg("--home")
+            .arg(&self.home)
+            .arg("--machine-config")
+            .arg(self.base.join("machine.toml"))
+            .arg("edit")
+            .args(args)
+            .arg("--json")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let data = input.to_vec();
+        let t = std::thread::spawn(move || {
+            let _ = stdin.write_all(&data);
+        });
+        let o = child.wait_with_output().unwrap();
+        t.join().unwrap();
+        let doc: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {o:?}"));
+        (o.status.code().unwrap(), doc)
+    }
+
+    fn pkg_dir(&self) -> PathBuf {
+        self.repo().join("packages/term/ghostty")
+    }
+}
+
+fn no_temp_files(dir: &std::path::Path) {
+    for e in fs::read_dir(dir).unwrap() {
+        let n = e.unwrap().file_name().to_string_lossy().into_owned();
+        assert!(
+            !n.contains("dots-edit"),
+            "left over: {n} in {}",
+            dir.display()
+        );
+    }
 }
 
 #[test]
-fn write_mode_is_not_implemented_yet() {
+fn a_matching_sha_writes_and_returns_the_new_sha() {
     let s = Sandbox::rich();
-    let o = s.run(&["edit", "ghostty", "--write", "--expect", "none", "--json"]);
-    assert_ne!(o.status.code(), Some(64), "{o:?}");
+    let file = s.pkg_dir().join("config/macos");
+    let old = sha(b"font-size = 13\n");
+    let (code, doc) = s.write("ghostty:config/macos", &old, b"font-size = 14\n");
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "font-size = 14\n");
+    let d = &doc["data"];
+    assert_eq!(d["written"], true);
+    assert_eq!(d["created"], false);
+    assert_eq!(d["sha"], sha(b"font-size = 14\n"));
+    assert_eq!(d["valid"], true);
+    assert_eq!(d["diagnostics"], serde_json::json!([]));
+    assert_eq!(d["kind"], "file");
+    assert_eq!(d["exists"], true);
+    assert_eq!(d["read_only"], false);
+    assert!(d.get("content").is_none());
+    no_temp_files(file.parent().unwrap());
+}
+
+#[test]
+fn a_stale_sha_is_a_conflict_and_leaves_the_file() {
+    let s = Sandbox::rich();
+    let file = s.pkg_dir().join("config/macos");
+    let (code, doc) = s.write("ghostty:config/macos", &sha(b"other"), b"new\n");
+    assert_eq!(code, 1, "{doc:#}");
+    assert_eq!(doc["errors"][0]["code"], "edit-conflict");
+    assert_eq!(doc["data"]["current_sha"], sha(b"font-size = 13\n"));
+    assert_eq!(doc["data"]["target"], "ghostty:config/macos");
+    assert_eq!(doc["data"]["kind"], "file");
+    assert_eq!(doc["data"]["path"], file.display().to_string());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "font-size = 13\n");
+    no_temp_files(file.parent().unwrap());
+}
+
+#[test]
+fn none_creates_a_missing_file_and_its_parents_inside_the_package() {
+    let s = Sandbox::rich();
+    let (code, doc) = s.write("ghostty:config/work/deep", "none", b"x = 1\n");
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["created"], true);
+    assert_eq!(doc["data"]["sha"], sha(b"x = 1\n"));
+    let file = s.pkg_dir().join("config/work/deep");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "x = 1\n");
+    no_temp_files(file.parent().unwrap());
+}
+
+#[test]
+fn none_on_an_existing_file_is_a_conflict() {
+    let s = Sandbox::rich();
+    let (code, doc) = s.write("ghostty:config/macos", "none", b"x\n");
+    assert_eq!(code, 1);
+    assert_eq!(doc["errors"][0]["code"], "edit-conflict");
+    assert_eq!(doc["data"]["current_sha"], sha(b"font-size = 13\n"));
+    assert_eq!(
+        fs::read_to_string(s.pkg_dir().join("config/macos")).unwrap(),
+        "font-size = 13\n"
+    );
+}
+
+#[test]
+fn a_sha_on_a_missing_file_is_a_conflict_with_a_null_current_sha() {
+    let s = Sandbox::rich();
+    let (code, doc) = s.write("ghostty:config/nope", &sha(b"a"), b"x\n");
+    assert_eq!(code, 1);
+    assert_eq!(doc["errors"][0]["code"], "edit-conflict");
+    assert_eq!(doc["data"]["current_sha"], Value::Null);
+    assert!(!s.pkg_dir().join("config/nope").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_mode_of_an_existing_file_is_kept_and_a_new_file_is_not_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Sandbox::rich();
+    let file = s.pkg_dir().join("config/macos");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    let (code, doc) = s.write("ghostty:config/macos", &sha(b"font-size = 13\n"), b"a\n");
+    assert_eq!(code, 0, "{doc:#}");
+    let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o755);
+    let (code, _) = s.write("ghostty:config/fresh", "none", b"a\n");
+    assert_eq!(code, 0);
+    let mode = fs::metadata(s.pkg_dir().join("config/fresh"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_ne!(mode, 0o600);
+    assert_eq!(mode & 0o644, 0o644 & mode);
+    assert_ne!(mode & 0o044, 0, "readable by group or others: {mode:o}");
+}
+
+#[test]
+fn an_invalid_expect_is_a_usage_error() {
+    let s = Sandbox::rich();
+    for bad in ["abc", "NONE", &sha(b"a").to_uppercase(), &sha(b"a")[1..]] {
+        let (code, doc) = s.write("ghostty:config/macos", bad, b"x\n");
+        assert_eq!(code, 64, "{bad}: {doc:#}");
+    }
+    assert_eq!(
+        fs::read_to_string(s.pkg_dir().join("config/macos")).unwrap(),
+        "font-size = 13\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_followed_item_cannot_be_written() {
+    let s = Sandbox::rich();
+    s.follow_friend();
+    let (code, doc) = s.write("shell:rc", &sha(b"export A=1\n"), b"export A=2\n");
+    assert_eq!(code, 1, "{doc:#}");
+    assert_eq!(doc["errors"][0]["code"], "edit-followed-item");
+    let (_, read) = s.json(&["edit", "shell:rc"]);
+    assert_eq!(read["data"]["content"], "export A=1\n");
+}
+
+#[test]
+fn a_write_outside_the_package_is_refused() {
+    let s = Sandbox::rich();
+    let (code, doc) = s.write("ghostty:../../dots.toml", &sha(b"schema = 1\n"), b"x\n");
+    assert_eq!(code, 1, "{doc:#}");
+    assert_eq!(doc["errors"][0]["code"], "edit-outside-target");
+    assert_eq!(
+        fs::read_to_string(s.repo().join("dots.toml")).unwrap(),
+        "schema = 1\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_through_a_symlink_that_leaves_the_package_is_refused() {
+    let s = Sandbox::rich();
+    let outside = s.base.join("outside.txt");
+    fs::write(&outside, "keep\n").unwrap();
+    std::os::unix::fs::symlink(&outside, s.pkg_dir().join("escape")).unwrap();
+    let (code, doc) = s.write("ghostty:escape", &sha(b"keep\n"), b"gone\n");
+    assert_eq!(code, 1, "{doc:#}");
+    assert_eq!(doc["errors"][0]["code"], "edit-outside-target");
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "keep\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_inside_the_package_is_written_through() {
+    let s = Sandbox::rich();
+    std::os::unix::fs::symlink("config/macos", s.pkg_dir().join("inside")).unwrap();
+    let (code, doc) = s.write("ghostty:inside", &sha(b"font-size = 13\n"), b"y\n");
+    assert_eq!(code, 0, "{doc:#}");
+    assert!(
+        fs::symlink_metadata(s.pkg_dir().join("inside"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        fs::read_to_string(s.pkg_dir().join("config/macos")).unwrap(),
+        "y\n"
+    );
+}
+
+#[test]
+fn non_utf8_and_oversized_input_are_refused_before_the_disk_is_touched() {
+    let s = Sandbox::rich();
+    let file = s.pkg_dir().join("config/macos");
+    let (code, doc) = s.write(
+        "ghostty:config/macos",
+        &sha(b"font-size = 13\n"),
+        &[0xff, 0xfe, 0x00],
+    );
+    assert_eq!(code, 1);
+    assert_eq!(doc["errors"][0]["code"], "edit-not-text");
+    let big = vec![b'a'; 1024 * 1024 + 1];
+    let (code, doc) = s.write("ghostty:config/macos", &sha(b"font-size = 13\n"), &big);
+    assert_eq!(code, 1);
+    assert_eq!(doc["errors"][0]["code"], "edit-too-large");
+    // Exactly 1 MiB is fine.
+    let ok = vec![b'a'; 1024 * 1024];
+    let (code, doc) = s.write("ghostty:config/macos", &sha(b"font-size = 13\n"), &ok);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(fs::read(&file).unwrap().len(), 1024 * 1024);
+    no_temp_files(file.parent().unwrap());
+}
+
+#[test]
+fn an_existing_binary_file_can_still_be_compared_and_replaced() {
+    let s = Sandbox::rich();
+    let bin = fs::read(s.repo().join("packages/wallpaper/bg.png")).unwrap();
+    let (code, doc) = s.write("wallpaper:bg.png", "none", b"x");
+    assert_eq!(code, 1);
+    assert_eq!(doc["data"]["current_sha"], sha(&bin));
+    let (code, doc) = s.write("wallpaper:bg.png", &sha(&bin), b"text now");
+    assert_eq!(code, 0, "{doc:#}");
+}
+
+#[test]
+fn an_override_is_created_under_overrides() {
+    let s = Sandbox::rich();
+    let (code, doc) = s.write_args(
+        &["pkg:ghostty", "--write", "--expect", "none"],
+        b"schema = 1\n",
+    );
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["kind"], "override");
+    assert_eq!(doc["data"]["created"], true);
+    let p = PathBuf::from(doc["data"]["path"].as_str().unwrap());
+    assert!(p.starts_with(s.repo().join("overrides")), "{p:?}");
+    assert_eq!(fs::read_to_string(p).unwrap(), "schema = 1\n");
+}
+
+#[test]
+fn a_directory_without_a_creatable_parent_is_refused_for_other_kinds() {
+    let s = Sandbox::rich();
+    fs::remove_dir_all(s.repo().join("bundles")).unwrap();
+    let (code, doc) = s.write_args(
+        &["desktop", "--kind", "bundle", "--write", "--expect", "none"],
+        b"schema = 1\n",
+    );
+    assert_eq!(code, 1, "{doc:#}");
+    assert!(!s.repo().join("bundles").exists());
+}
+
+#[test]
+fn an_unknown_key_is_saved_and_reported_with_its_line() {
+    let s = Sandbox::rich();
+    let pkg = s.pkg_dir().join("package.toml");
+    let old = fs::read(&pkg).unwrap();
+    let text = "schema = 1\nname = \"ghostty\"\n\n# a\n# b\n# c\nbogus_key = 1\n";
+    let (code, doc) = s.write("ghostty", &sha(&old), text.as_bytes());
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(fs::read_to_string(&pkg).unwrap(), text);
+    let diags = doc["data"]["diagnostics"].as_array().unwrap();
+    let hit = diags
+        .iter()
+        .find(|d| d["code"] == "schema-unknown-key")
+        .unwrap_or_else(|| panic!("{doc:#}"));
+    assert_eq!(hit["line"], 7, "{doc:#}");
+    assert_eq!(hit["severity"], "error");
+}
+
+#[test]
+fn a_syntax_error_is_saved_and_reported_with_line_and_column() {
+    let s = Sandbox::rich();
+    let pkg = s.pkg_dir().join("package.toml");
+    let old = fs::read(&pkg).unwrap();
+    let (code, doc) = s.write("ghostty", &sha(&old), b"schema = 1\nname = = \"x\"\n");
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["valid"], false);
+    let d = &doc["data"]["diagnostics"][0];
+    assert!(d["line"].is_u64() && d["col"].is_u64(), "{doc:#}");
+}
+
+#[test]
+fn diagnostics_from_other_files_are_left_out() {
+    let s = Sandbox::rich();
+    // A lint problem in another package (it loads fine).
+    put(
+        &s.repo().join("packages/karabiner/package.toml"),
+        "schema = 1\nname = \"karabiner\"\nrequires = [\"missing-pkg\"]\n",
+    );
+    let (_, lint) = s.json(&["lint"]);
+    assert!(!lint["errors"].as_array().unwrap().is_empty(), "{lint:#}");
+    let (code, doc) = s.write("ghostty:config/macos", &sha(b"font-size = 13\n"), b"a\n");
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(doc["data"]["diagnostics"], serde_json::json!([]), "{doc:#}");
 }

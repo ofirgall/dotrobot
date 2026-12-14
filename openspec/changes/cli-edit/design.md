@@ -57,6 +57,7 @@ Details settled during implementation:
 - Write to `<dir>/.<name>.dots-edit-<rand>`, fsync, copy the old file's mode (new files get 0644 minus umask), then rename. On Windows, use `ReplaceFileW` semantics through `std::fs::rename` (replace allowed).
 - Missing parent directories are created only below the package directory, or the override root for override targets.
 - No backup copy: the repo is in git, and the old content is the caller's `--expect` version.
+- A target that is a symlink (allowed only when it resolves inside the package, or for package, bundle and machine files such as a symlinked `machine.toml`) is written through: the temp file goes next to the link's real target and replaces it, so the link survives.
 
 ### D5. Text and size limits
 

@@ -2,8 +2,7 @@
 //!
 //! A target (a package, `<pkg>:<relpath>`, a bundle, an override address, a todo id or
 //! `machine`) resolves to one file ([`resolve`], design D1). Then one of three modes runs on it:
-//! `--json` reads it, no flag opens an editor, `--write` replaces it (a later step of the
-//! `cli-edit` change; for now it reports `not-implemented`).
+//! `--json` reads it, no flag opens an editor, `--write` replaces it ([`write`]).
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -66,16 +65,15 @@ pub struct Resolved {
     pub hint_address: String,
     /// How the match is named in `edit-ambiguous-target`.
     pub label: String,
+    /// Missing parent folders of `path` may be created, but only below this folder (the
+    /// package directory, or the overrides folder). `None`: the parent must already exist.
+    pub create_root: Option<PathBuf>,
 }
 
 // ------------------------------------------------------------------ resolution
 
 /// Resolve `target` (D1). `Err` is the finished failure report.
-pub fn resolve(
-    ctx: &Context,
-    rc: &RepoCtx,
-    args: &EditArgs<'_>,
-) -> Result<Resolved, Box<Report>> {
+pub fn resolve(ctx: &Context, rc: &RepoCtx, args: &EditArgs<'_>) -> Result<Resolved, Box<Report>> {
     let target = args.target;
     let allows = |k: EditKind| args.kind.is_none_or(|w| w == k);
     let repo = &rc.repo;
@@ -116,7 +114,11 @@ pub fn resolve(
         .as_deref()
         .is_some_and(|h| repo.follows.upstreams.iter().any(|u| u.alias == h));
 
-    if target == "machine" && args.kind.is_none_or(|k| matches!(k, EditKind::Machine | EditKind::Package | EditKind::Bundle)) {
+    if target == "machine"
+        && args
+            .kind
+            .is_none_or(|k| matches!(k, EditKind::Machine | EditKind::Package | EditKind::Bundle))
+    {
         // Rule 2: the machine file, unless a package or bundle is also named `machine`.
         if allows(EditKind::Machine) {
             found.push(machine_file(ctx));
@@ -137,7 +139,9 @@ pub fn resolve(
         }
         // Rule 4 still applies when the alias is also a package name.
         if !prefix
-            && head.as_deref().is_some_and(|h| repo.packages.contains_key(h))
+            && head
+                .as_deref()
+                .is_some_and(|h| repo.packages.contains_key(h))
             && allows(EditKind::File)
         {
             found.extend(file_in_package(ctx, repo, target)?);
@@ -250,6 +254,7 @@ fn resolved(
         scaffold: None,
         hint_address,
         label,
+        create_root: None,
     }
 }
 
@@ -309,6 +314,12 @@ fn override_for(
         format!("override `{addr}`"),
     );
     r.scaffold = Some(scaffold(&addr));
+    r.create_root = r
+        .path
+        .ancestors()
+        .skip(1)
+        .find(|a| a.file_name().is_some_and(|n| n == "overrides"))
+        .map(Path::to_path_buf);
     Ok(Ok(r))
 }
 
@@ -333,6 +344,7 @@ fn file_in_package(
         format!("file `{target}`"),
     );
     r.label = format!("file `{target}`");
+    r.create_root = Some(p.dir.clone());
     Ok(Some(r))
 }
 
@@ -406,10 +418,7 @@ pub fn contained_path(dir: &Path, rel: &str, target: &str) -> Result<PathBuf, Bo
             "edit-unknown-target",
             &[
                 ("target", target),
-                (
-                    "suggestion",
-                    " It is a directory; name a file inside it.",
-                ),
+                ("suggestion", " It is a directory; name a file inside it."),
             ],
         )));
     }
@@ -509,8 +518,7 @@ fn go(ctx: &Context, rc: &RepoCtx, args: &EditArgs<'_>) -> Result<Report, Box<Re
         if r.read_only {
             return Err(followed_error(args.target, &r));
         }
-        let _ = args.expect;
-        return Ok(Report::not_implemented("edit"));
+        return write(ctx, rc, args, &r);
     }
     if ctx.opts.json {
         return read(args.target, &r);
@@ -586,8 +594,7 @@ fn open_editor(ctx: &Context, target: &str, r: &Resolved) -> Result<Report, Box<
         .arg("dots-editor")
         .arg(path)
         .status();
-    let untouched = created
-        && std::fs::read_to_string(path).is_ok_and(|t| Some(t) == r.scaffold);
+    let untouched = created && std::fs::read_to_string(path).is_ok_and(|t| Some(t) == r.scaffold);
     let ok = status.is_ok_and(|s| s.success());
     if created && (!ok || untouched) {
         let _ = std::fs::remove_file(path);
@@ -623,4 +630,256 @@ fn open_editor(ctx: &Context, target: &str, r: &Resolved) -> Result<Report, Box<
         "edited"
     };
     Ok(report.with_headline(Tone::Ok, format!("{verb} {}", path.display())))
+}
+
+// ------------------------------------------------------------------ writing
+
+fn usage_error(detail: &str) -> Box<Report> {
+    let d = Diagnostic::from_code(
+        "usage-error",
+        &[("detail", detail), ("help", "dots edit --help")],
+    );
+    Box::new(Report::failure("edit", ExitCode::Usage, vec![d]))
+}
+
+/// `--expect` is `none` or a lowercase hex SHA-256; the sha is `None` for `none`.
+fn parse_expect(e: Option<&str>) -> Result<Option<String>, Box<Report>> {
+    match e {
+        Some("none") => Ok(None),
+        Some(h) if h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) => {
+            Ok(Some(h.to_string()))
+        }
+        Some(other) => Err(usage_error(&format!(
+            "--expect takes `none` or 64 lowercase hex digits, not `{other}`"
+        ))),
+        None => Err(usage_error("--write needs --expect <sha|none>")),
+    }
+}
+
+/// The new content from stdin, read before any file is touched.
+fn read_stdin(target: &str) -> Result<Vec<u8>, Box<Report>> {
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| usage_error(&format!("cannot read stdin: {e}")))?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(fail(Diagnostic::from_code(
+            "edit-too-large",
+            &[("target", target)],
+        )));
+    }
+    if std::str::from_utf8(&bytes).is_err() {
+        return Err(fail(Diagnostic::from_code(
+            "edit-not-text",
+            &[("target", target)],
+        )));
+    }
+    Ok(bytes)
+}
+
+/// The sha of the file's raw bytes, `None` when it is missing. Raw, so that a file that is not
+/// text (or is large) can still be compared.
+fn disk_sha(path: &Path) -> Result<Option<String>, Box<Report>> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(Some(sha_hex(&b))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io_failure(path, &e)),
+    }
+}
+
+fn conflict(target: &str, r: &Resolved, current: Option<String>) -> Box<Report> {
+    let d = Diagnostic::from_code("edit-conflict", &[("target", target)]);
+    let mut rep = Report::failure("edit", ExitCode::Error, vec![d]);
+    rep.data = json!({
+        "target": target,
+        "kind": kind_name(r.kind),
+        "path": r.path.display().to_string(),
+        "current_sha": current,
+    });
+    Box::new(rep)
+}
+
+fn write_failure(path: &Path, e: &dyn std::fmt::Display) -> Box<Report> {
+    let msg = format!("cannot write {}: {e}", path.display());
+    fail(Diagnostic::from_code(
+        "usage-error",
+        &[("detail", &msg), ("help", "dots edit --help")],
+    ))
+}
+
+/// Create the missing parents of `r.path`, only below `r.create_root`, and check that the real
+/// parent is still inside it. Without a root the parent must exist.
+fn prepare_parent(r: &Resolved) -> Result<(), Box<Report>> {
+    let Some(parent) = r.path.parent() else {
+        return Ok(());
+    };
+    if parent.is_dir() {
+        return Ok(());
+    }
+    let Some(root) = &r.create_root else {
+        return Err(write_failure(
+            &r.path,
+            &"its folder does not exist, and dots only creates folders for package files and overrides",
+        ));
+    };
+    if !parent.starts_with(root) {
+        return Err(fail(Diagnostic::from_code(
+            "edit-outside-target",
+            &[("target", &r.label)],
+        )));
+    }
+    std::fs::create_dir_all(parent).map_err(|e| write_failure(&r.path, &e))?;
+    let inside = match (parent.canonicalize(), root.canonicalize()) {
+        (Ok(p), Ok(root)) => p.starts_with(root),
+        _ => false,
+    };
+    if !inside {
+        return Err(fail(Diagnostic::from_code(
+            "edit-outside-target",
+            &[("target", &r.label)],
+        )));
+    }
+    Ok(())
+}
+
+/// `0o644` minus the process umask.
+#[cfg(unix)]
+fn new_file_mode() -> u32 {
+    let mask = rustix::process::umask(rustix::fs::Mode::empty());
+    rustix::process::umask(mask);
+    u32::from(0o644 & !mask.bits())
+}
+
+/// Replace the file with `bytes`: a temp file in the same folder (fsynced, with the old file's
+/// mode, or 0644 minus umask for a new one), a re-hash of the target against `before`, then a
+/// rename over it. The temp file is removed on every failure. A symlink inside the package is
+/// written through (its real target is replaced), so the link survives.
+fn atomic_write(
+    target: &str,
+    r: &Resolved,
+    bytes: &[u8],
+    before: &Option<String>,
+) -> Result<(), Box<Report>> {
+    use std::io::Write;
+    let path = &r.path;
+    let dest = if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        path.canonicalize().map_err(|e| write_failure(path, &e))?
+    } else {
+        path.clone()
+    };
+    let dir = dest.parent().unwrap_or(Path::new("."));
+    let name = dest
+        .file_name()
+        .map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
+    let mut tmp = tempfile::Builder::new()
+        .prefix(&format!(".{name}.dots-edit-"))
+        .tempfile_in(dir)
+        .map_err(|e| write_failure(path, &e))?;
+    tmp.write_all(bytes)
+        .and_then(|()| tmp.as_file().sync_all())
+        .map_err(|e| write_failure(path, &e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = match std::fs::metadata(&dest) {
+            Ok(m) => m.permissions(),
+            Err(_) => std::fs::Permissions::from_mode(new_file_mode()),
+        };
+        tmp.as_file()
+            .set_permissions(perms)
+            .map_err(|e| write_failure(path, &e))?;
+    }
+    let now = disk_sha(path)?;
+    if now != *before {
+        return Err(conflict(target, r, now));
+    }
+    tmp.persist(&dest)
+        .map_err(|e| write_failure(path, &e.error))?;
+    Ok(())
+}
+
+fn write(
+    ctx: &Context,
+    rc: &RepoCtx,
+    args: &EditArgs<'_>,
+    r: &Resolved,
+) -> Result<Report, Box<Report>> {
+    let target = args.target;
+    let expect = parse_expect(args.expect)?;
+    let bytes = read_stdin(target)?;
+    let before = disk_sha(&r.path)?;
+    if before != expect {
+        return Err(conflict(target, r, before));
+    }
+    prepare_parent(r)?;
+    atomic_write(target, r, &bytes, &before)?;
+    let created = before.is_none();
+    let new_sha = sha_hex(&bytes);
+
+    let collected = crate::lint_cmd::collect(ctx);
+    let root = ctx.dirs.home.clone();
+    let repo_root = Some(rc.m.root.clone());
+    let written = r.path.canonicalize().unwrap_or_else(|_| r.path.clone());
+    let diagnostics: Vec<Value> = collected
+        .errors
+        .iter()
+        .map(|d| ("error", d))
+        .chain(collected.warnings.iter().map(|d| ("warning", d)))
+        .filter_map(|(sev, d)| {
+            let p = d.provenance.iter().find(|p| {
+                p.file
+                    .as_deref()
+                    .is_some_and(|f| same_file(f, &written, repo_root.as_deref(), &root))
+            })?;
+            Some(json!({
+                "severity": sev,
+                "code": d.code,
+                "message": d.message,
+                "line": p.line,
+                "col": p.col,
+            }))
+        })
+        .collect();
+    let n = diagnostics.len();
+    let data = json!({
+        "target": target,
+        "kind": kind_name(r.kind),
+        "path": r.path.display().to_string(),
+        "exists": true,
+        "read_only": false,
+        "language": language(&r.path),
+        "written": true,
+        "created": created,
+        "sha": new_sha,
+        "valid": collected.loaded,
+        "diagnostics": diagnostics,
+    });
+    let verb = if created { "created" } else { "saved" };
+    let note = match n {
+        0 => String::new(),
+        1 => ", 1 diagnostic".to_string(),
+        n => format!(", {n} diagnostics"),
+    };
+    let tone = if n == 0 && collected.loaded {
+        Tone::Ok
+    } else {
+        Tone::Warn
+    };
+    Ok(Report::ok("edit", data).with_headline(tone, format!("{verb} {}{note}", r.path.display())))
+}
+
+/// Does a provenance `file` (absolute, `~/`-style, or relative to the repo root) name `written`?
+fn same_file(file: &str, written: &Path, repo_root: Option<&Path>, home: &Path) -> bool {
+    let p = if let Some(rest) = file.strip_prefix("~/") {
+        home.join(rest)
+    } else if Path::new(file).is_absolute() {
+        PathBuf::from(file)
+    } else if let Some(root) = repo_root {
+        root.join(file)
+    } else {
+        PathBuf::from(file)
+    };
+    p == written || p.canonicalize().is_ok_and(|c| c == written)
 }
