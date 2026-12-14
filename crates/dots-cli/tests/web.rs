@@ -255,9 +255,16 @@ mod launcher {
         let (token, version) = (token.to_string(), version.to_string());
         std::thread::spawn(move || {
             for mut conn in listener.incoming().flatten() {
+                // Read up to the end of the headers, however the request is split.
+                let mut raw = Vec::new();
                 let mut buf = [0u8; 2048];
-                let n = conn.read(&mut buf).unwrap_or(0);
-                let request = String::from_utf8_lossy(&buf[..n]).to_string();
+                while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match conn.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => raw.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let request = String::from_utf8_lossy(&raw).to_string();
                 let ok = request.starts_with("GET /api/health ")
                     && request.contains(&format!("Authorization: Bearer {token}"));
                 log.lock().unwrap().push(request);
@@ -405,5 +412,173 @@ mod launcher {
         assert_eq!(out.status.code(), Some(0), "{}", stderr_of(&out));
         assert!(out_dir.path().join("argv").exists());
         assert!(record.exists());
+    }
+}
+
+/// The real thing: the embedded bundle run by the real `bun`. Skips (with a note) when `bun` is
+/// not on PATH or this binary was built without the bundle.
+#[cfg(unix)]
+mod smoke {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+    use std::path::Path;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    use serde_json::{Value, json};
+
+    /// Kills the server if the test fails before it is stopped.
+    struct Server(Child);
+
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// One HTTP/1.1 request to 127.0.0.1:`port`; returns the status code and the body.
+    fn http(port: u16, method: &str, path: &str, token: Option<&str>, body: &str) -> (u16, Value) {
+        let mut conn = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        conn.set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        conn.set_write_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        let auth = token.map_or(String::new(), |t| format!("Authorization: Bearer {t}\r\n"));
+        write!(
+            conn,
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut raw = String::new();
+        conn.read_to_string(&mut raw).unwrap();
+        let status = raw.split(' ').nth(1).unwrap().parse().unwrap();
+        let body = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+        (status, serde_json::from_str(body).unwrap_or(Value::Null))
+    }
+
+    /// A repo with one script package, so `status --all` has something to report.
+    fn fixture(tmp: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let root = tmp.join("repo");
+        let put = |rel: &str, text: &str| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        put("dots.toml", "schema = 1\nname = \"t\"\n");
+        put(
+            "packages/demo/package.toml",
+            "schema = 1\nname = \"demo\"\n[providers.script]\ncheck = \"test -f $HOME/demo.installed\"\n\
+             version = \"echo 1.0.0\"\nlatest = \"echo 1.0.0\"\ninstall = \"touch $HOME/demo.installed\"\n",
+        );
+        put("bundles/all.toml", "schema = 1\npackages = [\"demo\"]\n");
+        let home = tmp.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let machine = tmp.join("machine.toml");
+        std::fs::write(
+            &machine,
+            format!(
+                "schema = 1\nroot = {:?}\nbundles = [\"all\"]\n",
+                root.display().to_string()
+            ),
+        )
+        .unwrap();
+        (home, machine)
+    }
+
+    #[test]
+    fn serves_health_and_status_behind_the_token_and_stops_cleanly_on_sigint() {
+        if Command::new("bun").arg("--version").output().is_err() {
+            eprintln!("skipped: bun is not on PATH");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, machine) = fixture(tmp.path());
+        let child = Command::new(env!("CARGO_BIN_EXE_dots"))
+            .arg("--home")
+            .arg(&home)
+            .arg("--machine-config")
+            .arg(&machine)
+            .args(["web", "--no-open"])
+            .env("HOME", tmp.path().join("sentinel"))
+            .env("DOTS_PROVIDERS", "script")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut server = Server(child);
+
+        // Stderr lines arrive over a channel so a silent server cannot hang the test.
+        let stderr = server.0.stderr.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                let _ = tx.send(line);
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut seen = Vec::new();
+        let address = loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(line) if line.starts_with("dots web: http://") => break line,
+                Ok(line) => seen.push(line),
+                Err(_) => {
+                    let text = seen.join("\n");
+                    if text.contains("web-not-built") {
+                        eprintln!("skipped: this dots binary was built without the web bundle");
+                        return;
+                    }
+                    panic!("no address line from dots web:\n{text}");
+                }
+            }
+        };
+        let url = address.strip_prefix("dots web: http://127.0.0.1:").unwrap();
+        let (port, token) = url.split_once("/#t=").expect("address with a token");
+        let port: u16 = port.parse().unwrap();
+        assert_eq!(token.len(), 64, "{address}");
+
+        let (status, health) = http(port, "GET", "/api/health", Some(token), "");
+        assert_eq!(status, 200);
+        assert_eq!(health["version"], env!("CARGO_PKG_VERSION"));
+
+        let query = json!({"argv": ["status", "--all"]}).to_string();
+        let (status, answer) = http(port, "POST", "/api/query", Some(token), &query);
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["key"], "status\u{0}--all");
+        assert!(answer["stale"].is_boolean(), "{answer}");
+        assert!(answer["fetchedAt"].is_number(), "{answer}");
+        assert!(answer["exit"].is_number(), "{answer}");
+        assert_eq!(answer["report"]["schema"], "dots/status@1", "{answer}");
+        assert!(
+            answer["report"]["data"].to_string().contains("demo"),
+            "{answer}"
+        );
+
+        let (status, _) = http(port, "GET", "/api/health", None, "");
+        assert_eq!(status, 401);
+        let (status, _) = http(port, "POST", "/api/query", None, &query);
+        assert_eq!(status, 401);
+
+        let pid = server.0.id().to_string();
+        assert!(
+            Command::new("kill")
+                .args(["-INT", &pid])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let code = loop {
+            if let Some(status) = server.0.try_wait().unwrap() {
+                break status.code();
+            }
+            assert!(Instant::now() < deadline, "no exit within 10s of SIGINT");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(code, Some(0));
     }
 }

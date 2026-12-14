@@ -67,6 +67,22 @@ describe("entry point", () => {
     fx.cleanup();
   });
 
+  test("stopping leaves a record that a newer server has written in its place", async () => {
+    const fx = fixture();
+    const record = join(fx.dir, "rec.json");
+    const proc = Bun.spawn(
+      ["bun", main, "--dots", fx.fake, "--record", record, "--version", "1", "--token-env", "DOTS_WEB_TOKEN"],
+      { stdin: "ignore", stdout: "ignore", stderr: "pipe", env: { ...process.env, DOTS_WEB_TOKEN: TOKEN } },
+    );
+    await readUntil(proc.stderr!, /#t=\w+\n/);
+    const newer = JSON.stringify({ pid: 1, port: 1, token: TOKEN, version: "1" });
+    writeFileSync(record, newer);
+    proc.kill("SIGINT");
+    expect(await proc.exited).toBe(0);
+    expect(readFileSync(record, "utf8")).toBe(newer);
+    fx.cleanup();
+  });
+
   test("without a token source a random one is used and printed (dev loop)", async () => {
     const fx = fixture();
     const proc = Bun.spawn(["bun", main, "--dots", fx.fake], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });

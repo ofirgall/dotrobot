@@ -20,7 +20,8 @@ const item = (name: string, state: string, area = "packages", extra = {}) => ({
 });
 
 const status = (items: unknown[], counts: Record<string, Record<string, number>> = {}, attention = 0): Answer<StatusReport> =>
-  ans({ schema: "dots/status@1", ok: true, ...env, data: { view: "all", attention, items, counts: { packages: {}, files: {}, ...counts } } });
+  // Like the CLI: `status` is not ok (exit 2) whenever something needs attention, data and all.
+  ans({ schema: "dots/status@1", ok: attention === 0, ...env, data: { view: "all", attention, items, counts: { packages: {}, files: {}, ...counts } } });
 const log = (entries: unknown[] = []): Answer<LogReport> =>
   ans({ schema: "dots/log@1", ok: true, ...env, data: { runs: [], entries, host: null, package: null, since: null } });
 const doctor = (findings: unknown[] = []): Answer<DoctorReport> =>

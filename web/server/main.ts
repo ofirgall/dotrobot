@@ -51,6 +51,8 @@ export class ServerError extends Error {
 
 export type RunningServer = {
   port: number;
+  /** Resolves once the file watchers are in place. */
+  watching: Promise<void>;
   stop(): Promise<void>;
 };
 
@@ -177,26 +179,49 @@ export async function createServer(opts: ServerOptions): Promise<RunningServer> 
 
   if (opts.prefetch !== false) cache.prefetch();
 
+  // The watcher needs `dots roots` first; it starts in the background so the address is
+  // printed (and the page served) at once.
   let watcher: { close(): void } | undefined;
+  let stopped = false;
+  let watching: Promise<void> = Promise.resolve();
   if (opts.watch !== false) {
-    watcher = await startWatch({
+    watching = startWatch({
       dots,
       onChange: (lock) => {
         cache.markStale((argv) => argv[0] === "outdated" && !lock);
         publish({ type: "invalidate", keys: "all" });
       },
       ...opts.watchOptions,
-    });
+    }).then((w) => {
+      if (stopped) w.close();
+      else watcher = w;
+    }, (e) => console.error(`dots web: file watching is off: ${(e as Error).message}`));
   }
 
   return {
     port,
+    watching,
     async stop() {
+      stopped = true;
       watcher?.close();
-      if (opts.record) rmSync(opts.record, { force: true });
+      if (opts.record) removeOwnRecord(opts.record, port);
       await server.stop(true);
     },
   };
+}
+
+/**
+ * Remove the record only while it still describes this server: a server that started after
+ * this one (same repo, machine and home) has replaced it, and its record must stay.
+ */
+function removeOwnRecord(path: string, port: number) {
+  try {
+    const r = JSON.parse(readFileSync(path, "utf8")) as { pid?: number; port?: number };
+    if (r.pid !== process.pid || r.port !== port) return;
+  } catch {
+    return;
+  }
+  rmSync(path, { force: true });
 }
 
 // ---- command line ----

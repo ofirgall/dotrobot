@@ -2,7 +2,7 @@
 // canned reports. It mirrors the terminal's Home (`home` in crates/dots-tui/src/panels/home.rs):
 // the same sections in the same order with the same rules, and the same headline count.
 import type { Answer } from "../../lib/api.ts";
-import { loadErrors, where, type ReportError } from "../../lib/report.ts";
+import { failed, loadErrors, where, type ReportError } from "../../lib/report.ts";
 import { needsAttention, type StateWord, urgency } from "../../lib/states.ts";
 import { type Age, ageOf } from "../../lib/time.ts";
 import type { DoctorReport, LintReport, LogReport, SourcesReport, StatusReport } from "../../lib/types.gen.ts";
@@ -75,7 +75,7 @@ function errorRow(prefix: string, e: ReportError, i: number): HomeRow {
 
 /** The failed steps of the most recent run (the log is newest first): journal entries with a non-zero exit. */
 function failedSteps(log: Answer<LogReport>): HomeRow[] {
-  if (!log.report.ok) return [];
+  if (failed(log.report)) return [];
   const entries = log.report.data.entries;
   const last = entries.find((e) => e.run)?.run;
   if (!last) return [];
@@ -91,7 +91,7 @@ function failedSteps(log: Answer<LogReport>): HomeRow[] {
 
 /** Doctor findings with severity `error`. */
 function doctorRows(doctor: Answer<DoctorReport>): HomeRow[] {
-  if (!doctor.report.ok) return [];
+  if (failed(doctor.report)) return [];
   return doctor.report.data.checks.flatMap((c) =>
     c.findings
       .filter((f) => f.severity === "error")
@@ -151,7 +151,7 @@ export function buildHome(input: HomeInput): HomeModel {
 
   // Problems: load errors (a broken repo still opens here), lint errors (only when the repo
   // loads), failed steps of the last run, doctor failures.
-  const loaded = status.report.ok;
+  const loaded = !failed(status.report);
   const problems: [HomeRow[], Answer | undefined][] = [
     [loadErrors(status.report).map((e, i) => errorRow("error", e, i)), status],
     [loaded && lint ? (lint.report.errors as ReportError[]).map((e, i) => errorRow("lint", e, i)) : [], lint],
@@ -184,7 +184,7 @@ export function buildHome(input: HomeInput): HomeModel {
     [status],
   );
   add("files", "Files", attention(of("files")).map(itemRow), [status]);
-  if (sources?.report.ok) {
+  if (sources && !failed(sources.report)) {
     add(
       "sources",
       "Bundle updates",

@@ -89,6 +89,7 @@ export async function start(
     watch: false,
     ...extra,
   });
+  await server.watching;
   const url = `http://127.0.0.1:${server.port}`;
   const auth = { authorization: `Bearer ${TOKEN}` };
   return {

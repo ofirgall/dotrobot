@@ -5,13 +5,24 @@ export type Provenance = { source: string; file?: string | null; line?: number |
 export type ReportError = { code: string; message: string; hint: string; provenance: Provenance[] };
 
 /**
+ * Whether a report failed outright: it has errors and no data, as the terminal decides
+ * (`Data::Failed` in dots-tui). `ok: false` alone is not failure: `status` is not ok (exit 2)
+ * whenever something needs attention, with all its data.
+ */
+export function failed(report: Report | undefined): boolean {
+  if (!report) return false;
+  const d = report.data;
+  const empty = d === null || d === undefined || (typeof d === "object" && Object.keys(d).length === 0);
+  return report.errors.length > 0 && empty;
+}
+
+/**
  * The errors of a failed report. A repo that cannot be loaded (TOML syntax error, unknown
- * reference, no repo) makes every command that needs the model fail with `ok: false` and these
- * errors, each with the file and line it came from.
+ * reference, no repo) makes every command that needs the model fail with these errors and no
+ * data, each error with the file and line it came from.
  */
 export function loadErrors(report: Report | undefined): ReportError[] {
-  if (!report || report.ok) return [];
-  return report.errors as ReportError[];
+  return failed(report) ? (report!.errors as ReportError[]) : [];
 }
 
 /** `packages/ripgrep/package.toml:2` (file and line, as the terminal shows it), or undefined when the error names no file. */

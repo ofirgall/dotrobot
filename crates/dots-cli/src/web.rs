@@ -316,11 +316,11 @@ fn health_version(port: u16, token: &str) -> Option<String> {
         TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), timeout).ok()?;
     stream.set_read_timeout(Some(timeout)).ok()?;
     stream.set_write_timeout(Some(timeout)).ok()?;
-    write!(
-        stream,
+    // One write, so the request does not reach the server in pieces.
+    let request = format!(
         "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
-    )
-    .ok()?;
+    );
+    stream.write_all(request.as_bytes()).ok()?;
     let mut raw = Vec::new();
     // A timeout after a partial answer still leaves what was read.
     let _ = stream.read_to_end(&mut raw);
