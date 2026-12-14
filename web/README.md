@@ -22,8 +22,25 @@ bun run build                                  # the app the server serves
 bun --hot server/main.ts --dots ../target/debug/dots
 ```
 
-The server prints its address on stderr. Under `bun --hot` it serves the app from `dist/`, so
-rebuild with `bun run build` after changing `app/`.
+The server prints its address (with the access token) on stderr. Without `--token-fd` or
+`--token-env` it makes a random token, so the dev loop needs none; a `--hot` reload keeps the port and
+token. It serves the app from `dist/`, so rebuild with `bun run build` after changing `app/`. Base
+flags for the `dots` children go after `--`, e.g. `-- --home /tmp/h --offline`.
+
+## Server
+
+`dots web` runs `server.js` as specified in design D3 (`--dots --port --record --version
+--token-fd 3|--token-env <var> [--open] -- <base flags>`).
+
+- `server/security.ts` Host/Origin/token checks and headers; `dots.ts` spawning and the allowlists
+  (`QUERY_ALLOWLIST`, `RUN_ALLOWLIST`: a new action is one `Pattern` entry); `cache.ts` the query
+  cache; `watch.ts` invalidation; `runs.ts` the run lock and the (swappable) executor; `edit.ts` the
+  edit stub.
+- Wire types shared with the app (query, run, WebSocket messages, errors) are in
+  `app/lib/wire.ts`; import them with `import type`. `fetchedAt` is milliseconds since the epoch.
+- A child that prints no JSON document gives 502 `report-invalid` (not cached); a child that cannot
+  be started gives 502 `dots-unavailable`.
+- `createServer(options)` in `server/main.ts` starts a server in-process (the tests use it).
 
 ## Build output
 

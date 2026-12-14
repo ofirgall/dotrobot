@@ -1,0 +1,123 @@
+// Spawning `dots` and deciding which argv the query and run APIs may pass to it (design D4).
+import type { Report } from "../app/lib/wire.ts";
+
+/** What `--home`, `--machine-config` and `--offline` the server was started with. */
+export type BaseFlags = string[];
+
+/**
+ * One allowed command shape: the leading words, which `--flags` it takes (`flags` are boolean,
+ * `valueFlags` consume the next element) and how many positionals follow. Anything else, in
+ * particular the global flags (`--home`, `--json`, ...) and `--refresh`, does not match.
+ */
+export type Pattern = {
+  cmd: string[];
+  flags?: string[];
+  valueFlags?: string[];
+  min?: number;
+  max?: number;
+};
+
+const MANY = 100;
+
+/** Read commands the query API may run. */
+export const QUERY_ALLOWLIST: Pattern[] = [
+  { cmd: ["status"], flags: ["--all", "--strict"], max: 1 },
+  { cmd: ["todo"] },
+  { cmd: ["todo", "show"], min: 1, max: 1 },
+  { cmd: ["log"], valueFlags: ["--since", "--host"], max: 1 },
+  { cmd: ["facts"] },
+  { cmd: ["roots"] },
+  { cmd: ["outdated"], max: MANY },
+  { cmd: ["sources"] },
+  { cmd: ["doctor"] },
+  { cmd: ["lint"] },
+  { cmd: ["show"], flags: ["--effective"], min: 1, max: 1 },
+  { cmd: ["why"], min: 1, max: 1 },
+  { cmd: ["which"], min: 1, max: 1 },
+  { cmd: ["bins"], flags: ["--managed", "--unmanaged", "--unknown", "--shadowed"], max: 1 },
+  { cmd: ["diff"], min: 1, max: 1 },
+  { cmd: ["plan"], flags: ["--files-only", "--packages-only", "--check"], max: MANY },
+  { cmd: ["override", "list"] },
+  { cmd: ["override", "diff"], min: 1, max: 1 },
+  { cmd: ["config", "list"] },
+];
+
+/** Commands the run API may run. Each later change adds its entries here. */
+export const RUN_ALLOWLIST: Pattern[] = [{ cmd: ["todo", "done"], min: 1, max: 1 }];
+
+/** Commands that accept `--refresh` (cli.rs). */
+const REFRESHABLE = new Set(["status", "outdated", "which", "bins", "doctor"]);
+
+export function matches(p: Pattern, argv: string[]): boolean {
+  if (argv.length < p.cmd.length || p.cmd.some((w, i) => argv[i] !== w)) return false;
+  let positionals = 0;
+  for (let i = p.cmd.length; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a.startsWith("-")) {
+      if (p.flags?.includes(a)) continue;
+      if (p.valueFlags?.includes(a)) {
+        const v = argv[++i];
+        if (v === undefined || v.startsWith("-")) return false;
+        continue;
+      }
+      return false;
+    }
+    positionals++;
+  }
+  return positionals >= (p.min ?? 0) && positionals <= (p.max ?? 0);
+}
+
+export function allowed(list: Pattern[], argv: unknown): argv is string[] {
+  return (
+    Array.isArray(argv) &&
+    argv.length > 0 &&
+    argv.every((a) => typeof a === "string" && !a.includes("\0")) &&
+    list.some((p) => matches(p, argv as string[]))
+  );
+}
+
+export function acceptsRefresh(argv: string[]): boolean {
+  return REFRESHABLE.has(argv[0]!);
+}
+
+export type Finished = { exit: number; report: Report };
+
+/** The failure envelope used when a child printed no JSON document. */
+export function invalidReport(message: string): Report {
+  return {
+    schema: "dots/web-error@1",
+    ok: false,
+    data: null,
+    warnings: [],
+    errors: [{ code: "report-invalid", message, hint: "", provenance: [] }],
+  };
+}
+
+export class Dots {
+  constructor(
+    readonly exe: string,
+    readonly base: BaseFlags,
+  ) {}
+
+  /** The full child argv: `<exe> <argv> --json --no-input --color never <base flags>`. */
+  command(argv: string[]): string[] {
+    return [this.exe, ...argv, "--json", "--no-input", "--color", "never", ...this.base];
+  }
+
+  /** Run one child (never through a shell) and return its exit code and stdout. */
+  async exec(argv: string[]): Promise<{ exit: number; stdout: string }> {
+    const proc = Bun.spawn(this.command(argv), { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const [stdout, exit] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return { exit, stdout };
+  }
+}
+
+/** Parse a child's stdout as a report envelope, or null when it is not a JSON object. */
+export function parseReport(stdout: string): Report | null {
+  try {
+    const v: unknown = JSON.parse(stdout);
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Report) : null;
+  } catch {
+    return null;
+  }
+}

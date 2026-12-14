@@ -1,0 +1,49 @@
+// Wire types shared by the server (server/*.ts) and the app (app/lib/api.ts).
+// Type-only: both sides import them with `import type`, so nothing here ships at run time.
+// The shapes are the contracts of design D6 (query), D7 (run, WebSocket) and D8 (errors).
+
+/** A command's `--json` envelope, unchanged. `data` is typed per command in `types.gen.ts`. */
+export type Report = {
+  schema: string;
+  ok: boolean;
+  data: unknown;
+  warnings: unknown[];
+  errors: unknown[];
+};
+
+/** Body of every non-2xx answer of the server (400/401/403/405/409/501/502). */
+export type ApiError = { code: string; message?: string };
+
+/** `POST /api/query` request. */
+export type QueryRequest = { argv: string[]; refresh?: boolean };
+
+/**
+ * `POST /api/query` answer. `key` is `argv.join("\u0000")`. `fetchedAt` is milliseconds since the
+ * Unix epoch (`Date.now()` on the server) at which the child finished. `stale` is true when the
+ * entry was invalidated and a refetch is running. `exit` is the child's exit code (a failing
+ * command still has a report).
+ */
+export type QueryResponse = {
+  key: string;
+  report: Report;
+  fetchedAt: number;
+  stale: boolean;
+  exit: number;
+};
+
+/** `POST /api/run` request. */
+export type RunRequest = { argv: string[] };
+/** `POST /api/run` answer, 200. A run in progress gives 409 `RunBusy`. */
+export type RunStarted = { runId: string };
+export type RunBusy = { code: "busy"; runId: string };
+
+/** `GET /api/health` answer. */
+export type Health = { version: string; dots: string };
+
+/** WebSocket `/ws`, server to client. */
+export type ServerMsg =
+  | { type: "hello"; version: string; dots: string }
+  | { type: "invalidate"; keys: string[] | "all" }
+  | { type: "run"; runId: string; phase: "started"; argv: string[] }
+  | { type: "run"; runId: string; phase: "event"; event: unknown }
+  | { type: "run"; runId: string; phase: "finished"; exit: number; report: Report };
