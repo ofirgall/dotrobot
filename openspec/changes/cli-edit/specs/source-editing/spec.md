@@ -96,3 +96,27 @@ After a successful write, `dots edit` SHALL lint the repo and report, in `diagno
 #### Scenario: TOML typo saved
 - **WHEN** a write leaves `package.toml` with an unknown key on line 7
 - **THEN** the exit code is 0, the file is saved, and `diagnostics` holds `schema-unknown-key` at line 7
+
+### Requirement: Editing a repo that does not load
+When the repo fails to load, `dots edit` SHALL still resolve package, `<pkg>:<relpath>`, bundle and `machine` targets from the folders under the repo root, with the same order, `--kind`, path-safety and ambiguity rules, and SHALL read, open an editor and write as for a loaded repo. Override and todo targets SHALL fail with `edit-repo-broken`.
+
+#### Scenario: Discovery from folders
+- **WHEN** the repo does not load and `dots edit ghostty` runs
+- **THEN** a directory named `ghostty` with a `package.toml` at any depth under `packages/` is the package, and a `*.toml` at any depth under `bundles/` is a bundle named by its stem
+
+#### Scenario: Duplicate names on disk
+- **WHEN** the repo does not load and two directories are named `ghostty`
+- **THEN** `dots edit ghostty` exits 1 with `edit-ambiguous-target`
+
+#### Scenario: Fix a broken package.toml
+- **WHEN** the repo fails to load because of a syntax error in `packages/term/ghostty/package.toml`, `dots edit ghostty --json` runs, and then `dots edit ghostty --write --expect <sha>` runs with fixed content on stdin
+- **THEN** the read exits 0 with the broken content and its sha, and the write exits 0 with `valid: true` and no diagnostics
+
+#### Scenario: Still broken after the write
+- **WHEN** the written content still has a syntax error
+- **THEN** it exits 0 with `valid: false`, and `diagnostics` holds the error with its line and column
+
+#### Scenario: Override target in a broken repo
+- **WHEN** the repo does not load and `dots edit pkg:ghostty --json` runs
+- **THEN** it exits 1 with `edit-repo-broken`, and the hint names the first load error and says package, bundle, package-file and machine targets still work
+- **AND** the report also holds the load errors

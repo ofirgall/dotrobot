@@ -282,6 +282,22 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
         Some(Cmd::Verify { item }) => crate::verify::run(ctx, item.as_deref()),
         Some(Cmd::Show { address, effective }) => crate::show::run(ctx, address, *effective),
         Some(Cmd::Override { action }) => crate::override_cmd::run(ctx, action),
+        Some(Cmd::Edit {
+            target,
+            kind,
+            machine,
+            write,
+            expect,
+        }) => crate::edit_cmd::run(
+            ctx,
+            &crate::edit_cmd::EditArgs {
+                target,
+                kind: *kind,
+                machine: *machine,
+                write: *write,
+                expect: expect.as_deref(),
+            },
+        ),
         Some(Cmd::Skill { action }) => crate::skill_cmd::run(ctx, action),
         Some(Cmd::Try {
             name,

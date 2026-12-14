@@ -452,6 +452,27 @@ pub enum Cmd {
         #[command(subcommand)]
         action: OverrideAction,
     },
+    /// Edit a package, bundle, package file, override, manual action or the machine file
+    #[command(
+        override_usage = "dots edit <target> [--kind <kind>] [--machine] [--write --expect <sha|none>]"
+    )]
+    Edit {
+        /// A package, `<pkg>:<relpath>`, a bundle, an override address, `<pkg>/<id>` or `machine`
+        #[arg(value_name = "target", allow_hyphen_values = true)]
+        target: String,
+        /// Settle a target that could mean more than one thing
+        #[arg(long, value_enum, value_name = "kind")]
+        kind: Option<EditKind>,
+        /// Use the machine scope for an override
+        #[arg(long)]
+        machine: bool,
+        /// Replace the file with the content on stdin
+        #[arg(long, requires = "expect")]
+        write: bool,
+        /// The sha the file had when read, or `none` if it must not exist yet
+        #[arg(long, value_name = "sha|none", requires = "write")]
+        expect: Option<String>,
+    },
     /// Install the dots skill for coding agents
     #[command(override_usage = "dots skill install [<name>...] [--agent <id>...] | list")]
     Skill {
@@ -545,6 +566,7 @@ impl Cmd {
             Cmd::Questions => "questions",
             Cmd::Show { .. } => "show",
             Cmd::Override { .. } => "override",
+            Cmd::Edit { .. } => "edit",
             Cmd::Skill { .. } => "skill",
             Cmd::Lint => "lint",
             Cmd::Lock { .. } => "lock",
@@ -582,6 +604,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "config",
             "questions",
             "override",
+            "edit",
             "lint",
             "lock",
         ],
@@ -668,6 +691,17 @@ pub enum ConfigAction {
         #[arg(value_name = "pkg>.<key")]
         key: String,
     },
+}
+
+/// What kind of thing `dots edit <target>` resolves to.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditKind {
+    Package,
+    File,
+    Bundle,
+    Override,
+    Todo,
+    Machine,
 }
 
 #[derive(Subcommand, Debug)]

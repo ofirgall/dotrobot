@@ -889,6 +889,46 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Hint: Remove the key from {file}; it changes nothing.
 - Provenance: `file`, `line`
 
+## `edit-unknown-target`
+
+- Message: nothing to edit at `{target}`
+- Hint: Targets are a package, `<pkg>:<relpath>`, a bundle, an override address, a todo id or `machine`.{suggestion}
+
+## `edit-repo-broken`
+
+- Message: the repo does not load, so `{target}` cannot be resolved
+- Hint: {detail}. Package, bundle, package-file and machine targets still work; fix the repo first for override and todo targets.
+
+## `edit-ambiguous-target`
+
+- Message: `{target}` matches more than one thing: {matches}
+- Hint: Pick one with `--kind {choices}`.
+
+## `edit-outside-target`
+
+- Message: `{target}` points outside its package
+- Hint: Use a path inside the package directory, without `..` or links that leave it.
+
+## `edit-followed-item`
+
+- Message: `{target}` comes from a followed upstream and cannot be edited here
+- Hint: Run `dots edit {address}` instead; an override changes it without touching the upstream.
+
+## `edit-not-text`
+
+- Message: {target} is not valid UTF-8 text
+- Hint: `dots edit` handles text files only; edit this one with another tool.
+
+## `edit-too-large`
+
+- Message: {target} is larger than 1 MiB
+- Hint: `dots edit` handles files up to 1 MiB; edit this one with another tool.
+
+## `edit-conflict`
+
+- Message: {target} changed on disk since it was read
+- Hint: Nothing was written. Read it again (the current sha is in the data), then merge and retry.
+
 ## `editor-failed`
 
 - Message: the editor `{editor}` did not finish cleanly

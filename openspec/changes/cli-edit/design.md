@@ -36,6 +36,12 @@ The target string is matched in this order. The first rule that matches more tha
 
 Rule 3 runs before rule 4, so `pkg:ghostty` is always an override. A package that shares its name with an upstream alias makes `<name>:<x>` ambiguous, and `--kind file` or `--kind override` settles it.
 
+Details settled during implementation:
+
+- `--kind override` sends any target through the address parser, so `--kind override ghostty` and `--kind override ghostty/setting:x` work as well as the prefixed forms.
+- An `<alias>:<name>` address names a followed item, whose overrides live under its local key. It resolves to the override file for `pkg:<key>` (or `bundle:<key>`), the same file `override edit pkg:<key>` uses.
+- In editor mode, a `<pkg>:<relpath>` file that does not exist yet is passed to the editor as is: dots does not create it or its parent folders. Creating files with parents is `--write --expect none`'s job (D4).
+
 ### D2. Shared override helpers
 
 `file_for`, `scaffold` and the scope choice move out of `override_cmd.rs` into a small module that both commands use. `override edit` keeps its exact behavior, including the `$EDITOR`-only lookup. `dots edit` uses `$VISUAL` first, the way the TUI does. Making `override edit` honor `$VISUAL` too is a possible follow-up, but not in this change, so that its behavior stays the same.
@@ -51,6 +57,7 @@ Rule 3 runs before rule 4, so `pkg:ghostty` is always an override. A package tha
 - Write to `<dir>/.<name>.dots-edit-<rand>`, fsync, copy the old file's mode (new files get 0644 minus umask), then rename. On Windows, use `ReplaceFileW` semantics through `std::fs::rename` (replace allowed).
 - Missing parent directories are created only below the package directory, or the override root for override targets.
 - No backup copy: the repo is in git, and the old content is the caller's `--expect` version.
+- A target that is a symlink (allowed only when it resolves inside the package, or for package, bundle and machine files such as a symlinked `machine.toml`) is written through: the temp file goes next to the link's real target and replaces it, so the link survives.
 
 ### D5. Text and size limits
 
@@ -83,6 +90,14 @@ After `--write`, `content` is left out, and `written: true`, `created`, `sha` (n
 ### D9. Web usage
 
 `web-editor` calls `dots edit <t> --json` to load and `dots edit <t> --write --expect <sha>` with stdin to save. For "Open in editor" it runs `dots edit <t>` with `VISUAL` set to the `ui.toml` editor command. That command must wait for the window to close (`code --wait`); otherwise the untouched-scaffold cleanup would delete a new override at once. That's documented in `web-editor`.
+
+### D10. A repo that does not load
+
+- `run` tries `load_repo` first. If it fails and the root (found by the same step `load_machine` uses, `context::find_root`) holds a `dots.toml`, the resolver works from a `Lookup` built from the folders instead of the loaded repo. If there is no root, it fails with the load errors as before.
+- `Lookup` holds `packages: name -> [dir]` and `bundles: name -> [path]`, built either from the loaded repo or from `dots_model::walk_packages` and `walk_bundles` (the same discovery as loading, no parsing). The D1 order, `--kind`, containment and "did you mean" code is shared. A name that maps to several directories is `edit-ambiguous-target`.
+- Followed items are unknown in this mode; everything found is under the root, so `read_only` is false.
+- Override and todo targets need parsed packages and the override scope, so they fail with `edit-repo-broken` (message names the target, the hint the first load error); the load errors follow it in `errors`.
+- A `--json` read carries the load errors as `warnings`. `--write` needs only the root; its diagnostics come from the lint collect after the write, so a fixed file reports `valid: true`.
 
 ## Risks / Trade-offs
 

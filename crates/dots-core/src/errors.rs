@@ -1003,6 +1003,54 @@ pub static REGISTRY: &[ErrorDef] = &[
         ["file", "line"]
     ),
     def!(
+        "edit-unknown-target",
+        "nothing to edit at `{target}`",
+        "Targets are a package, `<pkg>:<relpath>`, a bundle, an override address, a todo id or `machine`.{suggestion}",
+        []
+    ),
+    def!(
+        "edit-repo-broken",
+        "the repo does not load, so `{target}` cannot be resolved",
+        "{detail}. Package, bundle, package-file and machine targets still work; fix the repo first for override and todo targets.",
+        []
+    ),
+    def!(
+        "edit-ambiguous-target",
+        "`{target}` matches more than one thing: {matches}",
+        "Pick one with `--kind {choices}`.",
+        []
+    ),
+    def!(
+        "edit-outside-target",
+        "`{target}` points outside its package",
+        "Use a path inside the package directory, without `..` or links that leave it.",
+        []
+    ),
+    def!(
+        "edit-followed-item",
+        "`{target}` comes from a followed upstream and cannot be edited here",
+        "Run `dots edit {address}` instead; an override changes it without touching the upstream.",
+        []
+    ),
+    def!(
+        "edit-not-text",
+        "{target} is not valid UTF-8 text",
+        "`dots edit` handles text files only; edit this one with another tool.",
+        []
+    ),
+    def!(
+        "edit-too-large",
+        "{target} is larger than 1 MiB",
+        "`dots edit` handles files up to 1 MiB; edit this one with another tool.",
+        []
+    ),
+    def!(
+        "edit-conflict",
+        "{target} changed on disk since it was read",
+        "Nothing was written. Read it again (the current sha is in the data), then merge and retry.",
+        []
+    ),
+    def!(
         "editor-failed",
         "the editor `{editor}` did not finish cleanly",
         "Set $EDITOR to a command that exits 0 once the file is saved.",
