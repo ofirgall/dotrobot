@@ -2,10 +2,10 @@
 
 ## 1. Shared activity helpers
 
-- [ ] 1.1 Add a markdown parser and an allowlist HTML sanitizer to `web/package.json`, and verify `bun install --frozen-lockfile` and `bun run build` succeed
-- [ ] 1.2 `app/panels/_activity/markdown.tsx`: raw HTML off, allowlist sanitize, http/https/mailto links only, `target="_blank" rel="noopener noreferrer"`, images replaced by their alt text. Verify with bun tests feeding XSS payloads (`onerror`, `javascript:`, `<script>`, `<iframe>`, `<form>`, data URLs) and ordinary markdown
-- [ ] 1.3 `app/panels/_activity/diff.tsx`: unified diff with line numbers and `+`/`-` symbols. Verify with a test on a canned diff
-- [ ] 1.4 Add the allowlist block to `server/dots.ts` (queries and runs per design D5), and verify with bun tests that each allowed argv passes and that `adopt --layer x`, `restore ../x` and a `--note` over 2,000 characters are refused
+- [x] 1.1 Add a markdown parser and an allowlist HTML sanitizer to `web/package.json`, and verify `bun install --frozen-lockfile` and `bun run build` succeed
+- [x] 1.2 `app/panels/_activity/markdown.tsx`: raw HTML off, allowlist sanitize, http/https/mailto links only, `target="_blank" rel="noopener noreferrer"`, images replaced by their alt text. Verify with bun tests feeding XSS payloads (`onerror`, `javascript:`, `<script>`, `<iframe>`, `<form>`, data URLs) and ordinary markdown
+- [x] 1.3 `app/panels/_activity/diff.tsx`: unified diff with line numbers and `+`/`-` symbols. Verify with a test on a canned diff
+- [x] 1.4 Add the allowlist block to `server/dots.ts` (queries and runs per design D5), and verify with bun tests that each allowed argv passes and that `adopt --layer x`, `restore ../x` and a `--note` over 2,000 characters are refused
 
 ## 2. Todo
 
