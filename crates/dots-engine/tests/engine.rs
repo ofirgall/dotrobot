@@ -3839,6 +3839,7 @@ mod sudo_auth {
     struct Seen {
         asking: Mutex<Vec<SudoMethod>>,
         resolved: Mutex<Vec<SudoOutcome>>,
+        skipped: Mutex<Vec<(&'static str, Vec<SudoItem>)>>,
         events: Mutex<Vec<&'static str>>,
     }
 
@@ -3852,6 +3853,10 @@ mod sudo_auth {
         fn sudo_resolved(&self, o: &SudoOutcome) {
             self.events.lock().unwrap().push("resolved");
             self.resolved.lock().unwrap().push(o.clone());
+        }
+        fn sudo_skipped(&self, reason: &'static str, steps: &[SudoItem]) {
+            self.events.lock().unwrap().push("skipped");
+            self.skipped.lock().unwrap().push((reason, steps.to_vec()));
         }
     }
 
@@ -3932,7 +3937,8 @@ mod sudo_auth {
         assert_eq!(status_of(&r, "rootpkg"), &StepStatus::Ok);
         let o = r.sudo_auth.clone().unwrap();
         assert_eq!(o.method, Some(SudoMethod::Cached));
-        assert!(o.authorized && o.reason.is_none() && o.skipped.is_empty());
+        assert!(o.authorized && o.reason.is_none());
+        assert!(seen.skipped.lock().unwrap().is_empty());
         assert!(seen.asking.lock().unwrap().is_empty());
         assert_eq!(*seen.resolved.lock().unwrap(), [o]);
     }
@@ -4029,9 +4035,16 @@ mod sudo_auth {
             assert_eq!(o.method, None);
             assert!(!o.authorized);
             assert_eq!(o.reason, Some("no-prompt-available"));
-            assert_eq!(o.skipped, r.sudo_skipped);
             assert!(seen.asking.lock().unwrap().is_empty());
             assert_eq!(*seen.resolved.lock().unwrap(), [o]);
+            assert_eq!(
+                *seen.skipped.lock().unwrap(),
+                [("no-prompt-available", r.sudo_skipped.clone())]
+            );
+            // The outcome comes before anything runs, the skipped list at the end.
+            let ev = seen.events.lock().unwrap().clone();
+            assert_eq!(ev.first(), Some(&"resolved"), "{ev:?}");
+            assert_eq!(ev.last(), Some(&"skipped"), "{ev:?}");
         }
     }
 
@@ -4052,9 +4065,19 @@ mod sudo_auth {
         assert_eq!(o.method, Some(SudoMethod::Askpass));
         assert!(!o.authorized);
         assert_eq!(o.reason, Some("declined"));
-        assert!(!o.skipped.is_empty());
         assert_eq!(*seen.asking.lock().unwrap(), [SudoMethod::Askpass]);
         assert_eq!(seen.resolved.lock().unwrap().len(), 1);
+        assert_eq!(
+            *seen.skipped.lock().unwrap(),
+            [("declined", r.sudo_skipped.clone())]
+        );
+        assert!(!r.sudo_skipped.is_empty());
+        // The refusal is reported as soon as the dialog returns, before any batch runs; the
+        // skipped steps follow at the end.
+        let ev = seen.events.lock().unwrap().clone();
+        assert_eq!(ev.first(), Some(&"resolved"), "{ev:?}");
+        assert!(ev.contains(&"batch"), "{ev:?}");
+        assert_eq!(ev.last(), Some(&"skipped"), "{ev:?}");
     }
 
     #[test]
@@ -4066,10 +4089,13 @@ mod sudo_auth {
         assert_eq!(o.method, None);
         assert!(!o.authorized);
         assert_eq!(o.reason, Some("not-requested"));
-        assert_eq!(o.skipped, r.sudo_skipped);
-        assert!(!o.skipped.is_empty());
+        assert!(!r.sudo_skipped.is_empty());
         assert!(seen.asking.lock().unwrap().is_empty());
         assert_eq!(*seen.resolved.lock().unwrap(), [o]);
+        assert_eq!(
+            *seen.skipped.lock().unwrap(),
+            [("not-requested", r.sudo_skipped.clone())]
+        );
     }
 
     #[test]

@@ -25,6 +25,6 @@
 
 ## 4. After cli-events is merged: sudo states in the event stream
 
-- [ ] 4.1 Rebase on `cli-events`, then implement `sudo_asking` → `sudo` `prompting` with `method`, and `sudo_resolved` → `authorized`/`denied`/`skipped` in `EventStream`. Verify with an events test that `--with-sudo --events --yes` with a cached fake sudo emits no `prompting` and one `authorized` with `method: cached`, and that the stream validates against `schemas/dots-events.schema.json`
-- [ ] 4.2 Remove cli-events' report-derived `skipped` emission so exactly one `skipped` event is emitted. Verify with the existing cli-events skipped-sudo test, which must still pass with exactly one `sudo` `skipped` line
-- [ ] 4.3 Verify that the askpass flow emits `prompting` with `method: askpass` before the dialog and `authorized` after, using a fake helper in an events process test
+- [x] 4.1 Rebase on `cli-events` (done as a merge of `feat/web-ui`, which contains the merged cli-events), then implement `sudo_asking` → `sudo` `prompting` with `method`, `sudo_resolved` → `authorized`/`denied` (at prime time) and the added `sudo_skipped` → `skipped` (end of run) in `EventStream`. Verify with an events test that `--with-sudo --events --yes` with a cached fake sudo emits no `prompting` and one `authorized` with `method: cached`, and that the stream validates against `schemas/dots-events.schema.json`
+- [x] 4.2 Remove cli-events' report-derived `skipped` emission so exactly one `skipped` event is emitted. Verify with the existing cli-events skipped-sudo test, which must still pass with exactly one `sudo` `skipped` line
+- [x] 4.3 Verify that the askpass flow emits `prompting` with `method: askpass` before the dialog and `authorized` after, using a fake helper in an events process test

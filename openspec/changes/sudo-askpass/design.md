@@ -63,15 +63,16 @@ Exit status is unaffected by skipping, matching plain `apply`.
 
 ### D4. Reporting
 
-- `pub enum SudoMethod { Cached, Terminal, Askpass }` and `pub struct SudoOutcome { method: Option<SudoMethod>, authorized: bool, reason: Option<&'static str>, skipped: Vec<SudoItem> }`.
-- `Observer::sudo_asking(&self, _m: SudoMethod) {}` is called before the terminal or askpass prompt. `Observer::sudo_resolved(&self, _o: &SudoOutcome) {}` is called once whenever the plan has sudo steps, including under `SudoPolicy::Skip` (reason `not-requested`, method `None`). `sudo_prompt(begin)` stays as it is for `LiveProgress`'s suspend/resume (terminal only).
+- `pub enum SudoMethod { Cached, Terminal, Askpass }` and `pub struct SudoOutcome { method: Option<SudoMethod>, authorized: bool, reason: Option<&'static str> }`.
+- `Observer::sudo_asking(&self, _m: SudoMethod) {}` is called before the terminal or askpass prompt. `Observer::sudo_resolved(&self, _o: &SudoOutcome) {}` is called once whenever the plan has sudo steps, including under `SudoPolicy::Skip` (reason `not-requested`, method `None`), right after the decision and before any step runs, so a refusal (`declined`) is known at once. `Observer::sudo_skipped(&self, _reason: &'static str, _steps: &[SudoItem]) {}` is called at the end of the run, once the list is complete, when steps were left alone; its reason is the outcome's, or `dependency-not-applied` when root was granted but a `--sudo-only` step's ordinary dependency is missing. (Implementation note: a single callback carrying the skipped list could only fire at the end, which would leave a UI showing "answer the dialog" after it was cancelled; hence the split.) `sudo_prompt(begin)` stays as it is for `LiveProgress`'s suspend/resume (terminal only).
 - `ApplyReport` gains `sudo_auth: Option<SudoOutcome>`, serialized as `data.sudo_auth = {method, authorized}` (null when no root was needed). Its schema in `dots-core/src/commands.rs` is additive, and the compat baseline is updated.
 
 ### D5. Wiring into `--events` (after `cli-events` merges)
 
-`EventStream` implements the two callbacks:
+`EventStream` implements the three callbacks:
 - `sudo_asking(m)` → `{"event":"sudo","state":"prompting","method":m}`. This replaces the terminal-only mapping of `sudo_prompt(true)`.
-- `sudo_resolved(o)` → `authorized` (with method), `denied` (method, `reason: "declined"`) or `skipped` (steps, reason, hint).
+- `sudo_resolved(o)` → `authorized` (with method) or `denied` (method, plus `reason: "declined"` for askpass); nothing when nothing was tried (method null).
+- `sudo_skipped(reason, steps)` → `skipped` (steps, reason, hint), just before `result`.
 
 It also removes cli-events' report-derived `skipped` emission so there is exactly one `skipped` event. The event shape is defined by `cli-events` and is not changed here.
 

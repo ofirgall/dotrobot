@@ -522,7 +522,8 @@ mod tests {
     #[test]
     fn help_and_completions_do_not_mention_askpass() {
         use clap::CommandFactory;
-        let cmd = crate::cli::Cli::command();
+        let mut cmd = crate::cli::Cli::command();
+        cmd.build();
         let mut all = cmd.clone().render_long_help().to_string();
         fn walk(c: &clap::Command, out: &mut String) {
             for s in c.get_subcommands() {

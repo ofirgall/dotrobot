@@ -61,11 +61,15 @@ pub trait Observer: Send + Sync {
     fn sudo_asking(&self, _method: SudoMethod) {}
     /// How the run's sudo request ended. Called once per run that needs root (or has sudo
     /// steps) and has sudo available to dots (not when running as root, `ApplyConfig::sudo`
-    /// false, where sudo steps are ordinary). When sudo is usable (or a terminal refusal) it
-    /// is called right after the decision, before any step starts, with `skipped` empty.
-    /// Skip outcomes (`not-requested` under [`SudoPolicy::Skip`] with method `None`,
-    /// `no-prompt-available`, `declined`) come at the end of the run with the skipped steps.
+    /// false, where sudo steps are ordinary), right after the decision and before any step
+    /// starts: authorized, refused (`declined`, or a terminal refusal), or nothing tried
+    /// (`not-requested` under [`SudoPolicy::Skip`], `no-prompt-available`).
     fn sudo_resolved(&self, _outcome: &SudoOutcome) {}
+    /// The sudo steps the run left alone (and what depended on them), once the list is known
+    /// at the end of the run, before the report. Called only when the list is not empty.
+    /// `reason` is the outcome's reason, or `dependency-not-applied` when root was granted but
+    /// a `--sudo-only` step's ordinary dependency is missing.
+    fn sudo_skipped(&self, _reason: &'static str, _steps: &[SudoItem]) {}
     /// A provider batch starts (its packages are about to be acted on).
     fn batch_started(&self, _batch: &Batch) {}
     /// A batch finished; `results` has one entry per package of the batch.
@@ -173,8 +177,6 @@ pub struct SudoOutcome {
     /// `no-prompt-available`, or `declined`. `None` when authorized (or a terminal refusal,
     /// which still fails the root actions as `sudo-failed`).
     pub reason: Option<&'static str>,
-    /// The steps that were not applied, as in [`ApplyReport::sudo_skipped`].
-    pub skipped: Vec<SudoItem>,
 }
 
 /// A program that can ask for the sudo password without a terminal.
@@ -1278,16 +1280,22 @@ fn execute(
         true
     };
 
-    // Sudo is usable (or a terminal refusal, which still fails root actions as `sudo-failed`):
-    // say so now, so a UI showing "answer the dialog" stops waiting. Skip outcomes are
-    // reported at the end, once the skipped steps are known. The report mirrors what was
-    // sent, so its `skipped` is empty here (`ApplyReport::sudo_skipped` has the steps).
-    let early_outcome = (needs_sudo && !skip_sudo).then(|| {
-        let o = SudoOutcome {
-            method: sudo_method,
-            authorized: sudo_ok,
-            reason: None,
-            skipped: Vec::new(),
+    // The outcome is known now: say so before anything runs, so a UI showing "answer the
+    // dialog" stops waiting (also when it was cancelled). The skipped steps follow at the end
+    // through `sudo_skipped`, once the list is complete.
+    let sudo_auth = wants_root.then(|| {
+        let o = if policy_skip {
+            SudoOutcome {
+                method: None,
+                authorized: false,
+                reason: Some("not-requested"),
+            }
+        } else {
+            SudoOutcome {
+                method: sudo_method,
+                authorized: needs_sudo && sudo_ok,
+                reason: sudo_reason,
+            }
         };
         obs.sudo_resolved(&o);
         o
@@ -2111,26 +2119,16 @@ fn execute(
         });
     }
     sudo_skipped.append(&mut sudo_skipped_settings);
-    // Skip outcomes are reported now, with the full list; the others were reported right
-    // after priming (see `early_outcome`).
-    let sudo_auth = match early_outcome {
-        Some(o) => Some(o),
-        None => wants_root.then(|| {
-            let (method, reason) = if policy_skip {
-                (None, Some("not-requested"))
-            } else {
-                (sudo_method, sudo_reason)
-            };
-            let o = SudoOutcome {
-                method,
-                authorized: false,
-                reason,
-                skipped: sudo_skipped.clone(),
-            };
-            obs.sudo_resolved(&o);
-            o
-        }),
-    };
+    if let Some(o) = &sudo_auth
+        && !sudo_skipped.is_empty()
+    {
+        let reason = if o.authorized {
+            "dependency-not-applied"
+        } else {
+            o.reason.unwrap_or("not-requested")
+        };
+        obs.sudo_skipped(reason, &sudo_skipped);
+    }
     let sudo_unselected = if only {
         run.results
             .values()

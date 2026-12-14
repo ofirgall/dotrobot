@@ -2035,7 +2035,13 @@ pub fn events_schema() -> Value {
                     "method",
                     json!({ "enum": ["cached", "terminal", "askpass", null] }),
                 ),
-                ("reason", string.clone()),
+                (
+                    "reason",
+                    json!({
+                        "enum": ["declined", "no-prompt-available", "not-requested", "dependency-not-applied"],
+                        "description": "why: `declined` (a `denied` event: the dialog was cancelled or the password refused; a `skipped` event follows), `no-prompt-available`, `not-requested` or `dependency-not-applied` (`--sudo-only` with root granted: an ordinary step the sudo step needs is missing) (a `skipped` event)"
+                    }),
+                ),
                 (
                     "steps",
                     json!({

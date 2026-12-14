@@ -670,13 +670,6 @@ pub(crate) fn apply_inner_with(
     };
     let report = apply_observed(&inp, &cfg, &Tty { interactive }, mode, observer, Some(env));
     drop(progress);
-    // Steps left alone for want of sudo: reported before the final `result`.
-    if let (Some(e), Some(v)) = (
-        &events,
-        crate::events::sudo_skipped(&report.sudo_skipped, command),
-    ) {
-        e.0.emit("sudo", v);
-    }
     // What the run installed or moved must show in the next `status`, whatever the cache TTL.
     if !a.dry_run {
         // Service states and availability probes may have changed too.
