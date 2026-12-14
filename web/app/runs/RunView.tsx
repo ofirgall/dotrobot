@@ -13,6 +13,9 @@ import { SudoStatus } from "./SudoStatus.tsx";
 const SYMBOL: Record<StepState, string> = { pending: "·", running: "◐", ok: "✓", failed: "✗", skipped: "–", unfinished: "■" };
 const WORD: Record<StepState, string> = { pending: "waiting", running: "running", ok: "done", failed: "failed", skipped: "skipped", unfinished: "did not finish" };
 
+/** The server sends a second signal only this long after the previous Stop (server/runs.ts). */
+export const STOP_AGAIN_MS = 10_000;
+
 export function fmtElapsed(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   if (s < 60) return `${s}s`;
@@ -36,6 +39,8 @@ export function RunView() {
   const [meta, setMeta] = createSignal<RunMeta>();
   const [notFound, setNotFound] = createSignal(false);
   const [stopping, setStopping] = createSignal(false);
+  /** When the last Stop was sent: after STOP_AGAIN_MS the button offers "Stop now" (design R4). */
+  const [stoppedAt, setStoppedAt] = createSignal(0);
   const [stopError, setStopError] = createSignal<string>();
   const [picked, setPicked] = createSignal<string>();
   const [following, setFollowing] = createSignal(true);
@@ -55,6 +60,7 @@ export function RunView() {
   }));
 
   const running = () => state().seen && !state().result;
+  const canStopAgain = () => stopping() && now() - stoppedAt() >= STOP_AGAIN_MS;
   const timer = setInterval(() => running() && setNow(Date.now()), 1000);
   onCleanup(() => clearInterval(timer));
   const elapsed = () => {
@@ -67,7 +73,7 @@ export function RunView() {
   const label = () => {
     const s = state();
     if (!s.seen) return "Loading the run…";
-    if (!s.result) return stopping() ? "Stopping…" : "Running";
+    if (!s.result) return stopping() ? "Stopping after the current step…" : "Running";
     if (s.result.interrupted) return "Interrupted";
     return s.result.exit === 0 ? "Done" : "Failed";
   };
@@ -75,6 +81,7 @@ export function RunView() {
   async function stop() {
     setStopError(undefined);
     setStopping(true);
+    setStoppedAt(Date.now());
     try {
       await client.stopRun(id());
     } catch (e) {
@@ -135,8 +142,8 @@ export function RunView() {
           <Show when={state().seen}><span class="run-elapsed muted" title="Elapsed time">{fmtElapsed(elapsed())}</span></Show>
           <Show when={phaseLine(state())}><span class="run-phases muted">{phaseLine(state())}</span></Show>
           <Show when={running()}>
-            <button type="button" class="stop" disabled={stopping()} onClick={() => void stop()}>
-              {stopping() ? "Stopping…" : "Stop"}
+            <button type="button" class="stop" disabled={stopping() && !canStopAgain()} onClick={() => void stop()}>
+              {!stopping() ? "Stop" : canStopAgain() ? "Stop now" : "Stopping…"}
             </button>
           </Show>
         </div>

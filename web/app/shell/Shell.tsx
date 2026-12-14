@@ -6,6 +6,7 @@ import { loadErrors } from "../lib/report.ts";
 import { getToken } from "../lib/token.ts";
 import type { StatusAll } from "../lib/types.gen.ts";
 import { PANELS } from "../panels/registry.ts";
+import { RunHeader } from "../runs/RunHeader.tsx";
 import { CommandBar } from "../ui/CommandBar.tsx";
 import { ErrorSentence } from "../ui/ErrorSentence.tsx";
 import { buildNav, panelAt, panelForKey } from "./nav.ts";
@@ -83,6 +84,7 @@ export function Shell(props: ParentProps) {
         </ul>
         <Show when={client.serverVersion()}>{(v) => <small class="muted version">dots {v()}</small>}</Show>
       </nav>
+      <RunHeader />
       <main>
         <Show when={blocking().length === 0} fallback={<LoadError errors={blocking()} />}>
           <Suspense fallback={<p class="muted">Loading…</p>}>{props.children}</Suspense>

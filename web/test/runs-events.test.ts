@@ -345,7 +345,7 @@ describe("Runs log limits", () => {
     expect(runs.replay(ids[0]!, () => {})).toBe(false);
   });
 
-  test("stop: SIGINT first, later Stops are no-ops until termAfterMs, then SIGTERM", async () => {
+  test("stop: SIGINT first, no-ops until termAfterMs, then a second SIGINT, then SIGTERM", async () => {
     const sigs: string[] = [];
     let release!: () => void;
     const exec: Executor = (_a, _e, ctl) => {
@@ -357,8 +357,11 @@ describe("Runs log limits", () => {
     expect(runs.stop(runId)).toEqual({ signal: "SIGINT" });
     expect(runs.stop(runId)).toEqual({ signal: null });
     await sleep(80);
+    expect(runs.stop(runId)).toEqual({ signal: "SIGINT" });
+    expect(runs.stop(runId)).toEqual({ signal: null });
+    await sleep(80);
     expect(runs.stop(runId)).toEqual({ signal: "SIGTERM" });
-    expect(sigs).toEqual(["SIGINT", "SIGTERM"]);
+    expect(sigs).toEqual(["SIGINT", "SIGINT", "SIGTERM"]);
     release();
     await sleep(10);
     expect(runs.stop(runId)).toBe("finished");

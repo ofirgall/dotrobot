@@ -190,6 +190,8 @@ type Run = {
   finished: { exit: number } | null;
   kill: ((signal: "SIGINT" | "SIGTERM" | "SIGKILL") => void) | null;
   stopRequestedAt: number | null;
+  /** Signals Stop has sent so far (1 after the first Stop). */
+  stopsSent: number;
   done: Promise<void>;
 };
 
@@ -198,7 +200,7 @@ export type RunsOptions = {
   stepCap?: number;
   /** Runs kept, including the active one (default 10). */
   keep?: number;
-  /** After this long a second Stop sends SIGTERM (default 10 s). */
+  /** After this long a second Stop sends a second SIGINT, and as long again later SIGTERM (default 10 s). */
   termAfterMs?: number;
   /** Shutdown waits this long after SIGTERM before SIGKILL (default 2 s). */
   killAfterMs?: number;
@@ -239,6 +241,7 @@ export class Runs {
       finished: null,
       kill: null,
       stopRequestedAt: null,
+      stopsSent: 0,
       done: Promise.resolve(),
     };
     this.active = run;
@@ -349,8 +352,10 @@ export class Runs {
   }
 
   /**
-   * Stop = Ctrl-C: SIGINT to the run's process group. Later Stops within `termAfterMs` change
-   * nothing (a second SIGINT would make dots abort without its summary); after that they send SIGTERM.
+   * Stop = Ctrl-C: SIGINT to the run's process group, and dots stops after the current action.
+   * Later Stops within `termAfterMs` change nothing. After that, the next Stop is a second Ctrl-C
+   * (SIGINT: dots writes its minimal `result`, exit 130, and quits at once, cli-events D4), and one
+   * more, `termAfterMs` after that, sends SIGTERM.
    */
   stop(runId: string): { signal: "SIGINT" | "SIGTERM" | null } | "unknown" | "finished" | "not-stoppable" {
     const r = this.runs.get(runId);
@@ -359,14 +364,15 @@ export class Runs {
     if (!r.kill) return "not-stoppable";
     if (r.stopRequestedAt === null) {
       r.stopRequestedAt = Date.now();
+      r.stopsSent = 1;
       r.kill("SIGINT");
       return { signal: "SIGINT" };
     }
-    if (Date.now() - r.stopRequestedAt >= this.termAfterMs) {
-      r.kill("SIGTERM");
-      return { signal: "SIGTERM" };
-    }
-    return { signal: null };
+    if (Date.now() - r.stopRequestedAt < this.termAfterMs) return { signal: null };
+    r.stopRequestedAt = Date.now();
+    const signal = r.stopsSent++ === 1 ? "SIGINT" : "SIGTERM";
+    r.kill(signal);
+    return { signal };
   }
 
   /** Server exit: end the active run's process group (SIGTERM, then SIGKILL) and wait for it. */

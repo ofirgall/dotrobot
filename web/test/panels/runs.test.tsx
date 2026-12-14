@@ -315,7 +315,7 @@ describe("run view", () => {
     expect(root.querySelector(".run-steps .step-state")!.getAttribute("data-state")).toBe("running");
     await click(button(root, "Stop"));
     expect(net.posts.at(-1)!.path).toBe(`/api/run/${id}/stop`);
-    expect(root.querySelector(".run-status")!.textContent).toContain("Stopping…");
+    expect(root.querySelector(".run-status")!.textContent).toContain("Stopping after the current step…");
     expect(button(root, "Stopping…")!.disabled).toBe(true);
     await push(...msgs.slice(4));
     const status = root.querySelector(".run-status")!.textContent!;

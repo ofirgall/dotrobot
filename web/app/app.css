@@ -40,9 +40,11 @@ button.default { border-color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .muted { color: var(--muted); }
 
-.shell { display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr auto; min-height: 100vh; grid-template-areas: "banner banner" "nav main" "bar bar"; }
+.shell { display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto auto 1fr auto; min-height: 100vh; grid-template-areas: "banner banner" "nav header" "nav main" "bar bar"; }
 .banner { grid-area: banner; background: var(--err); color: #fff; padding: 6px 16px; }
 .shell > nav { grid-area: nav; border-right: 1px solid var(--line); background: var(--bg-alt); padding: 12px; }
+.shell > .run-header { grid-area: header; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 6px 24px; border-bottom: 1px solid var(--line); }
+.run-chip { display: inline-flex; gap: 4px; }
 .shell > main { grid-area: main; padding: 16px 24px; min-width: 0; }
 .shell > nav ul { list-style: none; margin: 8px 0; padding: 0; }
 .shell > nav a { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; color: var(--fg); }
