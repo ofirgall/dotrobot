@@ -1,0 +1,84 @@
+# Design
+
+## Context
+
+See proposal.md for motivation. This change builds only against the `web-foundation` contracts (its design.md D5–D8): the panel registry, `query()`, `run()`, `openEditor()` and the shared `app/ui/` components. It runs in parallel with `web-inventory-panels`, so it stays inside its own folders.
+
+Data available today (checked against real reports and the TUI's panels in `crates/dots-tui/src/panels/`):
+
+- `todo --json`: `actions[]` (`id`, `package`, `title`, `body` markdown, `status`, `requires`, `check`, `interactive`, `note`, `at`, `after`, `revision`), `pending`.
+- Files: `status --all --json` `items[]` with `area == "files"` (`name` = destination, `package`, `state`, `detail`, `hints`). The TUI gets the difference from the file items in `status <pkg> --json` (`detail`, and `diff` when present).
+- `log --json`: `runs[]` (`run`, `ts`, `command`, `changes`, `failures`, `machine`, `rev`) and `entries[]` (per change: `op`, `pkg`, `provider`, `from`, `to`, `exit`, `run`, `ts`, ...).
+- `override list --json` (`scopes`), `show <address> --effective --json` (value plus `provenance[]` with `file` and `line`), `override diff <address> --json`, and `lint --json` for the stale and redundant messages.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Parity with the TUI's Todo, Files, History and Overrides features, with an address per item.
+- Untrusted markdown can never run script in the page.
+
+**Non-Goals:**
+- In-page editing (`web-editor`). Edit buttons only call `openEditor()`.
+- Live progress for long actions (`web-runs`).
+- A configurable external markdown previewer like the TUI's `previewer.markdown`: the web renders markdown itself.
+
+## Decisions
+
+### D1. Routes
+
+| Address | View |
+|---|---|
+| `/todo`, `/todo/<id>` | todo list, selected action (`<id>` may contain `/`, e.g. `karabiner/permissions`, so it's a catch-all route) |
+| `/files`, `/files?path=<dst>` | file list, selected file |
+| `/history`, `/history/<run>` | runs, run page |
+| `/overrides`, `/overrides?address=<a>` | overrides, selected override |
+
+Destinations and override addresses go in the query string, because they contain `/`, `~` and `:`.
+
+### D2. Markdown rendering (`app/panels/_activity/markdown.tsx`)
+
+- Parse with a CommonMark parser with raw HTML disabled, then sanitize the produced HTML with an allowlist sanitizer: allowed elements are headings, p, lists, code/pre, blockquote, em/strong, a, hr and tables. Allowed attributes: `href` on `a` (only `http:`, `https:` and `mailto:`). Every link gets `target="_blank" rel="noopener noreferrer"`. Images are dropped and replaced by their alt text, because the CSP forbids remote images and a local one could be used for tracking.
+- The sanitized HTML is inserted into a container. The foundation's CSP (no inline scripts) is the second line of defense.
+- Alternatives considered: rendering markdown on the server via a CLI command (none exists), or plain text only (loses the instructions' structure). The client-side sanitizer is a few KB and keeps parity with the TUI, which renders markdown.
+- Folder `_activity` is private to this change.
+
+### D3. Diff viewer (`_activity/diff.tsx`)
+
+It renders a unified diff (from a file item's `diff` or `override diff`) with line numbers and added/removed marks: `+`/`-` symbols as well as color, never color alone. It's used by Files (details and the confirmations) and Overrides.
+
+### D4. Actions and confirmations
+
+| Action | argv sent to `run()` | Confirmation |
+|---|---|---|
+| todo done | `todo done <id> [--note <text>]` | none |
+| todo skip | `todo skip <id>` | none |
+| todo reopen | `todo reopen <id>` | none |
+| self-checks | `todo check` | none |
+| adopt | `adopt <dst>` | yes, shows the diff, "no" default |
+| put back | `apply <pkg> --files-only --yes` | yes, shows the diff, "no" default |
+| undo run | `restore <run>` | yes, names the run and its change count, "no" default |
+| override diff | query `override diff <address>` | n/a |
+| edit (files, overrides, todo source) | `openEditor(target)` | n/a |
+
+- The page confirms; the command runs with `--no-input`, exactly as the TUI's in-process backend does, so the CLI never prompts. Destructive actions (adopt, restore) are buttons in a details "Actions" menu, not one-click row actions, matching the TUI's rule that they're only reachable from the action menu.
+- Selection after done or skip: the client computes the next open action before running. After the finished run invalidates and `todo` refetches, it selects that id (or the previous one when it was the last).
+- Edit targets: a file uses `<pkg>:<source path>` from the file item, an override uses its address, and a todo uses its id.
+
+### D5. Allowlist additions (`server/dots.ts`, own block)
+
+- Query: `lint`, `override list`, `override diff <address>`, `show <address> --effective`, `todo show <id>`, `log`, `status <pkg>`.
+- Run: `todo done <id> [--note <text>]`, `todo skip <id>`, `todo reopen <id>`, `todo check`, `adopt <dst>` (absolute path or `~/` path, no `--layer`/`--as-patch`/`--machine` in this change), `apply <pkg> --files-only --yes`, `restore <run-id>` (the run id pattern).
+
+### D6. Attention counts
+
+- Todo: `todo.pending`.
+- Files: `status --all` file items not in an ok state.
+- History: failures of the most recent run (0 when it succeeded).
+- Overrides: overrides with a stale or redundant lint message.
+
+## Risks / Trade-offs
+
+- [Sanitizer bypasses] → Use a maintained allowlist sanitizer rather than a regex, keep the allowlist small, test with known XSS payloads, and rely on the CSP as a second layer.
+- [A note entered in the page goes into argv] → It's passed as one argument with no shell (foundation D4). Length is capped at 2,000 characters.
+- [`restore` runs with `--no-input` and may hit a step that needs sudo] → The headline reports the failure. `sudo-askpass` and `web-runs` address sudo.
+- [Both panel changes edit `registry.ts` and `server/dots.ts`] → Changes are confined to their own entries and block.

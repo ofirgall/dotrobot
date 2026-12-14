@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-12-14
+goal: Make dots the only writer of repo files, for both terminal and web editing
