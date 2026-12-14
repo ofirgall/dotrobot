@@ -4,6 +4,11 @@
 
 See proposal.md for motivation. This change builds only against the `web-foundation` contracts (its design.md D5–D7): the panel registry, `query()`, `run()` and the shared `app/ui/` components. It runs in parallel with `web-activity-panels`, so it stays inside its own folders.
 
+As implemented by `web-foundation`:
+
+- `query<R>(argv)` returns a `Query<R>`: a callable accessor giving the latest `Answer<R>` (`{key, report, fetchedAt, stale, exit}`, a Solid store) or `undefined`, with `loading`, `error` (`ApiFailure`) and `refresh()`. It is not a `createResource`: it never throws and keeps the last answer visible during refetches and errors. Panels read `q()?.report.data` and show `q.error` themselves.
+- Each panel's attention count lives in `panels/<id>/attention.ts`, which `registry.ts` imports. This change edits those four files and never `registry.ts`.
+
 Data available today (checked against real reports):
 
 - `status --all --json`: `items[]` (`area`, `name`, `package`, `path`, `state`, `have`/`want`/`latest`, `provider`, `hints`, `detail`), `bundles[]` (`name`, `path`, `description`, `applies`, `reason`, `included_by`, `includes`, `packages[]` with `applies`/`reason`/`state`), `unselected[]` (`name`, `path`), `counts`, `attention`, `header`. The `path` fields come from the `package-categories` change.
@@ -53,7 +58,7 @@ The folder goes in the query string rather than the path, so a folder can never 
 
 ### D4. Plan, then apply (`_inventory/apply-dialog.tsx`)
 
-1. `query(["plan", name])`, always fresh (`refresh` bypass).
+1. `query(["plan", name])`, then `refresh()` on it, so the plan shown is read now and not served from the server cache.
 2. Show its steps grouped as in the plan report. If the plan is empty, say "Nothing to apply" and stop.
 3. On confirm: `run(["apply", name, "--yes"])`. The command bar shows the command line and headline (foundation D7). The finished run invalidates everything, so the page refreshes.
 
@@ -61,8 +66,8 @@ Steps that need sudo are run as `--no-input` allows. Until `web-runs` and `sudo-
 
 ### D5. Allowlist additions (`server/dots.ts`)
 
-- Query: `status <name>`, `show <name> --effective`, `why <name>`, `plan <name>...`, `config list`. Names must match the package and bundle name pattern from `repo-schema` (no leading `-`).
-- Run: `apply <name>... --yes`.
+- Query: `status <name>`, `show <name> --effective`, `why <name>`, `plan <name>...`, `config list`. `web-foundation` already allows all of these, so no query pattern is added.
+- Run: `apply <name>... --yes`, with `--yes` required. Positionals never start with `-` (the foundation's matcher treats those as flags), and must be plain item names.
 
 The patterns are added in their own block, which keeps a merge with `web-activity-panels`' block trivial.
 

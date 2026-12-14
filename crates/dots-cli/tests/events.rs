@@ -473,6 +473,155 @@ fn skipped_sudo_steps_are_reported_before_the_result() {
     assert!(of(&l, "sudo").iter().all(|e| e["state"] != "prompting"));
 }
 
+/// A sandbox with a sudo-needing package (`fd`) and an ordinary one (`bat`), run with the given
+/// fake sudo environment through `apply --with-sudo --events --yes`.
+#[cfg(unix)]
+fn sudo_run(env: &[(&str, &str)], extra: &[&str]) -> (Box_, Out, Vec<Value>) {
+    let b = sandbox(&[
+        ("fd", "requires_sudo = true", &touch("fd")),
+        ("bat", "", &touch("bat")),
+    ]);
+    let mut args = vec!["apply", "--with-sudo", "--events", "--yes"];
+    args.extend_from_slice(extra);
+    let mut c = cmd(&b, &args);
+    for (k, v) in env {
+        c.env(k, v);
+    }
+    let o = c.stdin(Stdio::null()).output().unwrap();
+    let o = Out {
+        stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+        code: o.status.code().unwrap_or(-1),
+    };
+    let l = events(&o);
+    (b, o, l)
+}
+
+#[cfg(unix)]
+fn askpass_program(b: &Box_, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let p = b.tmp.path().join("my-askpass");
+    std::fs::write(&p, body).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cached_sudo_credential_emits_one_authorized_and_no_prompting() {
+    let (b, o, l) = sudo_run(&[("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_CACHED)], &[]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    assert!(b.home.join("fd.installed").exists());
+    let sudo = of(&l, "sudo");
+    assert_eq!(sudo.len(), 1, "{}", o.stdout);
+    assert_eq!(sudo[0]["state"], "authorized");
+    assert_eq!(sudo[0]["method"], "cached");
+    assert!(
+        pos(&l, |e| e["event"] == "sudo") < pos(&l, |e| e["event"] == "batch-started"),
+        "{}",
+        o.stdout
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_askpass_dialog_emits_prompting_then_authorized_before_the_first_batch() {
+    const PASSWORD: &str = "t3st-pa55-events-canary";
+    // Build the sandbox first: the askpass program lives in it.
+    let b = sandbox(&[
+        ("fd", "requires_sudo = true", &touch("fd")),
+        ("bat", "", &touch("bat")),
+    ]);
+    let askpass = askpass_program(
+        &b,
+        "#!/bin/sh\nprintf '%s\\n' \"$DOTS_FAKE_SUDO_PASSWORD\"\n",
+    );
+    let stamp = b.tmp.path().join("sudo.stamp");
+    let o = {
+        let mut c = cmd(&b, &["apply", "--with-sudo", "--events", "--yes"]);
+        c.env("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_ASKPASS)
+            .env("DOTS_FAKE_SUDO_PASSWORD", PASSWORD)
+            .env("DOTS_FAKE_SUDO_STAMP", &stamp)
+            .env("SUDO_ASKPASS", &askpass);
+        let o = c.stdin(Stdio::null()).output().unwrap();
+        Out {
+            stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+            code: o.status.code().unwrap_or(-1),
+        }
+    };
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let l = events(&o);
+    assert!(b.home.join("fd.installed").exists());
+    let sudo = of(&l, "sudo");
+    let states: Vec<_> = sudo.iter().map(|e| e["state"].as_str().unwrap()).collect();
+    assert_eq!(states, ["prompting", "authorized"], "{}", o.stdout);
+    assert_eq!(sudo[0]["method"], "askpass");
+    assert_eq!(sudo[1]["method"], "askpass");
+    let authorized = pos(&l, |e| e["event"] == "sudo" && e["state"] == "authorized");
+    assert!(authorized < pos(&l, |e| e["event"] == "batch-started"));
+    assert!(!o.stdout.contains(PASSWORD) && !o.stderr.contains(PASSWORD));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_declined_askpass_dialog_emits_denied_then_one_skipped() {
+    let b = sandbox(&[
+        ("fd", "requires_sudo = true", &touch("fd")),
+        ("bat", "", &touch("bat")),
+    ]);
+    let askpass = askpass_program(&b, "#!/bin/sh\nexit 1\n");
+    let stamp = b.tmp.path().join("sudo.stamp");
+    let mut c = cmd(&b, &["apply", "--with-sudo", "--events", "--yes"]);
+    c.env("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_ASKPASS)
+        .env("DOTS_FAKE_SUDO_PASSWORD", "unused")
+        .env("DOTS_FAKE_SUDO_STAMP", &stamp)
+        .env("SUDO_ASKPASS", &askpass);
+    let r = c.stdin(Stdio::null()).output().unwrap();
+    let o = Out {
+        stdout: String::from_utf8_lossy(&r.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&r.stderr).into_owned(),
+        code: r.status.code().unwrap_or(-1),
+    };
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let l = events(&o);
+    assert!(b.home.join("bat.installed").exists());
+    assert!(!b.home.join("fd.installed").exists());
+    let sudo = of(&l, "sudo");
+    let states: Vec<_> = sudo.iter().map(|e| e["state"].as_str().unwrap()).collect();
+    assert_eq!(states, ["prompting", "denied", "skipped"], "{}", o.stdout);
+    assert_eq!(sudo[1]["method"], "askpass");
+    assert_eq!(sudo[1]["reason"], "declined");
+    assert_eq!(sudo[2]["reason"], "declined");
+    assert_eq!(sudo[2]["steps"][0]["name"], "fd");
+    assert_eq!(sudo[2]["hint"], "dots apply --sudo-only");
+    // `denied` is sent as soon as the dialog returns, before anything runs; `skipped` waits
+    // for the full list, just before `result`.
+    let denied = pos(&l, |e| e["event"] == "sudo" && e["state"] == "denied");
+    let first_work = l
+        .iter()
+        .position(|e| e["event"] == "batch-started" || e["event"] == "phase-started")
+        .expect("work events");
+    assert!(denied < first_work, "{}", o.stdout);
+    let skipped = pos(&l, |e| e["event"] == "sudo" && e["state"] == "skipped");
+    assert!(skipped > first_work, "{}", o.stdout);
+    assert_eq!(l[l.len() - 1]["event"], "result");
+}
+
+#[cfg(unix)]
+#[test]
+fn no_way_to_ask_emits_exactly_one_skipped_with_no_prompt_available() {
+    // The default fake sudo has no credential and there is no askpass program.
+    let (b, o, l) = sudo_run(&[], &[]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    assert!(b.home.join("bat.installed").exists());
+    let sudo = of(&l, "sudo");
+    assert_eq!(sudo.len(), 1, "{}", o.stdout);
+    assert_eq!(sudo[0]["state"], "skipped");
+    assert_eq!(sudo[0]["method"], Value::Null);
+    assert_eq!(sudo[0]["reason"], "no-prompt-available");
+}
+
 /// Lines of a run log without the parts that differ between runs.
 fn normalized_log(home: &Path) -> Vec<String> {
     let mut logs = Vec::new();

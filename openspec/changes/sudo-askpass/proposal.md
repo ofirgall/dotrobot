@@ -11,7 +11,7 @@
 - Without a terminal, dots asks through sudo's askpass mechanism (`sudo -A`), using a hidden helper mode of the `dots` binary itself. The helper shows the platform's own password dialog: the macOS system dialog with a hidden answer, or zenity, kdialog or ssh-askpass on Linux. A user's own `SUDO_ASKPASS` is used when set. The password goes from the dialog straight to sudo. It never appears in the running command's stdin, stdout, stderr, run log, journal or events.
 - When no prompt is possible (no graphical session, no dialog program) or the user cancels the dialog, the sudo steps and what depends on them are skipped, not failed. The run ends with a `sudo-unavailable` or `sudo-declined` warning, and a hint to run `dots <command> --sudo-only` in a terminal.
 - In non-interactive mode, dots never lets sudo prompt on the controlling terminal.
-- How sudo was obtained is reported: the `apply`/`upgrade` JSON report gains `data.sudo_auth` (`method`, `authorized`), and the engine's `Observer` gets two callbacks with no-op defaults: `sudo_asking(method)` and `sudo_resolved(outcome)`.
+- How sudo was obtained is reported: the `apply`/`upgrade` JSON report gains `data.sudo_auth` (`method`, `authorized`), and the engine's `Observer` gets three callbacks with no-op defaults: `sudo_asking(method)`, `sudo_resolved(outcome)` (as soon as the outcome is known) and `sudo_skipped(reason, steps)` (at the end, with the full list).
 - After `cli-events` is merged, `--events` emits the live `sudo` states `prompting` (with `method: askpass`), `authorized` and `denied` from those callbacks, and `skipped` from the same callback instead of from the report.
 
 ## Capabilities

@@ -13,4 +13,7 @@ pub use fake::FakeProvider;
 pub use gitrepo::GitRepo;
 pub use golden::{Golden, RunOutput};
 pub use recording::RecordingRunner;
-pub use sys::{PATH_SEP, bash_on_windows, canonical, path_with, system_env, system_path};
+pub use sys::{
+    FAKE_SUDO_ASKPASS, FAKE_SUDO_CACHED, FAKE_SUDO_NONE, PATH_SEP, bash_on_windows, canonical,
+    path_with, system_env, system_path,
+};

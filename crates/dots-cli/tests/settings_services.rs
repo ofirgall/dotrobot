@@ -1034,9 +1034,10 @@ fn a_root_setting_without_sudo_fails_and_never_runs_as_the_user() {
         "{}",
         plain.stdout
     );
-    // `--with-sudo` tries, and fails because there is no sudo.
+    // `--with-sudo` finds no credential and no way to ask without a terminal (the test's
+    // fake sudo has none), so the root step is skipped like a plain apply does: exit 0.
     let o = run(&b, &["apply", "--yes", "--with-sudo"]);
-    assert_ne!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
     assert!(
         b.calls().iter().all(|c| !c.starts_with("defaults write")),
         "{:?}",

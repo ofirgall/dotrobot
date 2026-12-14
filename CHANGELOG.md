@@ -32,6 +32,9 @@ Sharing: take bundles and packages from someone else's dots repo and keep their 
   - Package names starting with `@` are now rejected (`schema-name-mismatch`), because the prefix is reserved for dots' own services.
 - A repo whose `requires_dots` this dots does not meet now fails with `dots-too-old` even when it also uses keys this dots does not know (before, the unknown key was reported and the version requirement was never reached). Bump `requires_dots` when the repo starts using a new key.
 - New JSON documents `dots/sources@1`, `dots/pull@1`, `dots/eject@1`, `dots/add@1` extended with `preview` and `review` (additive).
+- Sudo without a terminal: `dots apply|upgrade --with-sudo|--sudo-only` first uses a cached sudo credential (`sudo -n true`), then, when stdin or stderr is not a terminal or `--no-input`/`--json` is given, asks through sudo's askpass mechanism: your `SUDO_ASKPASS` program, or a password dialog of dots' own (the macOS system dialog; zenity, kdialog or ssh-askpass on Linux). The password goes from the dialog to sudo and never through dots, its logs, journal or output. sudo never prompts on a controlling terminal in these runs. Terminal runs are unchanged.
+- Behavior change: `--with-sudo`/`--sudo-only` without a terminal and without a way to ask (no display, no dialog program) or with the dialog cancelled now skip the sudo steps and what depends on them (`skipped-sudo`) with the warnings `sudo-unavailable` or `sudo-declined` and the hint `dots <command> --sudo-only` in a terminal, and exit 0. Before they failed those steps with `sudo-failed` and exited 1. A refused password on a terminal is still `sudo-failed`.
+- `dots apply --json` and `dots upgrade --json` gain `data.sudo_auth` (`{ method: "cached"|"terminal"|"askpass"|null, authorized }`, null when no root was needed). Additive.
 
 ## v1.0.1
 

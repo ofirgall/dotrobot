@@ -438,16 +438,32 @@ fn plain_upgrade_skips_sudo_steps_warns_and_exits_zero() {
     validate("upgrade", &d);
     assert_eq!(d["data"]["sudo"]["mode"], "skip");
     assert_eq!(d["data"]["sudo"]["skipped"][0]["name"], "fd");
+    // Sudo steps were left alone and nothing was asked.
+    assert_eq!(
+        d["data"]["sudo_auth"],
+        serde_json::json!({"method": null, "authorized": false}),
+        "{d}"
+    );
+    assert!(d["warnings"].as_array().unwrap().is_empty(), "{d}");
 }
 
 #[test]
 fn upgrade_sudo_only_runs_just_the_sudo_steps() {
     let b = sudo_upgrade_sandbox();
-    let o = run(&b, &["upgrade", "fd", "bat", "--sudo-only", "--json"]);
+    let o = run_env(
+        &b,
+        &[("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_CACHED)],
+        &["upgrade", "fd", "bat", "--sudo-only", "--json"],
+    );
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
     let d = json(&o);
     validate("upgrade", &d);
     assert_eq!(d["data"]["sudo"]["mode"], "only");
+    assert_eq!(
+        d["data"]["sudo_auth"],
+        serde_json::json!({"method": "cached", "authorized": true}),
+        "{d}"
+    );
     assert_eq!(ver(&b, "fd"), "1.1.0");
     assert_eq!(ver(&b, "bat"), "1.0.0");
 }
@@ -455,14 +471,80 @@ fn upgrade_sudo_only_runs_just_the_sudo_steps() {
 #[test]
 fn upgrade_with_sudo_runs_everything() {
     let b = sudo_upgrade_sandbox();
-    let o = run(&b, &["upgrade", "fd", "bat", "--with-sudo", "--json"]);
+    let o = run_env(
+        &b,
+        &[("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_CACHED)],
+        &["upgrade", "fd", "bat", "--with-sudo", "--json"],
+    );
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
     let d = json(&o);
     validate("upgrade", &d);
     assert_eq!(d["data"]["sudo"]["mode"], "with");
+    assert_eq!(d["data"]["sudo_auth"]["method"], "cached", "{d}");
     assert!(d["data"]["sudo"]["skipped"].as_array().unwrap().is_empty());
     assert_eq!(ver(&b, "fd"), "1.1.0");
     assert_eq!(ver(&b, "bat"), "1.1.0");
+}
+
+/// No credential and no terminal (the default fake sudo): `--with-sudo` skips the sudo step
+/// instead of failing, never asks, and the run succeeds.
+#[test]
+fn upgrade_with_sudo_without_a_credential_or_terminal_skips_the_sudo_step() {
+    let b = sudo_upgrade_sandbox();
+    let log = b.tmp.path().join("sudo.log");
+    let o = run_env(
+        &b,
+        &[("DOTS_FAKE_SUDO_LOG", log.to_str().unwrap())],
+        &["upgrade", "fd", "bat", "--with-sudo", "--json"],
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let d = json(&o);
+    validate("upgrade", &d);
+    assert_eq!(ver(&b, "bat"), "1.1.0");
+    assert_eq!(ver(&b, "fd"), "1.0.0");
+    // The sudo step is reported as skipped (the same listing plain `upgrade` gives).
+    assert_eq!(d["data"]["sudo"]["mode"], "with", "{d}");
+    assert_eq!(d["data"]["sudo"]["skipped"][0]["name"], "fd", "{d}");
+    assert_eq!(
+        d["data"]["sudo_auth"],
+        serde_json::json!({"method": null, "authorized": false}),
+        "{d}"
+    );
+    assert_eq!(error_codes_of(&d["warnings"]), ["sudo-unavailable"], "{d}");
+    let w = &d["warnings"][0];
+    assert!(
+        w["message"]
+            .as_str()
+            .unwrap()
+            .contains("no way to ask for the sudo password without a terminal"),
+        "{w}"
+    );
+    assert_eq!(
+        w["hint"], "Run `dots upgrade --sudo-only` in a terminal.",
+        "{w}"
+    );
+    // Human output: the reason and the terminal hand-off, not `--with-sudo` again.
+    let o2 = run_env(
+        &b,
+        &[],
+        &["upgrade", "fd", "bat", "--with-sudo", "--no-input"],
+    );
+    assert_eq!(o2.code, 0, "{}{}", o2.stdout, o2.stderr);
+    let out2 = o2.stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        out2.contains(
+            "1 step needs sudo and was not applied: no way to ask for the sudo password without a terminal"
+        ) && out2.contains("dots upgrade --sudo-only")
+            && !out2.contains("dots upgrade --with-sudo"),
+        "{}",
+        o2.stdout
+    );
+    let argv = std::fs::read_to_string(&log).unwrap();
+    assert!(argv.lines().any(|l| l == "-n true"), "{argv}");
+    assert!(
+        !argv.lines().any(|l| l.contains("-v") || l.contains("-A")),
+        "{argv}"
+    );
 }
 
 #[test]
@@ -1061,4 +1143,192 @@ fn an_invalid_version_spec_fails_every_command_with_the_five_forms() {
         assert!(hint.contains(f), "{hint}");
     }
     assert_eq!(d["errors"][0]["provenance"][0]["line"], 3);
+}
+
+/// Task 2.4's automatable part: a run without a terminal authenticates through the user's
+/// `SUDO_ASKPASS` program (the fake sudo runs it, as the real one does), the sudo step runs, and
+/// the password appears in no output and in no file the run left under the sandbox.
+#[cfg(unix)]
+#[test]
+fn askpass_password_never_reaches_dots_output_logs_or_state() {
+    use std::os::unix::fs::PermissionsExt;
+    const PASSWORD: &str = "t3st-pa55-canary-9f2c";
+    let b = sudo_upgrade_sandbox();
+    // The askpass program reads the password from its environment, so no file holds it.
+    let askpass = b.tmp.path().join("my-askpass");
+    std::fs::write(
+        &askpass,
+        "#!/bin/sh\nprintf '%s\\n' \"$DOTS_FAKE_SUDO_PASSWORD\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&askpass, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stamp = b.tmp.path().join("sudo.stamp");
+    let log = b.tmp.path().join("sudo.log");
+    let o = run_env(
+        &b,
+        &[
+            ("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_ASKPASS),
+            ("DOTS_FAKE_SUDO_PASSWORD", PASSWORD),
+            ("DOTS_FAKE_SUDO_STAMP", stamp.to_str().unwrap()),
+            ("DOTS_FAKE_SUDO_LOG", log.to_str().unwrap()),
+            ("SUDO_ASKPASS", askpass.to_str().unwrap()),
+        ],
+        &[
+            "upgrade",
+            "fd",
+            "bat",
+            "--with-sudo",
+            "--no-input",
+            "--json",
+        ],
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let d = json(&o);
+    validate("upgrade", &d);
+    assert_eq!(
+        d["data"]["sudo_auth"],
+        serde_json::json!({"method": "askpass", "authorized": true}),
+        "{d}"
+    );
+    // The sudo step ran under the credential askpass produced.
+    assert_eq!(ver(&b, "fd"), "1.1.0");
+    assert_eq!(ver(&b, "bat"), "1.1.0");
+    let argv = std::fs::read_to_string(&log).unwrap();
+    assert!(argv.lines().any(|l| l == "-n true"), "{argv}");
+    assert!(argv.lines().any(|l| l == "-A -v"), "{argv}");
+    // The password is in none of: stdout, stderr, or any file under the sandbox (run log,
+    // journal, state, lock).
+    assert!(!o.stdout.contains(PASSWORD) && !o.stderr.contains(PASSWORD));
+    let mut stack = vec![b.tmp.path().to_path_buf()];
+    let mut files = 0;
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Ok(bytes) = std::fs::read(&p) {
+                files += 1;
+                let hay = String::from_utf8_lossy(&bytes);
+                assert!(!hay.contains(PASSWORD), "password found in {}", p.display());
+            }
+        }
+    }
+    assert!(files > 5, "the scan looked at the run's files ({files})");
+    assert!(b.home.join(".local/state/dots/journal.jsonl").exists());
+}
+
+fn error_codes_of(list: &Value) -> Vec<String> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["code"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// A cancelled or refused dialog skips the sudo step with `sudo-declined`, exit 0.
+#[cfg(unix)]
+#[test]
+fn a_declined_askpass_dialog_skips_the_sudo_step_with_sudo_declined() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = sudo_upgrade_sandbox();
+    let askpass = b.tmp.path().join("cancel-askpass");
+    std::fs::write(&askpass, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&askpass, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stamp = b.tmp.path().join("sudo.stamp");
+    let o = run_env(
+        &b,
+        &[
+            ("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_ASKPASS),
+            ("DOTS_FAKE_SUDO_PASSWORD", "unused"),
+            ("DOTS_FAKE_SUDO_STAMP", stamp.to_str().unwrap()),
+            ("SUDO_ASKPASS", askpass.to_str().unwrap()),
+        ],
+        &[
+            "upgrade",
+            "fd",
+            "bat",
+            "--with-sudo",
+            "--no-input",
+            "--json",
+        ],
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let d = json(&o);
+    validate("upgrade", &d);
+    assert_eq!(ver(&b, "fd"), "1.0.0");
+    assert_eq!(ver(&b, "bat"), "1.1.0");
+    assert_eq!(d["data"]["sudo"]["skipped"][0]["name"], "fd", "{d}");
+    assert_eq!(
+        d["data"]["sudo_auth"],
+        serde_json::json!({"method": "askpass", "authorized": false}),
+        "{d}"
+    );
+    assert_eq!(error_codes_of(&d["warnings"]), ["sudo-declined"], "{d}");
+    assert_eq!(
+        d["warnings"][0]["hint"],
+        "Run `dots upgrade --sudo-only` in a terminal."
+    );
+    // Human output words the cause, and hands off to a terminal.
+    let o = run_env(
+        &b,
+        &[
+            ("DOTS_TEST_SUDO", dots_testkit::FAKE_SUDO_ASKPASS),
+            ("DOTS_FAKE_SUDO_PASSWORD", "unused"),
+            ("DOTS_FAKE_SUDO_STAMP", stamp.to_str().unwrap()),
+            ("SUDO_ASKPASS", askpass.to_str().unwrap()),
+        ],
+        &["upgrade", "fd", "--with-sudo", "--no-input"],
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let out = o.stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        out.contains("the sudo password dialog was cancelled or the password was refused")
+            && out.contains("dots upgrade --sudo-only"),
+        "{}",
+        o.stdout
+    );
+}
+
+/// `apply --with-sudo --no-input` with no credential and no way to ask: sudo steps skipped,
+/// `sudo-unavailable`, exit 0, and `sudo_auth` says nothing was asked.
+#[test]
+fn apply_with_sudo_no_input_without_a_prompt_warns_sudo_unavailable() {
+    let b = sandbox(&[script("fd", "requires_sudo = true"), script("bat", "")]);
+    set(&b, "fd", None, "1.0.0");
+    set(&b, "bat", None, "1.0.0");
+    let o = run(
+        &b,
+        &["apply", "--with-sudo", "--no-input", "--yes", "--json"],
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let d = json(&o);
+    validate("apply", &d);
+    assert_eq!(
+        d["data"]["sudo_auth"],
+        serde_json::json!({"method": null, "authorized": false}),
+        "{d}"
+    );
+    assert_eq!(error_codes_of(&d["warnings"]), ["sudo-unavailable"], "{d}");
+    assert_eq!(
+        d["warnings"][0]["hint"],
+        "Run `dots apply --sudo-only` in a terminal."
+    );
+    assert_eq!(d["data"]["sudo"]["skipped"][0]["name"], "fd", "{d}");
+    assert_eq!(ver(&b, "bat"), "1.0.0");
+}
+
+/// No sudo step in the plan: `sudo_auth` is null.
+#[test]
+fn a_run_without_sudo_steps_has_a_null_sudo_auth() {
+    let b = sandbox(&[script("bat", "")]);
+    set(&b, "bat", None, "1.0.0");
+    let o = run(
+        &b,
+        &["apply", "--with-sudo", "--no-input", "--yes", "--json"],
+    );
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let d = json(&o);
+    validate("apply", &d);
+    assert!(d["data"]["sudo_auth"].is_null(), "{d}");
+    assert!(d["warnings"].as_array().unwrap().is_empty(), "{d}");
 }

@@ -116,6 +116,45 @@ button.default { border-color: var(--accent); }
 .edit-menu button { border: 0; background: none; text-align: left; }
 .edit-menu button:hover, .edit-menu button:focus-visible { background: var(--focus); }
 
+/* Windowed list (app/panels/_inventory/WindowedList.tsx): fixed row height; spacers are blocks of 2^n rows. */
+.wl { --wl-row: 28px; max-height: 70vh; overflow-y: auto; outline: none; }
+.wl .wl-row { height: var(--wl-row); box-sizing: border-box; flex-wrap: nowrap; overflow: hidden; align-items: center; cursor: pointer; }
+.wl .wl-row.active { background: var(--focus); }
+.wl:focus-visible .wl-row.active { outline: 2px solid var(--accent); }
+.wl-r1 { height: calc(1 * var(--wl-row, 28px)); }
+.wl-r2 { height: calc(2 * var(--wl-row, 28px)); }
+.wl-r4 { height: calc(4 * var(--wl-row, 28px)); }
+.wl-r8 { height: calc(8 * var(--wl-row, 28px)); }
+.wl-r16 { height: calc(16 * var(--wl-row, 28px)); }
+.wl-r32 { height: calc(32 * var(--wl-row, 28px)); }
+.wl-r64 { height: calc(64 * var(--wl-row, 28px)); }
+.wl-r128 { height: calc(128 * var(--wl-row, 28px)); }
+.wl-r256 { height: calc(256 * var(--wl-row, 28px)); }
+.wl-r512 { height: calc(512 * var(--wl-row, 28px)); }
+.wl-r1024 { height: calc(1024 * var(--wl-row, 28px)); }
+.wl-r2048 { height: calc(2048 * var(--wl-row, 28px)); }
+.wl-r4096 { height: calc(4096 * var(--wl-row, 28px)); }
+.wl-r8192 { height: calc(8192 * var(--wl-row, 28px)); }
+
+/* Packages (app/panels/packages/) */
+.dimmed { opacity: 0.55; }
+.pkg-row { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 0; }
+.crumbs { display: flex; gap: 6px; align-items: baseline; margin-bottom: 8px; }
+.filter-box { margin: 4px 0 12px; padding: 4px 8px; min-width: 260px; }
+.page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.inv-section, .page-section { margin: 16px 0; }
+.inv-section h2, .page-section h2 { font-size: 15px; margin: 0 0 6px; }
+.page-section h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 8px 0 4px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.folder-attention { font-size: 13px; }
+
+/* Apply dialog and button (app/panels/_inventory/ApplyDialog.tsx, ApplyButton.tsx). */
+.apply-action { margin: 8px 0; }
+.plan-group h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 8px 0 4px; }
+.dialog-body { max-height: 60vh; overflow-y: auto; }
+
 /* web-activity-panels */
 .markdown pre { overflow-x: auto; border: 1px solid var(--line); padding: 8px; border-radius: 4px; }
 .markdown blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }

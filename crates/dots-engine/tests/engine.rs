@@ -215,6 +215,10 @@ fn cfg(yes: bool) -> ApplyConfig {
         allow_downgrade: false,
         sudo: false,
         sudo_policy: SudoPolicy::Skip,
+        // The existing sudo tests describe the terminal flow.
+        sudo_program: PathBuf::from("/usr/bin/sudo"),
+        sudo_interactive: true,
+        askpass: Arc::new(|| None),
         journal: JournalMeta {
             host: "h".into(),
             root: "main".into(),
@@ -952,6 +956,10 @@ fn several_apt_installs_prompt_for_sudo_once() {
     let apt = FakeProvider::new("apt").with_caps(apt_caps());
     let reg = registry(&[&apt]);
     let rec = Arc::new(RecordingRunner::new());
+    rec.on(
+        &["/usr/bin/sudo", "-n", "true"],
+        dots_providers::Output::fail(1, "a password is required"),
+    );
     let mut case = Case::new(&sb, &reg, &NoFiles);
     case.ctx.runner = rec.clone();
     let mut c = cfg(true);
@@ -973,7 +981,8 @@ fn several_apt_installs_prompt_for_sudo_once() {
         "{lines:?}"
     );
     // The first thing the run does is the prompt.
-    assert_eq!(lines[0], "/usr/bin/sudo -v");
+    assert_eq!(lines[0], "/usr/bin/sudo -n true");
+    assert_eq!(lines[1], "/usr/bin/sudo -v");
 }
 
 #[test]
@@ -983,6 +992,10 @@ fn a_failed_sudo_prime_fails_root_actions_only() {
     let brew = FakeProvider::new("brew");
     let reg = registry(&[&apt, &brew]);
     let rec = Arc::new(RecordingRunner::new());
+    rec.on(
+        &["/usr/bin/sudo", "-n", "true"],
+        dots_providers::Output::fail(1, "a password is required"),
+    );
     rec.on(
         &["/usr/bin/sudo", "-v"],
         dots_providers::Output::fail(1, "no tty"),
@@ -1765,6 +1778,10 @@ fn root_settings_share_the_one_sudo_prompt_with_an_apt_install() {
     let apt = FakeProvider::new("apt").with_caps(apt_caps());
     let reg = registry(&[&apt]);
     let rec = Arc::new(RecordingRunner::new());
+    rec.on(
+        &["/usr/bin/sudo", "-n", "true"],
+        dots_providers::Output::fail(1, "a password is required"),
+    );
     let log: Arc<Mutex<Vec<String>>> = Arc::default();
     let settings = FakeSettings::new(vec![sstep("a", "defaults:x:1", &[], &[], true)], log);
     let mut case = Case::new(&sb, &reg, &NoFiles);
@@ -1795,6 +1812,10 @@ fn root_settings_share_the_one_sudo_prompt_with_an_apt_install() {
     let brew2 = installed_brew(&["b"]);
     let reg2 = registry(&[&brew2]);
     let rec2 = Arc::new(RecordingRunner::new());
+    rec2.on(
+        &["/usr/bin/sudo", "-n", "true"],
+        dots_providers::Output::fail(1, "a password is required"),
+    );
     let s2 = FakeSettings::new(
         vec![sstep("b", "defaults:x:1", &[], &[], true)],
         Arc::default(),
@@ -2526,6 +2547,10 @@ fn a_failed_sudo_prime_tells_the_settings_phase_there_is_no_sudo() {
     let brew = installed_brew(&["b"]);
     let reg = registry(&[&brew]);
     let rec = Arc::new(RecordingRunner::new());
+    rec.on(
+        &["/usr/bin/sudo", "-n", "true"],
+        dots_providers::Output::fail(1, "a password is required"),
+    );
     rec.on(
         &["/usr/bin/sudo", "-v"],
         dots_providers::Output::fail(1, "no tty"),
@@ -3473,6 +3498,10 @@ mod sudo_policy {
     ) -> (ApplyReport, Arc<RecordingRunner>) {
         let reg = registry(&[brew, apt]);
         let rec = Arc::new(RecordingRunner::new());
+        rec.on(
+            &["/usr/bin/sudo", "-n", "true"],
+            dots_providers::Output::fail(1, "a password is required"),
+        );
         let mut case = Case::new(sb, &reg, &NoFiles);
         if record {
             case.ctx.runner = rec.clone();
@@ -3627,7 +3656,8 @@ mod sudo_policy {
             .into_iter()
             .filter(|l| !l.ends_with(" list"))
             .collect();
-        assert_eq!(real[0], "/usr/bin/sudo -v");
+        assert_eq!(real[0], "/usr/bin/sudo -n true");
+        assert_eq!(real[1], "/usr/bin/sudo -v");
         assert_eq!(*settings.sudo_seen.lock().unwrap(), [true]);
         assert!(rec.lines().iter().any(|l| l.contains("echo rootpkg")));
         assert_eq!(read_state(&sb)["packages"].as_object().unwrap().len(), 7);
@@ -3639,6 +3669,10 @@ mod sudo_policy {
         let (brew, apt) = fakes();
         let reg = registry(&[&brew, &apt]);
         let rec = Arc::new(RecordingRunner::new());
+        rec.on(
+            &["/usr/bin/sudo", "-n", "true"],
+            dots_providers::Output::fail(1, "a password is required"),
+        );
         rec.on(
             &["/usr/bin/sudo", "-v"],
             dots_providers::Output::fail(1, "no tty"),
@@ -3790,6 +3824,298 @@ mod sudo_policy {
             rec.lines()
         );
         assert!(rec.lines().iter().any(|l| l.contains("echo rootpkg")));
+    }
+}
+
+// ------------------------------------------------------------------ how sudo is obtained
+
+mod sudo_auth {
+    use super::*;
+
+    const NO_CRED: &str = "a password is required";
+
+    /// Records what the run tells its observer about sudo.
+    #[derive(Default)]
+    struct Seen {
+        asking: Mutex<Vec<SudoMethod>>,
+        resolved: Mutex<Vec<SudoOutcome>>,
+        skipped: Mutex<Vec<(&'static str, Vec<SudoItem>)>>,
+        events: Mutex<Vec<&'static str>>,
+    }
+
+    impl Observer for Seen {
+        fn sudo_asking(&self, m: SudoMethod) {
+            self.asking.lock().unwrap().push(m);
+        }
+        fn batch_started(&self, _b: &Batch) {
+            self.events.lock().unwrap().push("batch");
+        }
+        fn sudo_resolved(&self, o: &SudoOutcome) {
+            self.events.lock().unwrap().push("resolved");
+            self.resolved.lock().unwrap().push(o.clone());
+        }
+        fn sudo_skipped(&self, reason: &'static str, steps: &[SudoItem]) {
+            self.events.lock().unwrap().push("skipped");
+            self.skipped.lock().unwrap().push((reason, steps.to_vec()));
+        }
+    }
+
+    enum Cred {
+        /// `sudo -n true` succeeds.
+        Cached,
+        /// `sudo -n true` fails.
+        None,
+        /// `sudo -n true` and `sudo -A -v` fail.
+        Declined,
+    }
+
+    /// `plain` (brew), `rootpkg` (apt) with `child` (brew) depending on it.
+    fn run(
+        policy: SudoPolicy,
+        interactive: bool,
+        cred: Cred,
+        helper: Option<AskpassHelper>,
+    ) -> (ApplyReport, Arc<RecordingRunner>, Arc<Seen>) {
+        let sb = sandbox(
+            &[
+                ("plain", BREW),
+                ("rootpkg", "[providers.apt]"),
+                ("child", "requires = [\"rootpkg\"]\n[providers.brew]"),
+            ],
+            &[],
+        );
+        let brew = FakeProvider::new("brew");
+        let apt = FakeProvider::new("apt").with_caps(apt_caps());
+        let reg = registry(&[&brew, &apt]);
+        let rec = Arc::new(RecordingRunner::new());
+        if !matches!(cred, Cred::Cached) {
+            rec.on(
+                &["/opt/fake-sudo", "-n", "true"],
+                dots_providers::Output::fail(1, NO_CRED),
+            );
+        }
+        if matches!(cred, Cred::Declined) {
+            rec.on(
+                &["/opt/fake-sudo", "-A", "-v"],
+                dots_providers::Output::fail(1, "no password"),
+            );
+        }
+        let mut case = Case::new(&sb, &reg, &NoFiles);
+        case.ctx.runner = rec.clone();
+        let mut c = cfg(true);
+        c.sudo = true;
+        c.sudo_program = PathBuf::from("/opt/fake-sudo");
+        c.sudo_policy = policy;
+        c.sudo_interactive = interactive;
+        c.askpass = Arc::new(move || helper.clone());
+        let seen = Arc::new(Seen::default());
+        let lock = RunLock::acquire(&sb.dirs.run_lock()).unwrap();
+        let r = case.with(|i| apply_observed(i, &c, &NoPrompt, Mode::Live(&lock), &*seen, None));
+        (r, rec, seen)
+    }
+
+    fn sudo_lines(rec: &RecordingRunner) -> Vec<String> {
+        rec.lines()
+            .into_iter()
+            .filter(|l| l.starts_with("/opt/fake-sudo") && !l.starts_with("/opt/fake-sudo -n apt"))
+            .filter(|l| !l.contains(" install "))
+            .collect()
+    }
+
+    fn dots_helper() -> Option<AskpassHelper> {
+        Some(AskpassHelper {
+            program: PathBuf::from("/opt/dots"),
+            dots_helper: true,
+        })
+    }
+
+    #[test]
+    fn a_cached_credential_asks_for_nothing() {
+        let (r, rec, seen) = run(SudoPolicy::With, false, Cred::Cached, dots_helper());
+        assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+        assert_eq!(sudo_lines(&rec), ["/opt/fake-sudo -n true"]);
+        assert_eq!(status_of(&r, "rootpkg"), &StepStatus::Ok);
+        let o = r.sudo_auth.clone().unwrap();
+        assert_eq!(o.method, Some(SudoMethod::Cached));
+        assert!(o.authorized && o.reason.is_none());
+        assert!(seen.skipped.lock().unwrap().is_empty());
+        assert!(seen.asking.lock().unwrap().is_empty());
+        assert_eq!(*seen.resolved.lock().unwrap(), [o]);
+    }
+
+    #[test]
+    fn a_terminal_run_primes_with_bare_v_after_the_cache_check() {
+        let (r, rec, seen) = run(SudoPolicy::With, true, Cred::None, dots_helper());
+        assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+        assert_eq!(
+            sudo_lines(&rec),
+            ["/opt/fake-sudo -n true", "/opt/fake-sudo -v"]
+        );
+        let v = &rec.commands()[1..2];
+        assert!(v[0].env.is_empty());
+        assert_eq!(*seen.asking.lock().unwrap(), [SudoMethod::Terminal]);
+        let o = r.sudo_auth.unwrap();
+        assert_eq!((o.method, o.authorized), (Some(SudoMethod::Terminal), true));
+        assert_eq!(seen.resolved.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_non_interactive_run_asks_through_askpass_with_stdin_null() {
+        let (r, rec, seen) = run(SudoPolicy::With, false, Cred::None, dots_helper());
+        assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+        assert_eq!(
+            sudo_lines(&rec),
+            ["/opt/fake-sudo -n true", "/opt/fake-sudo -A -v"]
+        );
+        let cmds = rec.commands();
+        let a = cmds.iter().find(|c| c.line().ends_with("-A -v")).unwrap();
+        assert_eq!(a.stdin, dots_providers::Stdin::Null);
+        assert_eq!(a.env["SUDO_ASKPASS"], "/opt/dots");
+        assert_eq!(a.env["DOTS_ASKPASS"], "1");
+        let msg = &a.env["DOTS_ASKPASS_MESSAGE"];
+        assert!(msg.contains("rootpkg") && msg.contains("as root"), "{msg}");
+        // The environment is on that command only.
+        for c in cmds.iter().filter(|c| !c.line().ends_with("-A -v")) {
+            assert!(!c.env.contains_key("SUDO_ASKPASS"), "{}", c.line());
+            assert!(!c.env.contains_key("DOTS_ASKPASS"), "{}", c.line());
+        }
+        assert_eq!(status_of(&r, "rootpkg"), &StepStatus::Ok);
+        // The outcome is reported before any step starts, and root actions use the injected sudo.
+        let ev = seen.events.lock().unwrap().clone();
+        assert_eq!(ev.first(), Some(&"resolved"), "{ev:?}");
+        assert!(ev.contains(&"batch"));
+        assert!(
+            rec.lines()
+                .iter()
+                .any(|l| l.starts_with("/opt/fake-sudo -n ") && l.contains(" install "))
+        );
+        assert_eq!(*seen.asking.lock().unwrap(), [SudoMethod::Askpass]);
+        let o = r.sudo_auth.unwrap();
+        assert_eq!((o.method, o.authorized), (Some(SudoMethod::Askpass), true));
+    }
+
+    #[test]
+    fn the_users_own_askpass_program_gets_no_dots_variables() {
+        let helper = Some(AskpassHelper {
+            program: PathBuf::from("/usr/local/bin/my-askpass"),
+            dots_helper: false,
+        });
+        let (_, rec, _) = run(SudoPolicy::With, false, Cred::None, helper);
+        let cmds = rec.commands();
+        let a = cmds.iter().find(|c| c.line().ends_with("-A -v")).unwrap();
+        assert_eq!(a.env["SUDO_ASKPASS"], "/usr/local/bin/my-askpass");
+        assert!(!a.env.contains_key("DOTS_ASKPASS"));
+        assert!(!a.env.contains_key("DOTS_ASKPASS_MESSAGE"));
+    }
+
+    #[test]
+    fn a_headless_run_skips_the_sudo_steps_and_still_succeeds() {
+        for policy in [SudoPolicy::With, SudoPolicy::Only] {
+            let (r, rec, seen) = run(policy, false, Cred::None, None);
+            assert_eq!(r.status, Status::Done, "{policy:?}: {:#?}", r.errors);
+            // Never a bare -v or -A, so sudo never touches the terminal.
+            assert_eq!(sudo_lines(&rec), ["/opt/fake-sudo -n true"], "{policy:?}");
+            assert!(r.errors.is_empty(), "{:#?}", r.errors);
+            assert!(matches!(
+                status_of(&r, "rootpkg"),
+                StepStatus::SkippedSudo { .. }
+            ));
+            if policy == SudoPolicy::With {
+                assert!(matches!(
+                    status_of(&r, "child"),
+                    StepStatus::SkippedDueToDep { .. }
+                ));
+                assert_eq!(status_of(&r, "plain"), &StepStatus::Ok);
+            } else {
+                assert_eq!(status_of(&r, "child"), &StepStatus::NotSelected);
+            }
+            let names: Vec<&str> = r.sudo_skipped.iter().map(|i| i.name.as_str()).collect();
+            assert!(names.contains(&"rootpkg"), "{names:?}");
+            let o = r.sudo_auth.clone().unwrap();
+            assert_eq!(o.method, None);
+            assert!(!o.authorized);
+            assert_eq!(o.reason, Some("no-prompt-available"));
+            assert!(seen.asking.lock().unwrap().is_empty());
+            assert_eq!(*seen.resolved.lock().unwrap(), [o]);
+            assert_eq!(
+                *seen.skipped.lock().unwrap(),
+                [("no-prompt-available", r.sudo_skipped.clone())]
+            );
+            // The outcome comes before anything runs, the skipped list at the end.
+            let ev = seen.events.lock().unwrap().clone();
+            assert_eq!(ev.first(), Some(&"resolved"), "{ev:?}");
+            assert_eq!(ev.last(), Some(&"skipped"), "{ev:?}");
+        }
+    }
+
+    #[test]
+    fn a_declined_dialog_skips_with_the_declined_reason() {
+        let (r, rec, seen) = run(SudoPolicy::With, false, Cred::Declined, dots_helper());
+        assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+        assert_eq!(
+            sudo_lines(&rec),
+            ["/opt/fake-sudo -n true", "/opt/fake-sudo -A -v"]
+        );
+        assert!(matches!(
+            status_of(&r, "rootpkg"),
+            StepStatus::SkippedSudo { .. }
+        ));
+        assert_eq!(status_of(&r, "plain"), &StepStatus::Ok);
+        let o = r.sudo_auth.unwrap();
+        assert_eq!(o.method, Some(SudoMethod::Askpass));
+        assert!(!o.authorized);
+        assert_eq!(o.reason, Some("declined"));
+        assert_eq!(*seen.asking.lock().unwrap(), [SudoMethod::Askpass]);
+        assert_eq!(seen.resolved.lock().unwrap().len(), 1);
+        assert_eq!(
+            *seen.skipped.lock().unwrap(),
+            [("declined", r.sudo_skipped.clone())]
+        );
+        assert!(!r.sudo_skipped.is_empty());
+        // The refusal is reported as soon as the dialog returns, before any batch runs; the
+        // skipped steps follow at the end.
+        let ev = seen.events.lock().unwrap().clone();
+        assert_eq!(ev.first(), Some(&"resolved"), "{ev:?}");
+        assert!(ev.contains(&"batch"), "{ev:?}");
+        assert_eq!(ev.last(), Some(&"skipped"), "{ev:?}");
+    }
+
+    #[test]
+    fn a_plain_apply_reports_not_requested_and_never_runs_sudo() {
+        let (r, rec, seen) = run(SudoPolicy::Skip, false, Cred::None, dots_helper());
+        assert_eq!(r.status, Status::Done, "{:#?}", r.errors);
+        assert!(!rec.lines().iter().any(|l| l.contains("sudo")));
+        let o = r.sudo_auth.clone().unwrap();
+        assert_eq!(o.method, None);
+        assert!(!o.authorized);
+        assert_eq!(o.reason, Some("not-requested"));
+        assert!(!r.sudo_skipped.is_empty());
+        assert!(seen.asking.lock().unwrap().is_empty());
+        assert_eq!(*seen.resolved.lock().unwrap(), [o]);
+        assert_eq!(
+            *seen.skipped.lock().unwrap(),
+            [("not-requested", r.sudo_skipped.clone())]
+        );
+    }
+
+    #[test]
+    fn a_plan_without_root_reports_no_sudo_outcome() {
+        let sb = sandbox(&[("plain", BREW)], &[]);
+        let brew = FakeProvider::new("brew");
+        let reg = registry(&[&brew]);
+        let rec = Arc::new(RecordingRunner::new());
+        let mut case = Case::new(&sb, &reg, &NoFiles);
+        case.ctx.runner = rec.clone();
+        let mut c = cfg(true);
+        c.sudo = true;
+        c.sudo_policy = SudoPolicy::With;
+        let seen = Arc::new(Seen::default());
+        let lock = RunLock::acquire(&sb.dirs.run_lock()).unwrap();
+        let r = case.with(|i| apply_observed(i, &c, &NoPrompt, Mode::Live(&lock), &*seen, None));
+        assert_eq!(r.status, Status::Done);
+        assert!(r.sudo_auth.is_none());
+        assert!(seen.resolved.lock().unwrap().is_empty());
+        assert!(!rec.lines().iter().any(|l| l.contains("sudo")));
     }
 }
 

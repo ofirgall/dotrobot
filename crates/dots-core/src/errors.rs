@@ -343,6 +343,18 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "sudo-unavailable",
+        "no way to ask for the sudo password without a terminal, so the steps that need sudo were not applied",
+        "Run `dots {command} --sudo-only` in a terminal.",
+        []
+    ),
+    def!(
+        "sudo-declined",
+        "the sudo password dialog was cancelled or the password was refused, so the steps that need sudo were not applied",
+        "Run `dots {command} --sudo-only` in a terminal.",
+        []
+    ),
+    def!(
         "declined",
         "the plan was not confirmed, so nothing was changed",
         "Re-run and answer yes, or pass `--yes`.",

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Test stand-in for sudo with a cached credential: `-n true` and `-n -v` succeed and
+# `-n <argv...>` runs argv. Anything else (bare -v, -A) fails. Appends its argv to
+# $DOTS_FAKE_SUDO_LOG when set.
+[ -n "$DOTS_FAKE_SUDO_LOG" ] && echo "$*" >> "$DOTS_FAKE_SUDO_LOG"
+if [ "$1" = "-n" ]; then
+  shift
+  [ "$1" = "-v" ] && exit 0
+  [ "$1" = "true" ] && exit 0
+  exec "$@"
+fi
+echo "sudo: a password is required" >&2
+exit 1

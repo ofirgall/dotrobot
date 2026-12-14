@@ -429,6 +429,10 @@ impl ApplyReport {
                 })).collect::<Vec<_>>(),
                 "not_applied_ordinary": self.sudo_unselected,
             },
+            "sudo_auth": self.sudo_auth.as_ref().map(|o| json!({
+                "method": o.method.map(|m| m.as_str()),
+                "authorized": o.authorized,
+            })),
             "summary": {
                 "ok": count("ok"),
                 "failed": count("failed"),

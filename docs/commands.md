@@ -180,7 +180,7 @@ reason string when the whole run was skipped, else null).
 | Command | Sudo steps | Password |
 |---|---|---|
 | `dots apply` | skipped, with everything that depends on them; listed in a warning at the end | never asked |
-| `dots apply --with-sudo` | run, with everything else | asked once at the start (if it fails, root steps fail with `sudo-failed`) |
+| `dots apply --with-sudo` | run, with everything else | asked once at the start: a cached credential, else on the terminal, else (no terminal) an askpass dialog. A refused terminal password fails root steps with `sudo-failed`; with no terminal and no dialog, or a cancelled one, they are skipped with `sudo-unavailable`/`sudo-declined` (exit 0) |
 | `dots apply --sudo-only` | the only steps run, with their `pre_install`/`post_install` hooks and root settings | asked once at the start |
 
 `--with-sudo` and `--sudo-only` conflict. Skipped steps are not failures: if everything else succeeded the exit code is 0, and nothing skipped is recorded in `state.json` or `dots.lock`, so the next plain apply skips them and warns again. The warning:
@@ -196,7 +196,7 @@ reason string when the whole run was skipped, else null).
 
 With `--sudo-only`, a sudo step whose ordinary dependency is not installed yet is skipped with the reason "run `dots apply` first"; the ordinary steps are not applied and one line gives their count. Files, ordinary settings and services are left for a plain `dots apply` (run it after `--sudo-only` to finish the sudo packages' files). `dots upgrade` takes the same `--with-sudo` / `--sudo-only` flags (they conflict) with the same meaning: a plain `dots upgrade` skips the packages whose step needs sudo (and their dependents), records nothing for them, warns with the list and `dots upgrade --sudo-only` / `--with-sudo` suggestions, and exits 0. When `dots` runs as root, sudo steps are ordinary: a plain apply runs them and prints no warning.
 
-`--json` (`dots/apply@1`, and `dots/upgrade@1` for `dots upgrade`) carries `sudo: { mode: "skip"|"with"|"only", skipped: [{ name, kind, provider, reason }], not_applied_ordinary }`; skipped package steps appear in `results` with status `skipped-sudo` (or `skipped-due-to-dep`, `not-selected` for `--sudo-only`). `dots plan --json` marks each step with `sudo` (the reason, or null) and counts them in `summary.sudo_steps`; the plan's "Heads up" says that N steps need sudo and a plain apply skips them.
+`--json` (`dots/apply@1`, and `dots/upgrade@1` for `dots upgrade`) carries `sudo: { mode: "skip"|"with"|"only", skipped: [{ name, kind, provider, reason }], not_applied_ordinary }` and `sudo_auth: { method: "cached"|"terminal"|"askpass"|null, authorized } | null` (how root was obtained; null when no root was needed); skipped package steps appear in `results` with status `skipped-sudo` (or `skipped-due-to-dep`, `not-selected` for `--sudo-only`). `dots plan --json` marks each step with `sudo` (the reason, or null) and counts them in `summary.sudo_steps`; the plan's "Heads up" says that N steps need sudo and a plain apply skips them.
 
 ### Do not run dots with `sudo`
 

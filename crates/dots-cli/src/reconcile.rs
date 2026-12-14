@@ -621,6 +621,10 @@ pub(crate) fn apply_inner_with(
         unreviewed: &unreviewed,
         locks: Some(&locks),
     };
+    let interactive = !ctx.opts.no_input
+        && !ctx.opts.json
+        && std::io::stdin().is_terminal()
+        && std::io::stderr().is_terminal();
     let cfg = ApplyConfig {
         run_id: run_id.clone(),
         yes: a.yes,
@@ -628,6 +632,9 @@ pub(crate) fn apply_inner_with(
         // Running as root: sudo steps are ordinary, nothing is primed or skipped.
         sudo: p.rc.m.facts.user != "root" && !crate::settings_phase::running_as_root(),
         sudo_policy: a.sudo,
+        sudo_program: sudo_program(),
+        sudo_interactive: interactive,
+        askpass: Arc::new(crate::askpass::probe),
         journal: journal_meta(&p.rc),
         stop: if a.dry_run {
             Arc::new(AtomicBool::new(false))
@@ -635,10 +642,6 @@ pub(crate) fn apply_inner_with(
             stop_flag()
         },
     };
-    let interactive = !ctx.opts.no_input
-        && !ctx.opts.json
-        && std::io::stdin().is_terminal()
-        && std::io::stderr().is_terminal();
     let mode = match lock {
         Some(l) => Mode::Live(l),
         None => Mode::DryRun,
@@ -667,13 +670,6 @@ pub(crate) fn apply_inner_with(
     };
     let report = apply_observed(&inp, &cfg, &Tty { interactive }, mode, observer, Some(env));
     drop(progress);
-    // Steps left alone for want of sudo: reported before the final `result`.
-    if let (Some(e), Some(v)) = (
-        &events,
-        crate::events::sudo_skipped(&report.sudo_skipped, command),
-    ) {
-        e.0.emit("sudo", v);
-    }
     // What the run installed or moved must show in the next `status`, whatever the cache TTL.
     if !a.dry_run {
         // Service states and availability probes may have changed too.
@@ -757,10 +753,31 @@ fn to_report(
         }
     };
     warnings.extend(r.warnings.iter().cloned());
+    // A non-interactive run that could not get root skipped its sudo steps: say why.
+    let sudo_code = match r.sudo_auth.as_ref().and_then(|o| o.reason) {
+        Some("no-prompt-available") => Some("sudo-unavailable"),
+        Some("declined") => Some("sudo-declined"),
+        _ => None,
+    };
+    if let Some(code) = sudo_code {
+        warnings.push(Diagnostic::from_code(code, &[("command", command)]));
+    }
     let mut report =
         crate::views::apply_report(Report::ok(command, r.to_json()), &r, backup_dir, command);
     report.exit = exit;
     report.errors = r.errors.clone();
     report.warnings = warnings;
     report
+}
+
+/// The sudo binary dots runs. Only debug builds (tests, development) let `DOTS_TEST_SUDO`
+/// replace it, so the integration tests never touch the real sudo. Release builds have no
+/// override on purpose: an environment variable that swaps the program run with the user's
+/// password would let anything that controls the environment capture it.
+fn sudo_program() -> std::path::PathBuf {
+    #[cfg(debug_assertions)]
+    if let Some(p) = std::env::var_os("DOTS_TEST_SUDO").filter(|p| !p.is_empty()) {
+        return p.into();
+    }
+    std::path::PathBuf::from("/usr/bin/sudo")
 }

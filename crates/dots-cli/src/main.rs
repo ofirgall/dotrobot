@@ -4,6 +4,7 @@ mod add;
 mod adopt;
 mod agent_skill;
 mod app;
+mod askpass;
 mod bins;
 mod cli;
 mod completions;
@@ -66,6 +67,14 @@ mod wording;
 mod worktrees;
 
 fn main() {
+    // sudo's askpass helper mode comes before everything (ctrlc, argument parsing, logging,
+    // config) and never returns to normal startup.
+    if askpass::requested() {
+        askpass::run();
+    }
+    // Normal startup: no child of dots may inherit the helper variables. Before any thread
+    // exists (the ctrlc handler below spawns one).
+    askpass::scrub_env();
     // Interrupt exits 130; `apply` turns the first one into "stop after the current action".
     let _ = ctrlc::set_handler(reconcile::on_interrupt);
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();

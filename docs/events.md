@@ -25,11 +25,27 @@
 | `hook-started` | `step`, `package`, `hook` |
 | `hook-done` | `step`, `package`, `hook`, `ok`, `dur_ms`, `detail?`, `log?` |
 | `shim-done` | `package`, `bin`, `action`, `ok`, `detail?` |
-| `sudo` | `state` (`prompting`, `authorized`, `denied`, `skipped`), `method` (`cached`, `terminal`, `askpass` or null); for `skipped` also `reason`, `steps` (`name`, `what`, `provider`) and `hint` |
+| `sudo` | `state` (`prompting`, `authorized`, `denied`, `skipped`), `method` (`cached`, `terminal`, `askpass` or null); `reason` (`declined`, `no-prompt-available`, `not-requested`, `dependency-not-applied`) on `denied` (declined only) and `skipped`; `skipped` also has `steps` (`name`, `what`, `provider`) and `hint` |
 | `check-done` | `id`, `result` (`closed`, `reopened`, `not-yet`), from `todo check` |
 | `result` | `report`, `exit` |
 
-`restore` emits only `started` and `result`. `todo check` emits a `check-done` per action with a check. Steps left alone because they need sudo are reported in a `sudo` event with `state` `skipped` before `result`; `hint` is the command that runs them.
+`restore` emits only `started` and `result`. `todo check` emits a `check-done` per action with a check. 
+
+### Sudo events
+
+A run that needs root emits its sudo events in this order, always before the first `batch-started` unless noted:
+
+| Situation | Events |
+|---|---|
+| A cached credential (`sudo -n true` works) | `authorized` (`method: cached`); no `prompting` |
+| A password asked on the terminal | `prompting` (`terminal`), then `authorized` (`terminal`), or `denied` (`terminal`, no `reason`) when refused |
+| A password dialog (`SUDO_ASKPASS`, no terminal) | `prompting` (`askpass`), then `authorized` (`askpass`) |
+| The dialog was cancelled or the password refused | `prompting` (`askpass`), then `denied` (`askpass`, `reason: declined`) as soon as the dialog returns, before any step runs; `skipped` (`declined`) just before `result` |
+| No way to ask (`--no-input`, no display) | `skipped` (`method: null`, `reason: no-prompt-available`) just before `result` |
+| A plain `apply` that leaves sudo steps alone | `skipped` (`method: null`, `reason: not-requested`) just before `result` |
+| `--sudo-only` with root granted, and a sudo step whose ordinary dependency is missing | `authorized`, then `skipped` (`reason: dependency-not-applied`) just before `result` |
+
+`skipped` is emitted once per run, only when steps were left alone; `hint` is the command that runs them. The password never appears in the stream.
 
 ## Step ids
 

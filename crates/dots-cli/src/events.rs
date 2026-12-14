@@ -95,6 +95,15 @@ impl EventStream {
         self.lock().is_some()
     }
 
+    /// The command named by `started` (`apply` before that).
+    pub fn command_name(&self) -> String {
+        self.command
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_else(|| "apply".to_string())
+    }
+
     /// The first line. Only the first call writes; `run_id` is `None` when nothing is journaled.
     pub fn started(&self, command: &str, run_id: Option<&str>) {
         if self.started.swap(true, Ordering::SeqCst) {
@@ -252,12 +261,35 @@ impl Observer for Events {
         );
     }
 
-    fn sudo_prompt(&self, begin: bool) {
-        if begin {
+    fn sudo_asking(&self, method: dots_engine::SudoMethod) {
+        self.0.emit(
+            "sudo",
+            json!({ "state": "prompting", "method": method.as_str() }),
+        );
+    }
+
+    fn sudo_resolved(&self, o: &dots_engine::SudoOutcome) {
+        // Nothing tried (`not-requested`, `no-prompt-available`): only `skipped` follows.
+        let Some(m) = o.method else { return };
+        if o.authorized {
             self.0.emit(
                 "sudo",
-                json!({ "state": "prompting", "method": "terminal" }),
+                json!({ "state": "authorized", "method": m.as_str() }),
             );
+        } else {
+            // A cancelled dialog or a refused password (`declined`), or a terminal refusal.
+            let mut v = json!({ "state": "denied", "method": m.as_str() });
+            if let Some(r) = o.reason {
+                v["reason"] = json!(r);
+            }
+            self.0.emit("sudo", v);
+        }
+    }
+
+    fn sudo_skipped(&self, reason: &'static str, steps: &[dots_engine::SudoItem]) {
+        let command = self.0.command_name();
+        if let Some(v) = sudo_skipped(steps, reason, &command) {
+            self.0.emit("sudo", v);
         }
     }
 
@@ -402,14 +434,14 @@ impl Observer for Events {
 
 /// The `sudo` event of steps a run left alone, `None` when there were none. `hint` is the line
 /// the human summary prints.
-pub fn sudo_skipped(items: &[dots_engine::SudoItem], command: &str) -> Option<Value> {
+pub fn sudo_skipped(items: &[dots_engine::SudoItem], reason: &str, command: &str) -> Option<Value> {
     if items.is_empty() {
         return None;
     }
     Some(json!({
         "state": "skipped",
         "method": null,
-        "reason": "not-requested",
+        "reason": reason,
         "steps": items.iter().map(|i| json!({
             "name": i.name, "what": i.what, "provider": i.kind,
         })).collect::<Vec<_>>(),
@@ -426,6 +458,15 @@ impl Observer for Fanout<'_> {
     }
     fn sudo_prompt(&self, begin: bool) {
         self.0.iter().for_each(|o| o.sudo_prompt(begin));
+    }
+    fn sudo_asking(&self, method: dots_engine::SudoMethod) {
+        self.0.iter().for_each(|o| o.sudo_asking(method));
+    }
+    fn sudo_resolved(&self, outcome: &dots_engine::SudoOutcome) {
+        self.0.iter().for_each(|o| o.sudo_resolved(outcome));
+    }
+    fn sudo_skipped(&self, reason: &'static str, steps: &[dots_engine::SudoItem]) {
+        self.0.iter().for_each(|o| o.sudo_skipped(reason, steps));
     }
     fn batch_started(&self, batch: &Batch) {
         self.0.iter().for_each(|o| o.batch_started(batch));
