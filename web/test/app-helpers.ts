@@ -91,3 +91,13 @@ export function fakeNetwork(respond: (call: Call) => Reply | Promise<Reply>) {
 
 /** Let promises settle. */
 export const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/**
+ * Solid delegates events on the `document` that existed when a component module was first
+ * imported. A test file that registers a fresh happy-dom window after another file did must
+ * delegate again on its own document, or clicks, keys and input never reach the handlers.
+ */
+export async function rebindEvents() {
+  const { delegateEvents } = await import("solid-js/web");
+  delegateEvents(["click", "input", "keydown", "focusin", "focusout", "change"], document);
+}

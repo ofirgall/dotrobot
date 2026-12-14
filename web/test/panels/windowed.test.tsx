@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { settle } from "../app-helpers.ts";
+import { rebindEvents, settle } from "../app-helpers.ts";
 import { spacerBlocks, windowRange } from "../../app/panels/_inventory/window.ts";
 
 describe("window math", () => {
@@ -23,6 +23,7 @@ describe("WindowedList", () => {
   afterAll(() => GlobalRegistrator.unregister());
 
   async function mount(n: number, onActivate?: (i: number) => void) {
+    await rebindEvents();
     const { render } = await import("solid-js/web");
     const { WindowedList } = await import("../../app/panels/_inventory/WindowedList.tsx");
     const items = Array.from({ length: n }, (_, i) => i);

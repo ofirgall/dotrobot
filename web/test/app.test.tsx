@@ -67,11 +67,12 @@ describe("app shell", () => {
     dispose();
   });
 
-  test("/packages opens the Packages panel directly (placeholder says so)", async () => {
+  test("/packages opens the Packages panel directly (the real panel)", async () => {
     const { dispose, root } = await mount("/packages");
     const h1 = root.querySelector("main h1")!;
     expect(h1.textContent).toBe("Packages");
-    expect(root.querySelector("main")!.textContent).toContain("This view is not available yet.");
+    expect(root.querySelector("main")!.textContent).not.toContain("This view is not available yet.");
+    expect(root.querySelector("main input[aria-label='Filter packages']")).not.toBeNull();
     dispose();
   });
 

@@ -9,11 +9,11 @@
 
 ## 2. Packages view and package page
 
-- [ ] 2.1 `panels/packages/`: top-level sections with "Needs attention" first (with category), state sections, top-level folders, and "Not used on this machine" dimmed. Fill in `panels/packages/attention.ts` (imported by the registry). Verify with app tests on canned `status --all` reports (categorized and flat)
-- [ ] 2.2 Folder drill-down via `?folder=`, with a breadcrumb, and the filter via `?q=` kept in the address. Verify that loading `/packages?folder=desktop/linux` and `/packages?q=rip` directly renders the expected rows
-- [ ] 2.3 Package page `/packages/<name>`: why it is here, conditions and verdicts, provider and candidates, versions, settings with where each was set (`config list`), depends on, needed by (packages and bundles separately), files, todos, recent history, and the directory line only for categorized packages. Verify with app tests on a canned `status <pkg>` report, and the unknown-package error with its code
-- [ ] 2.4 Links: depends on, needed by, included by and provides go to package and bundle pages; files go to `/files?path=…` and todos to `/todo/<id>`. Verify with a test that each rendered name is a link to the right address
-- [ ] 2.5 Prefetch `status <pkg>` after a 150 ms hover or focus, and verify with a test that the query fires once and not on fast mouse-overs
+- [x] 2.1 `panels/packages/`: top-level sections with "Needs attention" first (with category), state sections, top-level folders, and "Not used on this machine" dimmed. Fill in `panels/packages/attention.ts` (imported by the registry). Verify with app tests on canned `status --all` reports (categorized and flat)
+- [x] 2.2 Folder drill-down via `?folder=`, with a breadcrumb, and the filter via `?q=` kept in the address. Verify that loading `/packages?folder=desktop/linux` and `/packages?q=rip` directly renders the expected rows
+- [x] 2.3 Package page `/packages/<name>`: why it is here, conditions and verdicts, provider and candidates, versions, settings with where each was set (`config list`), depends on, needed by (packages and bundles separately), files, todos, recent history, and the directory line only for categorized packages. Verify with app tests on a canned `status <pkg>` report, and the unknown-package error with its code
+- [x] 2.4 Links: depends on, needed by, included by and provides go to package and bundle pages; files go to `/files?path=…` and todos to `/todo/<id>`. Verify with a test that each rendered name is a link to the right address
+- [x] 2.5 Prefetch `status <pkg>` after a 150 ms hover or focus, and verify with a test that the query fires once and not on fast mouse-overs
 
 ## 3. Bundles view and bundle page
 

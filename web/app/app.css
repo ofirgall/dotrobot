@@ -115,3 +115,16 @@ button.default { border-color: var(--accent); }
 .wl-r2048 { height: calc(2048 * var(--wl-row, 28px)); }
 .wl-r4096 { height: calc(4096 * var(--wl-row, 28px)); }
 .wl-r8192 { height: calc(8192 * var(--wl-row, 28px)); }
+
+/* Packages (app/panels/packages/) */
+.dimmed { opacity: 0.55; }
+.pkg-row { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 0; }
+.crumbs { display: flex; gap: 6px; align-items: baseline; margin-bottom: 8px; }
+.filter-box { margin: 4px 0 12px; padding: 4px 8px; min-width: 260px; }
+.inv-section, .page-section { margin: 16px 0; }
+.inv-section h2, .page-section h2 { font-size: 15px; margin: 0 0 6px; }
+.page-section h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 8px 0 4px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.folder-attention { font-size: 13px; }
