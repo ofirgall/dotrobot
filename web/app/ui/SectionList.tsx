@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, type JSX } from "solid-js";
+import { createEffect, createSignal, For, on, type JSX } from "solid-js";
 import { stepKey } from "../lib/keys.ts";
 
 export type Section<T> = { id: string; title: string; items: T[] };
@@ -14,12 +14,22 @@ export function SectionList<T>(props: {
   row: (item: T) => JSX.Element;
   /** Called with the active row on Enter or click. */
   onActivate?: (item: T) => void;
+  /** Key of the row to make active whenever it changes (URL-driven selection); cleared when no row has it. */
+  selected?: string;
 }) {
   const [active, setActive] = createSignal<string>();
   const items = () => props.sections.flatMap((s) => s.items);
   const keys = () => items().map(props.itemKey);
   const id = (k: string) => `row-${k}`;
   let root: HTMLDivElement | undefined;
+
+  createEffect(
+    // Re-runs when the selection changes or its row appears (data arriving after the route),
+    // not on every refetch, so keyboard movement is not undone.
+    on([() => props.selected, () => props.selected !== undefined && keys().includes(props.selected)], ([k, present]) =>
+      setActive(present ? (k as string) : undefined),
+    ),
+  );
 
   createEffect(() => {
     const k = active();

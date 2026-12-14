@@ -71,7 +71,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             },
         ),
         Some(Cmd::Watch { list }) => watch(ctx, *list),
-        Some(Cmd::Restore { run_id }) => crate::restore::run(ctx, run_id),
+        Some(Cmd::Restore { run_id, .. }) => crate::restore::run(ctx, run_id),
         Some(Cmd::Add {
             target,
             copy,
@@ -154,6 +154,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             commit,
             with_sudo,
             sudo_only,
+            ..
         }) => crate::upgrade::run(
             ctx,
             &crate::upgrade::UpgradeArgs {
@@ -252,6 +253,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             root,
             with_sudo,
             sudo_only,
+            ..
         }) => crate::reconcile::apply_cmd(
             ctx,
             &crate::reconcile::ApplyArgs {
@@ -282,6 +284,22 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
         Some(Cmd::Verify { item }) => crate::verify::run(ctx, item.as_deref()),
         Some(Cmd::Show { address, effective }) => crate::show::run(ctx, address, *effective),
         Some(Cmd::Override { action }) => crate::override_cmd::run(ctx, action),
+        Some(Cmd::Edit {
+            target,
+            kind,
+            machine,
+            write,
+            expect,
+        }) => crate::edit_cmd::run(
+            ctx,
+            &crate::edit_cmd::EditArgs {
+                target,
+                kind: *kind,
+                machine: *machine,
+                write: *write,
+                expect: expect.as_deref(),
+            },
+        ),
         Some(Cmd::Skill { action }) => crate::skill_cmd::run(ctx, action),
         Some(Cmd::Try {
             name,

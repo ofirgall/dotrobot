@@ -88,11 +88,15 @@ With `--events`, the human progress lines SHALL NOT be written to stderr. The ru
 - **THEN** stderr has no progress lines, and the run's `run.log` has the same lines as a normal run
 
 ### Requirement: Interrupt
-On the first SIGINT, a run with `--events` SHALL stop after the current action and end with `result` with exit 130. On a second SIGINT it SHALL write a final `result` line with exit 130 and an `interrupted` error, then exit 130 at once.
+On the first SIGINT, a run with `--events` SHALL stop after the current action and end with `result` with exit 130. On a second SIGINT it SHALL write a final `result` line with exit 130 and an `interrupted` error, then exit 130 at once. When the consumer has stopped reading (a write is blocked on a full pipe), the process SHALL still exit 130 promptly, and MAY end without that line.
 
 #### Scenario: Stop button
 - **WHEN** a consumer sends SIGINT once during a batch
 - **THEN** the batch finishes, no further batch starts, and the last line is `result` with exit 130
+
+#### Scenario: Second interrupt
+- **WHEN** a consumer sends SIGINT twice during a batch and keeps reading
+- **THEN** the process exits 130 at once and the last line is `result` with exit 130
 
 ### Requirement: Consumer goes away
 When writing to stdout fails (the consumer closed the pipe), the run SHALL continue to the end without events, as if `--quiet`, and keep its journal and run log.

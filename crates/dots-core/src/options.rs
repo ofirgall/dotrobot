@@ -16,6 +16,8 @@ pub struct GlobalOptions {
     /// 0 normal, 1 `-v`, 2 `-vv`.
     pub verbose: u8,
     pub quiet: bool,
+    /// `--events`: the run is written as NDJSON events; implies `no_input` and quiet stderr.
+    pub events: bool,
     /// `None` when `--color` was not given (so `DOTS_UI` and the environment apply).
     pub color: Option<ColorChoice>,
     pub no_input: bool,

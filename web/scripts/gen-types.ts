@@ -30,6 +30,8 @@ for (const file of files) {
   schema.title = name;
   body += await compile(schema, name, {
     bannerComment: "",
+    // Some schemas `$ref` others by file name (dots-events -> dots-apply, ...).
+    cwd: schemaDir,
     additionalProperties: false,
     format: false,
   });

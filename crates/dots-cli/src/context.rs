@@ -94,6 +94,35 @@ pub fn main_root(ctx: &Context) -> PathBuf {
         .unwrap_or_else(|| ctx.dirs.home.join("dotfiles"))
 }
 
+/// The root to use, and the active root that is gone (when `dots use` points at one): the flag,
+/// then `DOTS_ROOT`, then the active root, then `main`.
+fn pick_root(
+    ctx: &Context,
+    root_override: Option<&Path>,
+    state: &dots_engine::State,
+    main: &Path,
+) -> (PathBuf, Option<PathBuf>) {
+    if let Some(r) = root_override {
+        return (r.to_path_buf(), None);
+    }
+    if let Some(r) = std::env::var("DOTS_ROOT").ok().filter(|v| !v.is_empty()) {
+        return (expand_home(&r, &ctx.dirs.home), None);
+    }
+    // The active root (`dots use`), when dots put it there.
+    match crate::roots::selected(&ctx.dirs, state, main) {
+        crate::roots::Selected::Use(p) => (p, None),
+        crate::roots::Selected::Missing(p) => (main.to_path_buf(), Some(p)),
+        crate::roots::Selected::Main => (main.to_path_buf(), None),
+    }
+}
+
+/// The root [`load_machine`] would use, found without loading anything (for commands that must
+/// work on a repo that does not load).
+pub fn find_root(ctx: &Context) -> PathBuf {
+    let state = dots_engine::State::load(&ctx.dirs.state_json()).0;
+    pick_root(ctx, None, &state, &main_root(ctx)).0
+}
+
 /// Load the machine config and detect facts.
 ///
 /// The root is resolved first (flag, then `DOTS_ROOT`, then the local machine.toml `root`, then
@@ -109,22 +138,7 @@ pub fn load_machine(
 
     let main = main_root(ctx);
     let state = dots_engine::State::load(&ctx.dirs.state_json()).0;
-    let mut missing = None;
-    let root = match root_override {
-        Some(r) => r.to_path_buf(),
-        None => match std::env::var("DOTS_ROOT").ok().filter(|v| !v.is_empty()) {
-            Some(r) => expand_home(&r, &ctx.dirs.home),
-            // The active root (`dots use`), when dots put it there.
-            None => match crate::roots::selected(&ctx.dirs, &state, &main) {
-                crate::roots::Selected::Use(p) => p,
-                crate::roots::Selected::Missing(p) => {
-                    missing = Some(p);
-                    main.clone()
-                }
-                crate::roots::Selected::Main => main.clone(),
-            },
-        },
-    };
+    let (root, missing) = pick_root(ctx, root_override, &state, &main);
     let mut ident = crate::roots::identify(&state, &main, &root);
     if let Some(gone) = missing {
         warnings.push(crate::roots::missing_warning(&state, &gone));

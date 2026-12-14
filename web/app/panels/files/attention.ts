@@ -1,4 +1,6 @@
+import { needsAttention } from "../../lib/states.ts";
 import type { StatusAll } from "../../lib/types.gen.ts";
 
-/** How many items the Files panel needs attention for; the panel's change replaces this. */
-export const attention = (_s: StatusAll): number => 0;
+/** File items that need attention (as `attention` in crates/dots-tui/src/panels/files.rs). */
+export const attention = (s: StatusAll): number =>
+  (s.data.items ?? []).filter((i) => i.area === "files" && needsAttention(i.state)).length;

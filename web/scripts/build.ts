@@ -23,7 +23,7 @@ await bundle({
   plugins: [solidPlugin],
   minify: true,
   splitting: true,
-  // Absolute asset URLs: a deep link such as /packages/ripgrep must not load ./chunk-*.js from /packages/.
+  // Absolute asset URLs: deep links such as /todo/k/perm load index.html from a nested path.
   publicPath: "/",
 });
 

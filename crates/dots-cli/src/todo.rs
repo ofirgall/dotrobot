@@ -206,13 +206,33 @@ pub struct Checked {
     pub not_yet: Vec<String>,
 }
 
+/// How one check ended, as `check-done` reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckResult {
+    Closed,
+    Reopened,
+    NotYet,
+}
+
+impl CheckResult {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CheckResult::Closed => "closed",
+            CheckResult::Reopened => "reopened",
+            CheckResult::NotYet => "not-yet",
+        }
+    }
+}
+
 /// Run the checks of the pending actions, and re-run the checks of `after: always` actions an
-/// earlier check closed. Updates `state`; returns what changed.
+/// earlier check closed. Updates `state`; returns what changed. `on_checked` is called with the
+/// action id as each check finishes.
 pub fn check_all(
     entries: &[Entry<'_>],
     state: &mut State,
     env: &std::collections::BTreeMap<String, String>,
     repo_rev: Option<&str>,
+    on_checked: &dyn Fn(&str, CheckResult),
 ) -> Checked {
     let mut out = Checked::default();
     for e in entries {
@@ -232,13 +252,16 @@ pub fn check_all(
                         repo_rev.map(str::to_string),
                         None,
                     );
+                    on_checked(&id, CheckResult::Closed);
                     out.closed.push(id);
                 } else {
+                    on_checked(&id, CheckResult::NotYet);
                     out.not_yet.push(id);
                 }
             }
             ManualStatus::Auto if a.after == After::Always && !run_check(a, env) => {
                 state.reopen_manual(&id);
+                on_checked(&id, CheckResult::Reopened);
                 out.reopened.push(id);
             }
             _ => {}
@@ -410,7 +433,13 @@ pub fn after_apply(
     let (mut state, _) = State::load(&path);
     let es = entries(rc, resolution, installed, &state);
     let rev = git_info(&rc.m.root).commit;
-    let checked = check_all(&es, &mut state, &check_env(pctx, &ctx.dirs), rev.as_deref());
+    let checked = check_all(
+        &es,
+        &mut state,
+        &check_env(pctx, &ctx.dirs),
+        rev.as_deref(),
+        &|_, _| {},
+    );
     if (!checked.closed.is_empty() || !checked.reopened.is_empty())
         && let Err(e) = state.save(&path)
     {
@@ -456,7 +485,7 @@ pub fn run(ctx: &Context, action: Option<&TodoAction>, refresh: bool) -> Report 
         Some(TodoAction::Done { id, note }) => close(ctx, id, ManualStatus::Done, note.clone()),
         Some(TodoAction::Skip { id }) => close(ctx, id, ManualStatus::Skipped, None),
         Some(TodoAction::Reopen { id }) => close(ctx, id, ManualStatus::Pending, None),
-        Some(TodoAction::Check) => check(ctx),
+        Some(TodoAction::Check { .. }) => check(ctx),
     }
 }
 
@@ -712,6 +741,11 @@ fn close(ctx: &Context, id: &str, status: ManualStatus, note: Option<String>) ->
 }
 
 fn check(ctx: &Context) -> Report {
+    if ctx.opts.events
+        && let Some(stream) = crate::events::global()
+    {
+        stream.started("todo", None);
+    }
     let l = match load(ctx, "todo") {
         Ok(l) => l,
         Err(r) => return *r,
@@ -733,6 +767,13 @@ fn check(ctx: &Context) -> Report {
         &mut state,
         &check_env(&l.pctx, &ctx.dirs),
         rev.as_deref(),
+        &|id, r| {
+            if ctx.opts.events
+                && let Some(stream) = crate::events::global()
+            {
+                stream.emit("check-done", json!({ "id": id, "result": r.as_str() }));
+            }
+        },
     );
     if !checked.closed.is_empty() || !checked.reopened.is_empty() {
         let _ = state.save(&path);

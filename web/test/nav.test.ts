@@ -1,13 +1,11 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { describe, expect, test } from "bun:test";
 import { isTyping, stepKey } from "../app/lib/keys.ts";
 import { PANELS } from "../app/panels/registry.ts";
 import { buildNav, panelAt, panelForKey } from "../app/shell/nav.ts";
 import type { StatusAll } from "../app/lib/types.gen.ts";
 
-const status = (ok = true) =>
-  (ok
-    ? { ok, data: { attention: 2 }, errors: [] }
-    : { ok, data: {}, errors: [{ code: "schema-syntax", message: "bad" }] }) as unknown as StatusAll;
+const status = (ok = true) => ({ ok, data: { attention: 2 }, errors: [], warnings: [] }) as unknown as StatusAll;
 
 describe("registry", () => {
   test("lists the nine panels in order 1..9 with unique ids and paths", () => {
@@ -20,9 +18,15 @@ describe("registry", () => {
   });
 
   test("every panel's component is a lazy import of its folder's default export", async () => {
-    for (const p of PANELS) {
-      const mod = await p.component();
-      expect(typeof mod.default).toBe("function");
+    // Panels with delegated events (onClick) call solid's `delegateEvents` at import: it needs a window.
+    GlobalRegistrator.register();
+    try {
+      for (const p of PANELS) {
+        const mod = await p.component();
+        expect(typeof mod.default).toBe("function");
+      }
+    } finally {
+      await GlobalRegistrator.unregister();
     }
   });
 
@@ -49,15 +53,16 @@ describe("navigation", () => {
     expect(nav.map((n) => [n.id, n.count])).toEqual([["home", 0], ["packages", 2]]);
   });
 
-  test("a status that is not ok only because something needs attention still gives counts", () => {
-    const extra = [{ ...PANELS[2]!, attention: () => 3 }];
-    const attentionStatus = { ok: false, data: { attention: 3 }, errors: [] } as unknown as StatusAll;
-    expect(buildNav(extra, attentionStatus)[0]!.count).toBe(3);
+  test("a status that is not ok only because something needs attention (exit 2) still gives counts", () => {
+    const extra = [{ ...PANELS[2]!, attention: (s: StatusAll) => (s.data as { attention: number }).attention }];
+    const s = status(false);
+    expect(buildNav(extra, s)[0]!.count).toBe(2);
   });
 
   test("a status that failed to load gives no counts (and no crash)", () => {
     const boom = [{ ...PANELS[2]!, attention: () => { throw new Error("must not run"); } }];
-    expect(buildNav(boom, status(false))[0]!.count).toBe(0);
+    const broken = { ok: false, data: null, errors: [{ code: "toml", message: "bad", hint: "", provenance: [] }] } as unknown as StatusAll;
+    expect(buildNav(boom, broken)[0]!.count).toBe(0);
     expect(buildNav(boom, undefined)[0]!.count).toBe(0);
   });
 });

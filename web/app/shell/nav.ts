@@ -8,7 +8,7 @@ export type NavItem = { id: PanelDef["id"]; title: string; path: string; order: 
 
 /**
  * Nav entries in order. `count` is the panel's attention count (0 when status could not be read).
- * `ok: false` alone is not a failure: `status` is not ok whenever something needs attention.
+ * `ok: false` alone is not a failure: `status` exits 2 with all its data whenever something needs attention.
  */
 export function buildNav(panels: readonly PanelDef[], status: StatusAll | undefined): NavItem[] {
   return [...panels]

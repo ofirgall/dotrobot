@@ -1,6 +1,6 @@
 Usage: dots init [--from <source>] [--root <path>] [--defaults]
 
-Usage: dots apply [<pkg|bundle>...] [--files-only|--packages-only] [--with-sudo|--sudo-only] [--yes] [--dry-run] [--allow-downgrade] [--root <path>] [--home <dir>]
+Usage: dots apply [<pkg|bundle>...] [--files-only|--packages-only] [--with-sudo|--sudo-only] [--yes] [--dry-run] [--allow-downgrade] [--root <path>] [--home <dir>] [--events]
 
 Usage: dots plan [<pkg|bundle>...] [--files-only|--packages-only] [--check]
 
@@ -22,7 +22,7 @@ Usage: dots ui [--no-mouse]
 
 Usage: dots web [--port <n>] [--no-open]
 
-Usage: dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only]
+Usage: dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only] [--events]
 
 Usage: dots pin <pkg> [<version>|<commit>] [--allow-downgrade] [--commit]
        dots pin --from-build [<pkg>...] [--staged]
@@ -47,7 +47,7 @@ Usage: dots eject <address> [--category <path>] [--dry-run] [--commit]
 
 Usage: dots uneject <address> [--dry-run] [--commit]
 
-Usage: dots todo [--refresh] [show <id>|done <id> [--note <text>]|skip <id>|check]
+Usage: dots todo [--refresh] [show <id>|done <id> [--note <text>]|skip <id>|check [--events]]
 
 Usage: dots adopt <dst> [--layer <layer>] [--as-patch] [--machine]
 
@@ -65,7 +65,7 @@ Usage: dots verify [<item>]
 
 Usage: dots watch [--list]
 
-Usage: dots restore <run-id>
+Usage: dots restore <run-id> [--events]
 
 Usage: dots config list | get <pkg>.<key> | set <pkg>.<key> <value> [--repo [--commit]|--machine] | unset <pkg>.<key> | explain <pkg>.<key>
 
@@ -74,6 +74,8 @@ Usage: dots questions
 Usage: dots show <address> [--effective]
 
 Usage: dots override list | edit <address> [--machine] | diff <address>
+
+Usage: dots edit <target> [--kind <kind>] [--machine] [--write --expect <sha|none>]
 
 Usage: dots skill install [<name>...] [--agent <id>...] | list
 

@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use serde_json::Value;
+
 use dots_testkit::Golden;
 
 pub fn golden() -> Golden {
@@ -50,6 +52,7 @@ pub const VALID_INVOCATIONS: &[&[&str]] = &[
     &["questions"],
     &["show", "pkg:fd", "--effective"],
     &["override", "edit", "pkg:fd", "--machine"],
+    &["edit", "pkg:fd", "--machine"],
     &["skill", "install", "--agent", "claude"],
     &["lint"],
     &["lock", "--fix"],
@@ -80,6 +83,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "lock",
     "show",
     "override",
+    "edit",
     "migrate",
     "adopt",
     "todo",
@@ -105,4 +109,42 @@ pub fn stub_invocations() -> impl Iterator<Item = &'static &'static [&'static st
     VALID_INVOCATIONS
         .iter()
         .filter(|i| !IMPLEMENTED.contains(&i[0]))
+}
+
+/// Resolves `$ref`s to the other schema files from `schemas/`.
+struct SchemaDir;
+
+impl jsonschema::Retrieve for SchemaDir {
+    fn retrieve(
+        &self,
+        uri: &jsonschema::Uri<String>,
+    ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+        let name = uri.path().as_str().rsplit('/').next().unwrap_or_default();
+        let path = schemas_dir().join(name);
+        Ok(serde_json::from_str(&std::fs::read_to_string(path)?)?)
+    }
+}
+
+fn schemas_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas")
+}
+
+pub fn events_validator() -> jsonschema::Validator {
+    let text = std::fs::read_to_string(schemas_dir().join("dots-events.schema.json")).unwrap();
+    let schema: Value = serde_json::from_str(&text).unwrap();
+    jsonschema::options()
+        .with_retriever(SchemaDir)
+        .build(&schema)
+        .unwrap()
+}
+
+/// Every line of `text` must be valid against `schemas/dots-events.schema.json`.
+pub fn validate_lines(text: &str) {
+    let v = events_validator();
+    for l in text.lines() {
+        let doc: Value = serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}"));
+        if let Err(e) = v.validate(&doc) {
+            panic!("{e}: {l}");
+        }
+    }
 }

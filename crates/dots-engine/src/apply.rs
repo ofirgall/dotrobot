@@ -517,8 +517,7 @@ fn run_batch(
             // Only an install can be confirmed by presence: an upgrade leaves the package
             // installed whether or not it went through.
             let present: BTreeSet<String> = if action.kind == dots_providers::OpKind::Install {
-                provider
-                    .installed(ctx)
+                with_line_sink(None, || provider.installed(ctx))
                     .map(|m| {
                         action
                             .ops
@@ -586,7 +585,8 @@ fn run_batch(
         actions.push(out);
     }
     let installed_after = if actions.iter().any(|a| a.ok) {
-        provider.installed(ctx).ok()
+        // A question, not the step's output: keep it out of the live output lines.
+        with_line_sink(None, || provider.installed(ctx).ok())
     } else {
         None
     };

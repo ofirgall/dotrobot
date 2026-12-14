@@ -25,6 +25,7 @@ Editing a dotfile source today means knowing where it lives in the repo and open
   - files over 1 MiB (`edit-too-large`)
   - unknown targets (`edit-unknown-target`, with "did you mean")
   - ambiguous targets (`edit-ambiguous-target`, naming the `--kind` choices)
+  - override and todo targets while the repo does not load (`edit-repo-broken`). Package, file, bundle and `machine` targets still resolve from the folders, so the file that breaks the repo can be fixed
 
 Nothing is **BREAKING**: a new command, and `override edit` is unchanged.
 

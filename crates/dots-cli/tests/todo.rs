@@ -42,6 +42,8 @@
 //! A script package is "installed" while `$HOME/<name>.ver` exists.
 #![cfg_attr(not(unix), allow(dead_code, unused_imports))] // helpers of unix-only tests
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -536,4 +538,34 @@ fn a_group_action_shows_a_logout_badge_and_dots_never_runs_usermod() {
     write(&b.home.join("groups"), "staff dialout\n");
     run(&b, &["todo", "check"]);
     assert_eq!(statuses(&todo(&b))[0].1, "auto");
+}
+
+#[test]
+fn todo_check_events_emit_check_done_per_action() {
+    let b = sandbox("");
+    install_k(&b);
+    manual(&b, "ok", "title: A\ncheck: 'test -f $HOME/granted'");
+    manual(&b, "no", "title: B\ncheck: 'test -f $HOME/never'");
+    write(&b.home.join("granted"), "");
+    let o = run(&b, &["todo", "check", "--events"]);
+    common::validate_lines(&o.stdout);
+    let l: Vec<Value> = o
+        .stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(l.first().unwrap()["event"], "started", "{}", o.stdout);
+    assert_eq!(l.last().unwrap()["event"], "result");
+    let checks: Vec<&Value> = l.iter().filter(|v| v["event"] == "check-done").collect();
+    assert_eq!(checks.len(), 2, "{}", o.stdout);
+    let res = |id: &str| {
+        checks
+            .iter()
+            .find(|v| v["id"] == id)
+            .unwrap_or_else(|| panic!("{id}"))["result"]
+            .clone()
+    };
+    assert_eq!(res("k/ok"), "closed");
+    assert_eq!(res("k/no"), "not-yet");
+    assert_eq!(l.last().unwrap()["report"]["schema"], "dots/todo@1");
 }
