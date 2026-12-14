@@ -308,6 +308,11 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 - Message: the plan was not confirmed, so nothing was changed
 - Hint: Re-run and answer yes, or pass `--yes`.
 
+## `interrupted`
+
+- Message: interrupted by a second signal; the run was cut short
+- Hint: Check the state with `dots status`, then re-run the command.
+
 ## `lock-busy`
 
 - Message: another dots run holds the lock (pid {pid})

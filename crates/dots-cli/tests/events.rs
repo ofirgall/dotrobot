@@ -577,3 +577,101 @@ fn the_result_report_equals_the_json_document() {
     }
     assert_eq!(doc, report);
 }
+
+// ---- task group 5: interrupt and consumer loss -----------------------------------------------
+
+#[cfg(unix)]
+mod unix {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+
+    fn slow_box() -> Box_ {
+        sandbox(&[(
+            "slow",
+            "",
+            "touch $HOME/marker; sleep 5; touch $HOME/slow.installed",
+        )])
+    }
+
+    fn sigint(pid: u32) {
+        let st = Command::new("kill")
+            .args(["-INT", &pid.to_string()])
+            .status()
+            .unwrap();
+        assert!(st.success());
+    }
+
+    fn spawn_apply(b: &Box_) -> std::process::Child {
+        cmd(b, &["apply", "--events", "--yes"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    fn finish(child: std::process::Child) -> (Vec<Value>, i32) {
+        let o = child.wait_with_output().unwrap();
+        let out = Out {
+            stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+            stderr: String::new(),
+            code: o.status.code().unwrap_or(-1),
+        };
+        (events(&out), out.code)
+    }
+
+    #[test]
+    fn one_sigint_ends_with_a_result_of_exit_130() {
+        let b = slow_box();
+        let child = spawn_apply(&b);
+        wait_for(&b.home.join("marker"));
+        sigint(child.id());
+        let (l, code) = finish(child);
+        assert_eq!(l[0]["event"], "started");
+        let last = l.last().unwrap();
+        assert_eq!(last["event"], "result", "{l:?}");
+        assert_eq!(last["exit"], 130);
+        assert_eq!(code, 130);
+    }
+
+    #[test]
+    fn two_sigints_end_with_a_valid_result_of_exit_130() {
+        let b = slow_box();
+        let child = spawn_apply(&b);
+        wait_for(&b.home.join("marker"));
+        sigint(child.id());
+        std::thread::sleep(Duration::from_millis(150));
+        sigint(child.id());
+        let (l, code) = finish(child);
+        assert_eq!(l[0]["event"], "started");
+        let last = l.last().unwrap();
+        assert_eq!(last["event"], "result", "{l:?}");
+        assert_eq!(last["exit"], 130);
+        assert_eq!(code, 130);
+        assert_eq!(last["report"]["ok"], false);
+        assert_eq!(last["report"]["errors"][0]["code"], "interrupted");
+        assert_eq!(last["report"]["schema"], "dots/apply@1");
+        assert_eq!(l.iter().filter(|v| v["event"] == "result").count(), 1);
+    }
+
+    #[test]
+    fn a_closed_stdout_pipe_lets_the_run_complete() {
+        let b = sandbox(&[(
+            "late",
+            "",
+            "touch $HOME/go; sleep 1; touch $HOME/late.installed",
+        )]);
+        let mut child = spawn_apply(&b);
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut first = String::new();
+        out.read_line(&mut first).unwrap();
+        assert!(first.contains("\"started\""), "{first}");
+        drop(out);
+        let st = child.wait().unwrap();
+        assert!(st.code().is_some(), "killed by a signal: {st:?}");
+        assert!(b.home.join("late.installed").exists());
+        // The run log is still written.
+        let log = normalized_log(&b.home);
+        assert!(!log.is_empty());
+    }
+}

@@ -452,6 +452,10 @@ pub fn on_interrupt() {
     {
         return;
     }
+    // `ctrlc` runs this on its own thread, so the stream's mutex can be taken here.
+    if let Some(stream) = crate::events::global() {
+        stream.interrupted();
+    }
     // No unwinding on exit: leave no half-drawn live region or spinner line behind.
     dots_ui::clear_on_exit();
     std::process::exit(ExitCode::Interrupted.code());

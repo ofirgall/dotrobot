@@ -31,6 +31,8 @@ pub struct EventStream {
     out: Mutex<Option<Writer>>,
     started: AtomicBool,
     resulted: AtomicBool,
+    /// The command named by `started`, for the schema of an interrupt's minimal report.
+    command: Mutex<Option<String>>,
 }
 
 impl EventStream {
@@ -45,6 +47,7 @@ impl EventStream {
             out: Mutex::new(Some(out)),
             started: AtomicBool::new(false),
             resulted: AtomicBool::new(false),
+            command: Mutex::new(None),
         }
     }
 
@@ -97,6 +100,7 @@ impl EventStream {
         if self.started.swap(true, Ordering::SeqCst) {
             return;
         }
+        *self.command.lock().unwrap_or_else(|e| e.into_inner()) = Some(command.to_string());
         self.emit(
             "started",
             json!({
@@ -115,6 +119,57 @@ impl EventStream {
             return;
         }
         self.emit("result", json!({ "report": report, "exit": exit }));
+    }
+
+    /// The second SIGINT: end the stream with a minimal `result` (error `interrupted`, exit 130)
+    /// if none was written yet, and a `started` before it if none was. Called from the `ctrlc`
+    /// handler thread (never from a raw signal context), so taking the mutex is allowed; but
+    /// the thread that runs the command may be blocked in a write to a full pipe while holding
+    /// it, so the lock is only tried for a short while. Failing to get it means the consumer is
+    /// not reading, and the process exits without a line rather than hang.
+    pub fn interrupted(&self) {
+        let deadline = Instant::now() + std::time::Duration::from_millis(500);
+        let mut guard = loop {
+            match self.out.try_lock() {
+                Ok(g) => break g,
+                Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(std::sync::TryLockError::WouldBlock) => return,
+            }
+        };
+        let command = self
+            .command
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let command = command.unwrap_or_else(|| "apply".to_string());
+        if !self.started.swap(true, Ordering::SeqCst) {
+            let text = self.line(
+                "started",
+                json!({
+                    "schema": SCHEMA,
+                    "command": command,
+                    "run_id": null,
+                    "dots_version": env!("CARGO_PKG_VERSION"),
+                }),
+            );
+            Self::write(&mut guard, &text);
+        }
+        if self.resulted.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let report = dots_core::Report::failure(
+            &command,
+            dots_core::ExitCode::Interrupted,
+            vec![dots_core::Diagnostic::from_code("interrupted", &[])],
+        );
+        let text = self.line(
+            "result",
+            json!({ "report": report.envelope(), "exit": dots_core::ExitCode::Interrupted.code() }),
+        );
+        Self::write(&mut guard, &text);
     }
 
     /// A step's output line as an `output` event, cleaned (see [`clean_line`]).

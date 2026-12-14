@@ -60,12 +60,13 @@ See proposal.md for motivation, and `specs/run-events/spec.md` for the event cat
 - `Context`/`GlobalOptions` gets `events: bool`. Setting it forces `no_input = true` and `quiet = true` (stderr), and makes the final printer write `{"event":"result",...}` instead of the plain JSON document. The `Report` value itself is unchanged.
 - Usage errors: `app.rs` already detects `--json` in the raw argv to format usage errors as JSON. It does the same for `--events`, printing `started` (command from argv, `run_id: null`) and then a `result` line.
 - `restore`: `started`, then `result`.
-- `todo check`: `check_all` takes an `on_checked: &dyn Fn(&str, CheckResult)` (a no-op for the existing callers), and `EventStream` emits `check-done`.
+- `todo check`: `check_all` takes an `on_checked: &dyn Fn(&str, CheckResult)` (a no-op for the existing callers), and `EventStream` emits `check-done`. `todo::check` writes `started` itself before the first check, as `apply_inner` does once it has a run id, so `started` precedes every `check-done`; the final printer writes `started` only for commands that never did (`restore`, early failures).
 
 ### D4. Interrupt
 
 - First SIGINT: unchanged engine behavior. The run ends with `Status::Interrupted`, and the normal `result` line has exit 130.
-- Second SIGINT: `on_interrupt` checks a process-wide `EVENTS: OnceLock<Arc<EventStream>>`. If it's set, it writes a minimal `result` (`{"schema":"dots/<command>@1","ok":false,"data":{},"warnings":[],"errors":[{"code":"interrupted",...}]}`, `exit: 130`) under the stream's mutex, then exits 130. The mutex prevents interleaving with a half-written line.
+- Second SIGINT: `on_interrupt` checks a process-wide `EVENTS: OnceLock<Arc<EventStream>>`. If it's set, it writes a minimal `result` (`{"schema":"dots/<command>@1","ok":false,"data":{},"warnings":[],"errors":[{"code":"interrupted",...}]}`, `exit: 130`) under the stream's mutex, then exits 130. The mutex prevents interleaving with a half-written line. `on_interrupt` runs on the `ctrlc` handler thread, not in a signal context, so it may lock.
+- The handler tries the mutex for at most 500 ms. The only way to miss that is a writer blocked on a full pipe, which means the consumer stopped reading; the handler then exits 130 without the line rather than hang the process. A consumer that reads gets the line. If a `result` was already written, nothing more is written; if `started` was not, it is written first (`run_id` null).
 
 ### D5. Schema
 

@@ -23,13 +23,13 @@
 
 ## 4. Other commands
 
-- [ ] 4.1 `restore --events`: `started` and `result`. Verify with a test against a fixture backup
-- [ ] 4.2 `todo check --events`: an `on_checked` callback through `check_all` (a no-op for existing callers) emitting `check-done` with `closed`, `reopened` or `not-yet`. Verify with a test on two checked actions
+- [x] 4.1 `restore --events`: `started` and `result`. Verify with a test against a fixture backup
+- [x] 4.2 `todo check --events`: an `on_checked` callback through `check_all` (a no-op for existing callers) emitting `check-done` with `closed`, `reopened` or `not-yet`. Verify with a test on two checked actions
 
 ## 5. Interrupt and consumer loss
 
-- [ ] 5.1 First SIGINT ends with `result` exit 130, and a second SIGINT writes a minimal `result` (`interrupted`, exit 130) under the stream mutex before exiting. Verify with a process test on a slow fake provider sending one and then two signals
-- [ ] 5.2 A closed stdout pipe lets the run complete with its journal written, and verify with a test that closes the reader after `started`
+- [x] 5.1 First SIGINT ends with `result` exit 130, and a second SIGINT writes a minimal `result` (`interrupted`, exit 130) under the stream mutex before exiting. Verify with a process test on a slow fake provider sending one and then two signals
+- [x] 5.2 A closed stdout pipe lets the run complete with its journal written, and verify with a test that closes the reader after `started`
 
 ## 6. Schema and docs
 
