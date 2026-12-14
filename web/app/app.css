@@ -118,3 +118,6 @@ button.default { border-color: var(--accent); }
 .inline-error { color: var(--err); margin: 0; width: 100%; }
 .body { margin-top: 12px; }
 .diff-changed { background: rgb(200 150 0 / 0.12); }
+.reason { font-size: 12px; }
+.change pre { margin: 2px 0 8px; white-space: pre-wrap; }
+.change { list-style: none; }

@@ -21,15 +21,15 @@
 
 ## 4. History
 
-- [ ] 4.1 `panels/history/`: runs newest first with time, command, changes and failures, and the `attention` function. Verify with an app test on a canned `log` report
-- [ ] 4.2 Run page `/history/<run>`: its changes from `entries[]`, failed first. Verify with a canned run that has 5 changes and 2 failures
-- [ ] 4.3 "Undo this run": a confirmation naming the run and its change count, "no" default, then `restore <run>`. Verify with app tests for confirm and cancel
+- [x] 4.1 `panels/history/`: runs newest first with time, command, changes and failures, and the `attention` function. Verify with an app test on a canned `log` report
+- [x] 4.2 Run page `/history/<run>`: its changes from `entries[]`, failed first. Verify with a canned run that has 5 changes and 2 failures
+- [x] 4.3 "Undo this run": a confirmation naming the run and its change count, "no" default, then `restore <run>`. Verify with app tests for confirm and cancel
 
 ## 5. Overrides
 
-- [ ] 5.1 `panels/overrides/`: scope, address, and stale/redundant marks with the lint message (from `lint`), plus the `attention` function. Verify with app tests on canned `override list` and `lint` reports
-- [ ] 5.2 Details: before and after values with the file and line (`show <address> --effective`), and Diff via `override diff <address>` in the diff viewer. Verify with an app test on canned reports
-- [ ] 5.3 Edit via `openEditor(<address>)`, and verify the stub message shows before `web-editor` lands
+- [x] 5.1 `panels/overrides/`: scope, address, and stale/redundant marks with the lint message (from `lint`), plus the `attention` function. Verify with app tests on canned `override list` and `lint` reports
+- [x] 5.2 Details: before and after values with the file and line (`show <address> --effective`), and Diff via `override diff <address>` in the diff viewer. Verify with an app test on canned reports
+- [x] 5.3 Edit via `openEditor(<address>)`, and verify the stub message shows before `web-editor` lands
 
 ## 6. Integration
 
