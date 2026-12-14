@@ -23,6 +23,8 @@ await bundle({
   plugins: [solidPlugin],
   minify: true,
   splitting: true,
+  // Absolute asset URLs: deep links such as /todo/k/perm load index.html from a nested path.
+  publicPath: "/",
 });
 
 await bundle({

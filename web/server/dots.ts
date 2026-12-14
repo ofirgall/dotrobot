@@ -15,6 +15,12 @@ export type Pattern = {
   valueFlags?: string[];
   min?: number;
   max?: number;
+  /** Every positional must match this. */
+  positional?: RegExp;
+  /** Flags that must all be present. */
+  required?: string[];
+  /** Longest allowed value of a value-flag. */
+  valueMax?: number;
 };
 
 const MANY = 100;
@@ -43,7 +49,19 @@ export const QUERY_ALLOWLIST: Pattern[] = [
 ];
 
 /** Commands the run API may run. Each later change adds its entries here. */
-export const RUN_ALLOWLIST: Pattern[] = [{ cmd: ["todo", "done"], min: 1, max: 1 }];
+export const RUN_ALLOWLIST: Pattern[] = [
+  { cmd: ["todo", "done"], min: 1, max: 1 },
+  // web-activity-panels
+  // `--note` text starting with `-` is refused (it reads as a flag); accepted limitation.
+  { cmd: ["todo", "done"], valueFlags: ["--note"], valueMax: 2000, min: 1, max: 1 },
+  { cmd: ["todo", "skip"], min: 1, max: 1 },
+  { cmd: ["todo", "reopen"], min: 1, max: 1 },
+  { cmd: ["todo", "check"] },
+  // An absolute or home-relative destination without `..` segments; no --layer/--as-patch/--machine.
+  { cmd: ["adopt"], min: 1, max: 1, positional: /^(?:\/|~\/)(?!(?:.*\/)?\.\.(?:\/|$))/ },
+  { cmd: ["apply"], flags: ["--files-only", "--yes"], required: ["--files-only", "--yes"], min: 1, max: 1 },
+  { cmd: ["restore"], min: 1, max: 1, positional: /^r-[0-9a-f]{1,16}$/ },
+];
 
 /** Commands that accept `--refresh` (cli.rs). */
 const REFRESHABLE = new Set(["status", "outdated", "which", "bins", "doctor"]);
@@ -58,12 +76,15 @@ export function matches(p: Pattern, argv: string[]): boolean {
       if (p.valueFlags?.includes(a)) {
         const v = argv[++i];
         if (v === undefined || v.startsWith("-")) return false;
+        if (p.valueMax !== undefined && v.length > p.valueMax) return false;
         continue;
       }
       return false;
     }
+    if (p.positional && !p.positional.test(a)) return false;
     positionals++;
   }
+  if (p.required?.some((f) => !argv.includes(f))) return false;
   return positionals >= (p.min ?? 0) && positionals <= (p.max ?? 0);
 }
 
