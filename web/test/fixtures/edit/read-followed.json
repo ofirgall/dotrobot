@@ -1,0 +1,16 @@
+{
+  "data": {
+    "content": "schema = 1\nname = \"shell\"\n",
+    "exists": true,
+    "kind": "package",
+    "language": "toml",
+    "path": "/tmp/dots-fixture/home/.local/share/dots/upstreams/friend/d9660b6325d7731692025d46fdc544edc6007ac6/packages/shell/package.toml",
+    "read_only": true,
+    "sha": "eb1cfae3dbeb96fee0264bf7d17a4cec0217a457c06bd588899d1545eae73f0c",
+    "target": "shell"
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/edit@1",
+  "warnings": []
+}

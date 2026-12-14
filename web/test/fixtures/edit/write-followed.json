@@ -1,0 +1,14 @@
+{
+  "data": {},
+  "errors": [
+    {
+      "code": "edit-followed-item",
+      "hint": "Run `dots edit pkg:shell` instead; an override changes it without touching the upstream.",
+      "message": "`shell` comes from a followed upstream and cannot be edited here",
+      "provenance": []
+    }
+  ],
+  "ok": false,
+  "schema": "dots/edit@1",
+  "warnings": []
+}

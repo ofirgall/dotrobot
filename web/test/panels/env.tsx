@@ -35,8 +35,9 @@ export async function install() {
   const { delegateEvents } = await import("solid-js/web");
   delegateEvents(["click", "input", "keydown"]);
   globalThis.fetch = (async (url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body));
     const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
+    if (url.endsWith("/api/health")) return json({ version: "test", dots: "dots", editDefault: "here" });
+    const body = JSON.parse(String(init.body));
     if (url.endsWith("/api/run")) {
       env.runs.push(body.argv);
       const runId = `run${++counter}`;
@@ -49,7 +50,7 @@ export async function install() {
     }
     if (url.endsWith("/api/edit/open")) {
       env.edits.push(body);
-      return json({ code: "edit-not-available", message: "no" }, 501);
+      return json({ path: "/p/file", created: false });
     }
     const argv = body.argv as string[];
     env.queries.push(argv);

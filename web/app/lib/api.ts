@@ -6,7 +6,8 @@ import { createStore, reconcile } from "solid-js/store";
 import { getToken } from "./token.ts";
 import { initialRunState, reduceRun, type RunState } from "../runs/model.ts";
 import { usesEvents } from "../runs/events-argv.ts";
-import type { ActiveRun, ClientMsg, QueryResponse, Report, RunStopped, RunSummary, ServerMsg } from "./wire.ts";
+import { editHref } from "../edit/target.ts";
+import type { ActiveRun, ClientMsg, EditAnswer, EditKind, EditOpened, Health, QueryResponse, Report, RunStopped, RunSummary, ServerMsg } from "./wire.ts";
 
 /** A query answer: the server's `QueryResponse` with the report typed (`StatusReport`, ...). */
 export type Answer<R extends Report = Report> = Omit<QueryResponse, "report"> & { report: R };
@@ -147,6 +148,13 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
   const ownEvents = new Set<string>();
   const startListeners = new Set<(runId: string, argv: string[]) => void>();
   let socketOpen = false;
+  const [editDefault, setEditDefault] = createSignal<"here" | "external">();
+  let editDefaultLoad: Promise<"here" | "external"> | undefined;
+  let navigate: ((to: string) => void) | undefined;
+  const invalidateListeners = new Set<() => void>();
+  const notifyInvalidated = () => {
+    for (const fn of [...invalidateListeners]) fn();
+  };
   let socket: WebSocketLike | undefined;
   let reconnectTimer: unknown;
   let attempt = 0;
@@ -355,19 +363,50 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
     return () => startListeners.delete(cb);
   }
 
-  /**
-   * Open an editor on a `dots edit` target (design D8). Today the server answers 501, which shows
-   * "Editing is not available yet" in the command bar and writes nothing.
-   */
-  async function openEditor(target: EditTarget, mode: "here" | "external" = "here"): Promise<void> {
-    try {
-      await post("/api/edit/open", { target, mode });
-    } catch (e) {
-      if (e instanceof ApiFailure && e.status === 501) {
-        setNotice("Editing is not available yet");
-        return;
+  /** `GET /api/health`'s `editDefault`, fetched once; "here" when the server cannot say. */
+  function loadEditDefault(): Promise<"here" | "external"> {
+    editDefaultLoad ??= (async () => {
+      try {
+        const res = await d.fetch("/api/health", {
+          method: "GET",
+          headers: { authorization: `Bearer ${d.token() ?? ""}` },
+        });
+        const h = (await res.json()) as Partial<Health>;
+        const v = h.editDefault === "external" ? "external" : "here";
+        setEditDefault(v);
+        return v;
+      } catch {
+        editDefaultLoad = undefined; // try again next time
+        return "here" as const;
       }
-      throw e;
+    })();
+    return editDefaultLoad;
+  }
+
+  /** `POST /api/edit/read`: the file behind a target (`dots edit <target> --json`). */
+  const editRead = (target: EditTarget, kind?: EditKind) => post<EditAnswer>("/api/edit/read", { target, kind });
+  /** `POST /api/edit/write`: `expect` is the sha that was read, or `none`. A conflict is an answer, not a rejection. */
+  const editWrite = (target: EditTarget, content: string, expect: string, kind?: EditKind) =>
+    post<EditAnswer>("/api/edit/write", { target, content, expect, kind });
+
+  /**
+   * Open an editor on a `dots edit` target (design D8, web-editor E1). `mode` undefined takes the
+   * server's default (`[web] edit`, from `/api/health`). "here" goes to `/edit/<target>`;
+   * "external" asks the server to start the editor, and the command bar says how it went.
+   */
+  async function openEditor(target: EditTarget, mode?: "here" | "external"): Promise<void> {
+    const m = mode ?? (await loadEditDefault());
+    if (m === "here") {
+      const href = editHref(target);
+      if (navigate) navigate(href);
+      else globalThis.location.assign(href);
+      return;
+    }
+    try {
+      const r = await post<EditOpened>("/api/edit/open", { target });
+      setNotice(`Opened ${r.path} in the editor`);
+    } catch (e) {
+      setNotice(e instanceof ApiFailure ? e.message || e.code : String(e));
     }
   }
 
@@ -378,6 +417,7 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
         break;
       case "invalidate":
         invalidate(msg.keys);
+        notifyInvalidated();
         break;
       case "run":
         slot(msg.runId).set(reduceRun(slot(msg.runId).get(), msg));
@@ -423,6 +463,7 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
           if (e.users > 0) void load(e);
           else e.dirty = true;
         }
+        notifyInvalidated();
       }
     };
     ws.onmessage = (ev) => {
@@ -460,6 +501,20 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
     attach,
     onOwnRunStarted,
     openEditor,
+    editRead,
+    editWrite,
+    /** The server's `[web] edit` default once known (after the first `openEditor` without a mode, or `loadEditDefault()`). */
+    editDefault: editDefault as Accessor<"here" | "external" | undefined>,
+    loadEditDefault,
+    /** The Shell registers the router's navigate function here; `openEditor(_, "here")` uses it. */
+    setNavigate(fn: ((to: string) => void) | undefined) {
+      navigate = fn;
+    },
+    /** `fn` runs on every `invalidate` message and after a reconnect. Returns the unsubscribe. */
+    onInvalidate(fn: () => void): () => void {
+      invalidateListeners.add(fn);
+      return () => invalidateListeners.delete(fn);
+    },
     /** Connect `/ws` (and reconnect with backoff). Call once. */
     start() {
       if (!stopped) return;
@@ -477,7 +532,7 @@ export function createClient(overrides: Partial<ClientDeps> = {}) {
     connection: connection as Accessor<Connection>,
     serverVersion: serverVersion as Accessor<string | undefined>,
     lastRun: lastRun as Accessor<RunRecord | undefined>,
-    /** A short message for the command bar ("Editing is not available yet", "An action is already running."). */
+    /** A short message for the command bar ("An action is already running."). */
     notice: notice as Accessor<string | undefined>,
     dismissNotice: () => setNotice(undefined),
   };
@@ -522,8 +577,9 @@ export const run: (argv: readonly string[]) => Promise<Finished> = client.run;
  *
  *     openEditor(target: EditTarget, mode?: "here" | "external"): Promise<void>
  *
- * While the server answers 501 `edit-not-available` the command bar says "Editing is not
- * available yet" and nothing is written.
+ * With no `mode` the server's `[web] edit` decides (fallback "here"). "here" opens `/edit/<target>`
+ * in the page; "external" starts the configured editor, and the command bar shows the result or
+ * the server's error.
  */
 export const openEditor: (target: EditTarget, mode?: "here" | "external") => Promise<void> = client.openEditor;
 

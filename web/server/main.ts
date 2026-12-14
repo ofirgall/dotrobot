@@ -5,7 +5,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import type { ClientMsg, Health, QueryRequest, RunRequest, ServerMsg } from "../app/lib/wire.ts";
 import { QueryCache, QueryError } from "./cache.ts";
 import { allowed, Dots, QUERY_ALLOWLIST, RUN_ALLOWLIST } from "./dots.ts";
-import { EDIT_PATHS, editHandler } from "./edit.ts";
+import { Edit, EDIT_PATHS } from "./edit.ts";
 import { type Executor, routedExecutor, Runs, type RunsOptions } from "./runs.ts";
 import {
   apiError,
@@ -13,7 +13,9 @@ import {
   checkBearer,
   checkHostAndOrigin,
   htmlHeaders,
+  injectNonce,
   json,
+  newNonce,
   wsProtocol,
 } from "./security.ts";
 import { startWatch, type WatchOptions } from "./watch.ts";
@@ -41,6 +43,14 @@ export type ServerOptions = {
   batchMs?: number;
   /** Run log and stop tuning (tests shorten the 10 s SIGTERM delay). */
   runs?: RunsOptions;
+  /** What the Edit button does by default (`ui.toml` `[web] edit`; default here). */
+  editDefault?: "here" | "external";
+  /** `ui.toml` `[web] editor`: the external editor command line. */
+  editor?: string;
+  /** Replaces the per-OS default editor command (tests). */
+  defaultEditor?: string[];
+  /** Grace period for a spawned editor to fail, in ms (default 1000). */
+  editorGraceMs?: number;
 };
 
 export class ServerError extends Error {
@@ -75,12 +85,24 @@ export async function createServer(opts: ServerOptions): Promise<RunningServer> 
     opts.runs,
   );
 
+  const edit = new Edit({
+    dots,
+    editor: opts.editor,
+    defaultEditor: opts.defaultEditor,
+    editorGraceMs: opts.editorGraceMs,
+    // The watcher invalidates too; this does not rely on it.
+    onWritten: () => {
+      cache.markStale();
+      publish({ type: "invalidate", keys: "all" });
+    },
+  });
+
   const root = resolve(opts.staticRoot);
 
   async function api(req: Request, path: string): Promise<Response> {
     if (path === HEALTH_PATH) {
       if (req.method !== "GET") return apiError(405, "method-not-allowed");
-      const body: Health = { version: opts.version, dots: opts.dots };
+      const body: Health = { version: opts.version, dots: opts.dots, editDefault: opts.editDefault ?? "here" };
       return json(200, body);
     }
     // Runs: GET /api/runs/active, GET /api/runs/<id>, POST /api/run/<id>/stop (web-runs R3, R4).
@@ -106,7 +128,7 @@ export async function createServer(opts: ServerOptions): Promise<RunningServer> 
     const isRun = path === "/api/run";
     if (!isQuery && !isRun && !EDIT_PATHS.includes(path)) return apiError(404, "not-found");
     if (req.method !== "POST") return apiError(405, "method-not-allowed");
-    if (EDIT_PATHS.includes(path)) return editHandler();
+    if (EDIT_PATHS.includes(path)) return edit.handle(req, path);
 
     let body: unknown;
     try {
@@ -132,6 +154,12 @@ export async function createServer(opts: ServerOptions): Promise<RunningServer> 
     return "busy" in started ? json(409, { code: "busy", runId: started.busy }) : json(200, started);
   }
 
+  /** An HTML page with a fresh style nonce in its CSP and in `<meta name="csp-nonce">` (E6). */
+  async function html(file: string): Promise<Response> {
+    const nonce = newNonce();
+    return new Response(injectNonce(await Bun.file(file).text(), nonce), { headers: htmlHeaders(port, nonce) });
+  }
+
   async function staticFile(pathname: string): Promise<Response> {
     let rel: string;
     try {
@@ -146,12 +174,10 @@ export async function createServer(opts: ServerOptions): Promise<RunningServer> 
     const last = rel.split("/").pop() ?? "";
     if (isFile) {
       const f = Bun.file(file);
-      return new Response(f, {
-        headers: f.type.startsWith("text/html") ? htmlHeaders(port) : baseHeaders,
-      });
+      return f.type.startsWith("text/html") ? html(file) : new Response(f, { headers: baseHeaders });
     }
     // Deep links (/packages, /packages/foo) get the app; missing assets stay 404.
-    if (!last.includes(".")) return new Response(Bun.file(join(root, "index.html")), { headers: htmlHeaders(port) });
+    if (!last.includes(".")) return html(join(root, "index.html"));
     return apiError(404, "not-found");
   }
 
@@ -276,6 +302,8 @@ type Args = {
   tokenFd: boolean;
   tokenEnv?: string;
   open: boolean;
+  editDefault?: "here" | "external";
+  editor?: string;
   base: string[];
 };
 
@@ -299,6 +327,13 @@ export function parseArgs(argv: string[]): Args {
       case "--token-fd": value(); a.tokenFd = true; break;
       case "--token-env": a.tokenEnv = value(); break;
       case "--open": a.open = true; break;
+      case "--edit-default": {
+        const v = value();
+        if (v !== "here" && v !== "external") throw new Error("--edit-default must be here or external");
+        a.editDefault = v;
+        break;
+      }
+      case "--editor": a.editor = value(); break;
       default: throw new Error(`unknown argument ${flag}`);
     }
   }
@@ -364,6 +399,8 @@ export async function main(argv: string[]): Promise<void> {
       base: a.base,
       record: a.record,
       staticRoot,
+      editDefault: a.editDefault,
+      editor: a.editor,
     });
   } catch (e) {
     const err = e as { code?: string; message: string };

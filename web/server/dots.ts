@@ -82,6 +82,52 @@ export const RUN_ALLOWLIST: Pattern[] = [
   // --- end web-runs ---
 ];
 
+/** The kinds `dots edit --kind` takes. */
+export const EDIT_KINDS = ["package", "file", "bundle", "override", "todo", "machine"] as const;
+
+/**
+ * The `dots edit` shapes the server builds for `/api/edit/*` (the client never sends argv).
+ * `--json` is not listed: `Dots.command` appends it. A write always carries `--expect`.
+ */
+export const EDIT_READ: Pattern = { cmd: ["edit"], valueFlags: ["--kind"], min: 1, max: 1 };
+export const EDIT_WRITE: Pattern = { cmd: ["edit"], flags: ["--write"], valueFlags: ["--kind", "--expect"], min: 1, max: 1 };
+export const EDIT_ALLOWLIST: Pattern[] = [EDIT_READ, EDIT_WRITE];
+
+/** Target grammar: a string, no leading `-`, no NUL, at most 512 bytes. */
+export function validTarget(t: unknown): t is string {
+  return (
+    typeof t === "string" &&
+    t.length > 0 &&
+    !t.startsWith("-") &&
+    !t.includes("\0") &&
+    Buffer.byteLength(t) <= 512
+  );
+}
+
+/** `--expect` takes the 64-hex sha or `none`. */
+export function validExpect(e: unknown): e is string {
+  return typeof e === "string" && (e === "none" || /^[0-9a-f]{64}$/.test(e));
+}
+
+/**
+ * Whether an `edit` argv is one the server may run: it matches a pattern, the target obeys the
+ * grammar, `--kind` is a known kind, and `--write` and `--expect <sha|none>` come together.
+ */
+export function editAllowed(argv: unknown): argv is string[] {
+  if (!allowed(EDIT_ALLOWLIST, argv)) return false;
+  const a = argv as string[];
+  const value = (flag: string) => {
+    const i = a.indexOf(flag, 2);
+    return i < 0 ? undefined : a[i + 1];
+  };
+  if (!validTarget(a[1])) return false;
+  const kind = value("--kind");
+  if (kind !== undefined && !(EDIT_KINDS as readonly string[]).includes(kind)) return false;
+  const write = a.includes("--write", 2);
+  const expect = value("--expect");
+  return write ? validExpect(expect) : expect === undefined;
+}
+
 /** Commands that accept `--refresh` (cli.rs). */
 const REFRESHABLE = new Set(["status", "outdated", "which", "bins", "doctor"]);
 
@@ -157,9 +203,13 @@ export class Dots {
     return [this.exe, ...argv, "--events", "--color", "never", ...this.base];
   }
 
-  /** Run one child (never through a shell) and return its exit code and stdout. */
-  async exec(argv: string[]): Promise<{ exit: number; stdout: string }> {
-    const proc = Bun.spawn(this.command(argv), { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  /** Run one child (never through a shell), with `stdin` content when given, and return its exit code and stdout. */
+  async exec(argv: string[], stdin?: string): Promise<{ exit: number; stdout: string }> {
+    const proc = Bun.spawn(this.command(argv), {
+      stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
+      stdout: "pipe",
+      stderr: "ignore",
+    });
     const [stdout, exit] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
     return { exit, stdout };
   }

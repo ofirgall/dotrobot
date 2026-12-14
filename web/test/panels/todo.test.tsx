@@ -167,11 +167,12 @@ describe("todo panel", () => {
     dispose();
   });
 
-  test("Edit calls the editor entry point; 501 says it is not available yet", async () => {
-    const { root, dispose } = await mount("/todo/karabiner/login");
+  test("Edit calls the editor entry point: the page editor opens it (web-editor)", async () => {
+    const { root, history, dispose } = await mount("/todo/karabiner/login");
     await click(button(root, "Edit"));
-    expect(env.edits).toEqual([{ target: "karabiner/login", mode: "here" }] as any);
-    expect(root.querySelector(".command-bar")!.textContent).toContain("Editing is not available yet");
+    expect(history.get()).toBe("/edit/karabiner/login");
+    expect(env.edits).toEqual([]);
+    expect(root.textContent).not.toContain("Editing is not available yet");
     dispose();
   });
 

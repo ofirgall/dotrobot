@@ -88,11 +88,12 @@ describe("files panel", () => {
     dispose();
   });
 
-  test("Edit opens <pkg>:<src>; 501 says editing is not available yet", async () => {
-    const { root, dispose } = await mount(sel);
+  test("Edit opens <pkg>:<src>: the page editor opens it (web-editor)", async () => {
+    const { root, history, dispose } = await mount(sel);
     await click(button(root, "Edit"));
-    expect(env.edits).toEqual([{ target: "claude:files/settings.json", mode: "here" }] as any);
-    expect(root.querySelector(".command-bar")!.textContent).toContain("Editing is not available yet");
+    expect(history.get()).toBe("/edit/claude:files/settings.json");
+    expect(env.edits).toEqual([]);
+    expect(root.textContent).not.toContain("Editing is not available yet");
     dispose();
   });
 

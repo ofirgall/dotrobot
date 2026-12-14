@@ -1,0 +1,19 @@
+{
+  "data": {
+    "created": true,
+    "diagnostics": [],
+    "exists": true,
+    "kind": "file",
+    "language": "text",
+    "path": "/tmp/dots-fixture/repo/packages/term/ghostty/config/new",
+    "read_only": false,
+    "sha": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+    "target": "ghostty:config/new",
+    "valid": true,
+    "written": true
+  },
+  "errors": [],
+  "ok": true,
+  "schema": "dots/edit@1",
+  "warnings": []
+}
