@@ -16,10 +16,10 @@
 
 ## 3. Mapping the Observer
 
-- [ ] 3.1 Map `planned`, `batch_started`, `batch_finished`, `output_sink`, `files/settings/services_started`, `file_done`, `setting_done`, `service_done`, `hook_started`, `hook_done` and `shim_done` per the design table, with the step ids `batch:<n>`, `hook:<pkg>/<event>` and `file:<pkg>:<dst>`. Verify with a fake-provider test asserting the order and step ids for two concurrent batches
-- [ ] 3.2 `sudo` `prompting` from `sudo_prompt(true)`, and `sudo` `skipped` (steps, reason `not-requested`, hint `dots <command> --sudo-only`) derived from the report before `result`. Verify with a test on a plan with sudo steps and no `--with-sudo`
-- [ ] 3.3 Wire `EventStream` into `reconcile::apply_inner` through `Fanout` with `LiveProgress` (stream off), for `apply` and `upgrade`. Verify that stderr has no progress lines while `run.log` matches a run without `--events`
-- [ ] 3.4 Verify that `result.report` equals the `--json` document for the same fixture run, with run ids and durations normalized
+- [x] 3.1 Map `planned`, `batch_started`, `batch_finished`, `output_sink`, `files/settings/services_started`, `file_done`, `setting_done`, `service_done`, `hook_started`, `hook_done` and `shim_done` per the design table, with the step ids `batch:<n>`, `hook:<pkg>/<event>` and `file:<pkg>:<dst>`. Verify with a fake-provider test asserting the order and step ids for two concurrent batches
+- [x] 3.2 `sudo` `prompting` from `sudo_prompt(true)`, and `sudo` `skipped` (steps, reason `not-requested`, hint `dots <command> --sudo-only`) derived from the report before `result`. Verify with a test on a plan with sudo steps and no `--with-sudo`
+- [x] 3.3 Wire `EventStream` into `reconcile::apply_inner` through `Fanout` with `LiveProgress` (stream off), for `apply` and `upgrade`. Verify that stderr has no progress lines while `run.log` matches a run without `--events`
+- [x] 3.4 Verify that `result.report` equals the `--json` document for the same fixture run, with run ids and durations normalized
 
 ## 4. Other commands
 

@@ -5,9 +5,6 @@
 //! the interrupt handler write the last `result` line through. [`Fanout`] forwards every
 //! `Observer` callback to several observers, so the run log is still written next to the events.
 
-// The observer mapping (task group 3) uses the parts that are not wired yet.
-#![allow(dead_code)]
-
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -90,6 +87,7 @@ impl EventStream {
     }
 
     /// Whether the writer is still there (no write has failed).
+    #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.lock().is_some()
     }
@@ -157,6 +155,211 @@ pub fn clean_line(line: &str) -> (String, bool) {
     }
     s.truncate(cut);
     (s, true)
+}
+
+fn opt(f: &mut Value, key: &str, v: Option<Value>) {
+    if let Some(v) = v {
+        f[key] = v;
+    }
+}
+
+fn path_str(p: &std::path::Path) -> Value {
+    Value::String(p.display().to_string())
+}
+
+/// The `Observer` that turns every callback into an event (design D2). The `output` sinks
+/// outlive the callback, so it holds the stream by `Arc`.
+pub struct Events(pub Arc<EventStream>);
+
+impl Events {
+    fn step_id(step: StepRef<'_>) -> String {
+        match step {
+            StepRef::Batch(b) => format!("batch:{}", b.id),
+            StepRef::Hook(h) => format!("hook:{}/{}", h.package, h.event),
+        }
+    }
+}
+
+impl Observer for Events {
+    fn planned(&self, plan: &Plan) {
+        self.0.emit(
+            "planned",
+            json!({
+                "batches": plan.batches.len(),
+                "files": plan.files.len(),
+                "settings": plan.settings.len(),
+                "services": plan.services.len(),
+                "shims": plan.shims.len(),
+                "hooks": plan.hooks.len(),
+                "sudo": plan.sudo_count(),
+                "packages": plan.packages,
+            }),
+        );
+    }
+
+    fn sudo_prompt(&self, begin: bool) {
+        if begin {
+            self.0.emit(
+                "sudo",
+                json!({ "state": "prompting", "method": "terminal" }),
+            );
+        }
+    }
+
+    fn batch_started(&self, b: &Batch) {
+        self.0.emit(
+            "batch-started",
+            json!({
+                "step": Self::step_id(StepRef::Batch(b)),
+                "provider": b.provider,
+                "instance": b.instance,
+                "packages": b.packages,
+                "interactive": b.interactive,
+                "sudo": b.sudo,
+            }),
+        );
+    }
+
+    fn batch_finished(&self, b: &Batch, results: &[StepResult]) {
+        let results: Vec<Value> = results
+            .iter()
+            .map(|r| {
+                let mut v = json!({
+                    "package": r.package,
+                    "action": r.action,
+                    "from": r.from,
+                    "to": r.to,
+                    "state": r.status.as_str(),
+                    "dur_ms": r.dur_ms,
+                });
+                opt(&mut v, "error", r.error.clone().map(Value::String));
+                opt(&mut v, "log", r.log.as_deref().map(path_str));
+                v
+            })
+            .collect();
+        self.0.emit(
+            "batch-finished",
+            json!({ "step": Self::step_id(StepRef::Batch(b)), "results": results }),
+        );
+    }
+
+    fn files_started(&self, total: usize) {
+        self.0
+            .emit("phase-started", json!({ "phase": "files", "total": total }));
+    }
+
+    fn file_done(&self, r: &FileStepResult) {
+        let mut v = json!({
+            "step": format!("file:{}:{}", r.step.package, r.step.dst),
+            "package": r.step.package,
+            "dst": r.step.dst,
+            "kind": r.step.kind,
+            "ok": r.ok,
+            "dur_ms": r.dur_ms,
+        });
+        opt(&mut v, "detail", r.detail.clone().map(Value::String));
+        opt(
+            &mut v,
+            "error",
+            r.error.as_ref().and_then(|d| serde_json::to_value(d).ok()),
+        );
+        self.0.emit("file-done", v);
+    }
+
+    fn settings_started(&self, total: usize) {
+        self.0.emit(
+            "phase-started",
+            json!({ "phase": "settings", "total": total }),
+        );
+    }
+
+    fn setting_done(&self, r: &SettingStepResult) {
+        let mut v = json!({
+            "package": r.step.package,
+            "label": r.step.label,
+            "ok": r.ok,
+            "dur_ms": r.dur_ms,
+        });
+        opt(&mut v, "detail", r.detail.clone().map(Value::String));
+        self.0.emit("setting-done", v);
+    }
+
+    fn services_started(&self, total: usize) {
+        self.0.emit(
+            "phase-started",
+            json!({ "phase": "services", "total": total }),
+        );
+    }
+
+    fn service_done(&self, r: &ServiceStepResult) {
+        let mut v = json!({
+            "package": r.step.package,
+            "service": r.step.name,
+            "action": r.step.action,
+            "ok": r.ok,
+            "dur_ms": r.dur_ms,
+        });
+        opt(&mut v, "detail", r.detail.clone().map(Value::String));
+        self.0.emit("service-done", v);
+    }
+
+    fn hook_started(&self, h: &HookStep) {
+        self.0.emit(
+            "hook-started",
+            json!({
+                "step": Self::step_id(StepRef::Hook(h)),
+                "package": h.package,
+                "hook": h.event,
+            }),
+        );
+    }
+
+    fn hook_done(&self, r: &HookStepResult) {
+        let mut v = json!({
+            "step": Self::step_id(StepRef::Hook(&r.step)),
+            "package": r.step.package,
+            "hook": r.step.event,
+            "ok": r.ok,
+            "dur_ms": r.dur_ms,
+        });
+        opt(&mut v, "detail", r.detail.clone().map(Value::String));
+        opt(&mut v, "log", r.log.as_deref().map(path_str));
+        self.0.emit("hook-done", v);
+    }
+
+    fn shim_done(&self, r: &ShimStepResult) {
+        let mut v = json!({
+            "package": r.step.package,
+            "bin": r.step.bin,
+            "action": r.step.action,
+            "ok": r.ok,
+        });
+        opt(&mut v, "detail", r.detail.clone().map(Value::String));
+        self.0.emit("shim-done", v);
+    }
+
+    fn output_sink(&self, step: StepRef<'_>) -> Option<LineSink> {
+        let id = Self::step_id(step);
+        let stream = self.0.clone();
+        Some(Arc::new(move |line: &str| stream.output(&id, line)))
+    }
+}
+
+/// The `sudo` event of steps a run left alone, `None` when there were none. `hint` is the line
+/// the human summary prints.
+pub fn sudo_skipped(items: &[dots_engine::SudoItem], command: &str) -> Option<Value> {
+    if items.is_empty() {
+        return None;
+    }
+    Some(json!({
+        "state": "skipped",
+        "method": null,
+        "reason": "not-requested",
+        "steps": items.iter().map(|i| json!({
+            "name": i.name, "what": i.what, "provider": i.kind,
+        })).collect::<Vec<_>>(),
+        "hint": crate::views::sudo_only_hint(command),
+    }))
 }
 
 /// Forwards every callback to each child, in order.

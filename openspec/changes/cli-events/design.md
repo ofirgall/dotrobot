@@ -50,6 +50,8 @@ See proposal.md for motivation, and `specs/run-events/spec.md` for the event cat
 
 - `sudo_prompt(false)` emits nothing in this change. `sudo-askpass` adds a callback that carries the outcome (`authorized` / `denied` with `method`). That change also moves `skipped` from "derived from the report" to that callback; the event shape stays the same.
 - `skipped` is derived from the steps with status `skipped-sudo` in the `ApplyReport`, plus the sudo policy. `reason` is `not-requested` for a plain apply, and `hint` is the line `views.rs` already prints (`dots <command> --sudo-only`).
+- `pre_install` hooks run inside their batch: the engine reports them only through `hook_done` after the batch, so they get a `hook-done` (step `hook:<pkg>/pre_install`) and no `hook-started`, and their output lines carry the batch's step. Hooks run on their own (`post_install` and the like) get `hook-started`, `output` and `hook-done` with the same step.
+- `output` holds what the step's commands print, not the provider's read-only questions: the engine runs its post-install `installed()` check (and the presence check of a failed batch) without the line sink, so probe output such as the script provider's `__dots_installed__` marker never reaches the stream (or `run.log`).
 - Output lines: ANSI escape sequences are removed with the stripper already used for logs/TUI (`dots-tui/src/ansi.rs` logic moved or duplicated into `dots-ui`), and lines are cut at 4096 bytes.
 
 ### D3. Where `--events` is wired
