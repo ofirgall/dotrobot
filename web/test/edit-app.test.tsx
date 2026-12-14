@@ -393,6 +393,7 @@ describe("openEditor and EditButton", () => {
     await t.client.openEditor("shell", "external");
     expect(t.client.notice()).not.toContain("not available yet");
     openReply = { status: 200, body: { path: "/p/package.toml", created: false } };
+    t.client.dismissNotice();
     t.dispose();
   });
 

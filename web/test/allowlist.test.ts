@@ -66,9 +66,9 @@ describe("allowlist patterns", () => {
     expect(q(["status", 1])).toBe(false);
     expect(q(["why", "a\0b"])).toBe(false);
   });
-  test("the run allowlist is just todo done", () => {
+  test("the run allowlist stays narrow (todo done plus the web-activity-panels block)", () => {
     expect(allowed(RUN_ALLOWLIST, ["todo", "done", "t1"])).toBe(true);
-    for (const argv of [["todo", "skip", "t1"], ["apply"], ["status"], ["todo", "done"]]) {
+    for (const argv of [["apply"], ["status"], ["todo", "done"], ["remove", "x"]]) {
       expect(allowed(RUN_ALLOWLIST, argv)).toBe(false);
     }
   });

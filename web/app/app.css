@@ -101,7 +101,7 @@ button.default { border-color: var(--accent); }
 .edit .editor-host { border: 1px solid var(--line); border-radius: 6px; min-height: 240px; margin: 8px 0; }
 .edit .editor-host .cm-editor { min-height: 240px; max-height: 70vh; background: var(--bg); color: var(--fg); }
 .edit .editor-host .cm-scroller { font-family: var(--mono); }
-.edit .diff { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; max-height: 50vh; overflow: auto; }
+.edit .edit-diff { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; max-height: 50vh; overflow: auto; }
 .edit-banner { border: 1px solid var(--warn); background: var(--bg-alt); border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
 .edit-banner p { margin: 0 0 6px; }
 .edit-actions, .edit-bar { display: flex; gap: 8px; align-items: center; }
@@ -115,3 +115,29 @@ button.default { border-color: var(--accent); }
 .edit-menu { position: absolute; top: 100%; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 140px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
 .edit-menu button { border: 0; background: none; text-align: left; }
 .edit-menu button:hover, .edit-menu button:focus-visible { background: var(--focus); }
+
+/* web-activity-panels */
+.markdown pre { overflow-x: auto; border: 1px solid var(--line); padding: 8px; border-radius: 4px; }
+.markdown blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.markdown table { border-collapse: collapse; }
+.markdown th, .markdown td { border: 1px solid var(--line); padding: 2px 8px; }
+.diff { border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 12px; width: 100%; }
+.diff pre { margin: 0; white-space: pre-wrap; }
+.diff-no { color: var(--muted); text-align: right; padding: 0 6px; user-select: none; width: 1%; }
+.diff-sym { width: 1.5ch; font-weight: 700; user-select: none; }
+.diff-add { background: rgb(0 160 0 / 0.12); }
+.diff-del { background: rgb(200 0 0 / 0.12); }
+.diff-hunk, .diff-meta { color: var(--muted); }
+.two-pane { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 20px; align-items: start; }
+.chip { border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; font-size: 12px; }
+.list-heading { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 12px 8px 4px; }
+.closed > button { background: none; border: 0; color: inherit; cursor: pointer; padding: 6px 8px; font: inherit; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
+.actions label { display: block; width: 100%; }
+.actions textarea { display: block; width: 100%; }
+.inline-error { color: var(--err); margin: 0; width: 100%; }
+.body { margin-top: 12px; }
+.diff-changed { background: rgb(200 150 0 / 0.12); }
+.reason { font-size: 12px; }
+.change pre { margin: 2px 0 8px; white-space: pre-wrap; }
+.change { list-style: none; }

@@ -311,7 +311,7 @@ export function EditPage(props: EditPageProps) {
           </div>
         </div>
       </Show>
-      <div class="diff" classList={{ hidden: !showDiff() }} ref={diffEl} aria-label="Diff of your text against the file on disk" />
+      <div class="edit-diff" classList={{ hidden: !showDiff() }} ref={diffEl} aria-label="Diff of your text against the file on disk" />
       <div class="editor-host" classList={{ hidden: !file() }} ref={container} />
       <Show when={file()}>
         <div class="edit-bar">
