@@ -33,3 +33,4 @@
 ## 6. Integration
 
 - [ ] 6.1 Manual check on a real repo (about 230 packages): `/packages` renders in under 200 ms from the cached `status --all`, drill-down, filter and deep links work after a reload, and applying a package shows the plan and then the headline
+  - Checked on the real repo (229 packages): `/packages` renders in about 15 ms from the cached report; folder, filter and package/bundle deep links survive a reload; nav attention counts show; Machine and Sources load; no CSP errors. The Apply dialog showed the fresh plan with "No" focused and Escape cancelled. Left unchecked: the confirmed `apply` was not run on the real machine (it would change it); the confirm path is covered by app tests with the fake run.

@@ -105,6 +105,7 @@ export default function PackageList() {
                 <input
                   type="search"
                   class="filter-box"
+                  name="q"
                   aria-label="Filter packages"
                   placeholder="Filter packages"
                   value={q()}

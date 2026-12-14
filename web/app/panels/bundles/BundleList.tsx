@@ -100,6 +100,7 @@ export default function BundleList() {
                 <input
                   type="search"
                   class="filter-box"
+                  name="q"
                   aria-label="Filter bundles"
                   placeholder="Filter bundles"
                   value={q()}
