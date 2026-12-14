@@ -75,8 +75,17 @@ web/
 1. Refuse `--json` (64). Check Bun (`bun-missing`, `bun-too-old`) and the embedded bundle (`web-not-built`).
 2. Look for a running instance: `<state>/web/<scope>.json` (scope = hash of repo root, machine config and home, as in the TUI snapshot key), mode 0600, holding `{pid, port, token, version}`. If the pid is alive and `GET /api/health` with the token answers with the same version, open its address and exit 0. Otherwise remove the record.
 3. Make a 256-bit token from the OS RNG.
-4. Exec `bun <dir>/server.js --dots <current_exe> --port <p|0> --token-fd 3 --record <path> [--open] -- <base flags>`. The token goes over an inherited pipe (fd 3), not argv, so other users cannot read it from the process list. On Windows, where fd passing differs, it goes through an environment variable instead.
+4. Exec `bun <dir>/server.js --dots <current_exe> --port <p|0> --token-fd 3 --record <path> --version <v> [--open] -- <base flags>` (exact interface below). The token goes over an inherited pipe (fd 3), not argv, so other users cannot read it from the process list. On Windows, where fd passing differs, it goes through an environment variable instead.
 5. The server binds, writes the record, prints the address on stderr, and opens the browser (`open` / `xdg-open` / `start`) unless `--no-open` was given. On SIGINT/SIGTERM it removes the record and exits 0.
+
+Launcher/server interface, exactly (both sides follow it):
+
+- argv: `bun <dir>/server.js --dots <exe> --port <n> --record <path> --version <dots version> (--token-fd 3 | --token-env DOTS_WEB_TOKEN) [--open] -- <base flags>`. `--port 0` means a free port. `<dots version>` is `CARGO_PKG_VERSION` (e.g. `1.2.0`). Base flags are `--home <p>`, `--machine-config <p>`, `--offline`, each only when given to `dots web`; the server appends them to every `dots` child.
+- Token: 64 lowercase hex chars. On fd 3 it is written with no newline and the write end closed; the server reads fd 3 to EOF and trims. On Windows the launcher sets `DOTS_WEB_TOKEN` in the child's environment and passes `--token-env DOTS_WEB_TOKEN`.
+- Record (written by the server after binding, created with mode 0600, parent dirs created; removed on SIGINT/SIGTERM): `{"pid": <server pid>, "port": <n>, "token": "<hex>", "version": "<dots version>"}`.
+- `GET /api/health` (Bearer token) answers `{"version": "<dots version>", "dots": "<exe path>"}`.
+- Address line on stderr: `dots web: http://127.0.0.1:<port>/#t=<token>`.
+- Errors the server reports itself (e.g. `port-in-use`) go to stderr in the CLI's human error format, and it exits 1.
 
 `dots web` stays in the foreground (on Unix it `exec`s Bun; on Windows it waits for the child and forwards its exit code).
 
@@ -117,6 +126,8 @@ export type PanelDef = {
 - Client: `query(argv)` returns a Solid resource backed by a client cache with the same keys. It refetches when the server invalidates the key and the resource is in use, or on `refresh()`. Store updates use `reconcile` so only changed rows re-render.
 - The startup queries (`status --all`, `todo`, `log`, `doctor`) are fetched by the server as soon as it starts, before any page asks.
 
+Client signature, as implemented in `app/lib/api.ts`: `query<R extends Report = Report>(argv: readonly string[]): Query<R>`, where `Query<R>` is a callable accessor returning `Answer<R> | undefined` (`Answer` is the `QueryResponse` with a typed `report`; it is a Solid store, so reads are fine-grained) with `readonly loading: boolean`, `readonly error: ApiFailure | undefined` and `refresh(): Promise<void>`. It is resource-like rather than a `createResource`, because a `createResource` throws when read in an error state and hides its value while refetching, and the page must keep the last data visible during refetches and errors. When the server answers from a stale entry (`stale: true`) it sends `invalidate` for that key once the background refetch has stored the new entry, so the client needs no polling.
+
 ### D7. Run API and WebSocket messages (contract; `web-runs` replaces the stub)
 
 - `POST /api/run` `{argv: string[]}` returns `{runId}`, or 409 `{code: "busy", runId}` while another run is active.
@@ -134,14 +145,18 @@ type ServerMsg =
 - Stub in this change: the run executes `dots <argv> --json --no-input` and sends `started` and `finished`, never `event`. The client `run(argv)` returns a promise of the finished message and updates the command bar. `web-runs` swaps the executor for `--events` and adds the `event` phase; panels and messages keep their shape.
 - After every finished run the server invalidates `"all"`.
 
+Client signature: `run(argv: readonly string[]): Promise<Finished>`, where `Finished` is the `finished` message (`{type: "run", runId, phase: "finished", exit, report}`). It resolves also for a failing command, and rejects with `ApiFailure` (`code` `busy` with status 409 and `runId`, `command-not-allowed`, or `unreachable`).
+
 ### D8. Edit hook (contract; `web-editor` replaces the stub)
 
 - Client: `openEditor(target: EditTarget, mode?: "here" | "external")`, where `EditTarget` is the `dots edit` target string (`ghostty`, `ghostty:config/macos`, a bundle name, an override address, a todo id, `machine`).
 - Server: `POST /api/edit/open`, `POST /api/edit/read`, `POST /api/edit/write`. In this change all three answer 501 `{code: "edit-not-available"}`, and the client shows "Editing is not available yet". `web-editor` implements them on top of `dots edit`.
 
+Client signature: `openEditor(target: EditTarget, mode?: "here" | "external"): Promise<void>` with `type EditTarget = string`; it POSTs `{target, mode}` (`mode` defaults to `"here"`) to `/api/edit/open`, shows the 501 notice and resolves, and rejects with `ApiFailure` for any other failure.
+
 ### D9. Invalidation (`server/watch.ts`)
 
-- Watch, recursively, the repo root (ignoring `.git/objects` and `target/`), `<state>/` (only `state.json`, `journal.jsonl` and `todo` state) and the machine config, with `fs.watch`. The paths come from `dots facts --json` / `dots roots --json` at start.
+- Watch, recursively, the repo root (ignoring `.git` except `HEAD` and `refs`, and `target/`), `<state>/` (only `state.json`, `journal.jsonl` and `todo` state) and the machine config, with `fs.watch`. The repo root comes from `dots roots --json` at start; no report carries the state dir or the machine config path, so the server derives them from `--home` / `--machine-config` and the environment the same way `Dirs::resolve` in dots-core does.
 - Changes are debounced for 150 ms, then every cache entry except `outdated` is marked stale, and `invalidate: "all"` is sent. `outdated` is network-bound and only refreshes on demand, or when the lock file changes.
 - This is deliberately coarse: telling which reports a file change affects would mean re-implementing dots' model in TypeScript. Refetch cost stays low because only queries in use are refetched, and `status` is cached by the CLI itself.
 

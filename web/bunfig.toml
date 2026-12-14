@@ -1,5 +1,9 @@
-# Solid JSX for `bun test`, `bun --hot` and the dev server's HTML imports.
+# Solid JSX for `bun --hot` and the dev server's HTML imports.
 preload = ["./scripts/solid-preload.ts"]
+
+# `bun test` needs both: Solid JSX, and Solid's browser build (scripts/test-preload.ts).
+[test]
+preload = ["./scripts/solid-preload.ts", "./scripts/test-preload.ts"]
 
 [serve.static]
 plugins = ["./scripts/solid-plugin.ts"]

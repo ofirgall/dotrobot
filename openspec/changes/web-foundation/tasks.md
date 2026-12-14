@@ -18,38 +18,38 @@
 
 ## 3. Launcher (`dots-cli/src/web.rs`)
 
-- [ ] 3.1 Check Bun: `bun-missing` (exit 1, install hint) and `bun-too-old` (found and required versions), and verify with tests that set PATH to an empty dir or to a fake `bun` printing `1.1.0`
-- [ ] 3.2 Report `web-not-built` when no bundle is embedded, and verify with a test build using `DOTS_WEB_SKIP=1`
-- [ ] 3.3 Unpack the bundle to `<data>/web/<version>-<hash>/` (temp dir, rename, marker file, remove older dirs), and verify with a unit test that a second unpack is a no-op and that a half-written dir is replaced
-- [ ] 3.4 Running-instance record `<state>/web/<scope>.json` (0600): reuse it when its pid is alive and `/api/health` answers with the same version, otherwise replace it. Verify with tests for a live record (opens it and exits 0) and a stale pid (ignored)
-- [ ] 3.5 Generate the 256-bit token, pass it on fd 3 (an environment variable on Windows), exec `bun server.js` with `--dots <current_exe>`, the port, the record path, the open flag and the base flags (`--home`, `--machine-config`, `--offline`). Verify with a fake `bun` that records argv and fds
-- [ ] 3.6 Document `dots web` in the README (requirements, flags, security model, `bun-missing`), and verify the README examples match `dots web --help`
+- [x] 3.1 Check Bun: `bun-missing` (exit 1, install hint) and `bun-too-old` (found and required versions), and verify with tests that set PATH to an empty dir or to a fake `bun` printing `1.1.0`
+- [x] 3.2 Report `web-not-built` when no bundle is embedded, and verify with a test build using `DOTS_WEB_SKIP=1`
+- [x] 3.3 Unpack the bundle to `<data>/web/<version>-<hash>/` (temp dir, rename, marker file, remove older dirs), and verify with a unit test that a second unpack is a no-op and that a half-written dir is replaced
+- [x] 3.4 Running-instance record `<state>/web/<scope>.json` (0600): reuse it when its pid is alive and `/api/health` answers with the same version, otherwise replace it. Verify with tests for a live record (opens it and exits 0) and a stale pid (ignored)
+- [x] 3.5 Generate the 256-bit token, pass it on fd 3 (an environment variable on Windows), exec `bun server.js` with `--dots <current_exe>`, the port, the record path, the open flag and the base flags (`--home`, `--machine-config`, `--offline`). Verify with a fake `bun` that records argv and fds
+- [x] 3.6 Document `dots web` in the README (requirements, flags, security model, `bun-missing`), and verify the README examples match `dots web --help`
 
 ## 4. Server core
 
-- [ ] 4.1 `server/main.ts`: parse the arguments, read the token from fd 3 or the environment, `Bun.serve` on 127.0.0.1 (a free port or `--port`; `port-in-use` exits 1), serve `index.html`/assets, write the record, print the address on stderr, open the browser unless `--no-open`, and remove the record and exit 0 on SIGINT/SIGTERM. Verify with a bun test that starts it on port 0 and stops it
-- [ ] 4.2 `server/security.ts`: Host check, Origin check, Bearer token and WebSocket subprotocol token (constant-time), 405 for non-POST on actions, CSP and the other headers. Verify with bun tests for each 401/403/405 case and the exact CSP header
-- [ ] 4.3 `server/dots.ts`: spawn `dots` without a shell, adding `--json --no-input --color never` and the base flags; the query and run allowlists; 400 `command-not-allowed`. Verify with bun tests using the fake `dots` (allowed argv passes, `remove x` refused, base flags appended)
-- [ ] 4.4 `server/cache.ts`: cache keyed by argv, stale-while-revalidate, in-flight sharing, at most 4 children, `refresh` adds `--refresh` where the command accepts it, and startup prefetch of `status --all`, `todo`, `log` and `doctor`. Verify with bun tests (two concurrent queries give one spawn; the fifth query waits)
-- [ ] 4.5 `POST /api/query` and `GET /api/health` (version, dots path), and verify the response shape against the D6 contract with a bun test
-- [ ] 4.6 `server/watch.ts`: watch the repo, state files and machine config (paths from `dots roots --json`/`facts --json`), debounce 150 ms, mark entries stale (not `outdated`, unless the lock file changed), and send `invalidate`, with a polling fallback on watcher errors. Verify with a bun test that touches a file in a temp repo and expects one `invalidate` within 1s
-- [ ] 4.7 `server/runs.ts`: `POST /api/run`, one run at a time (409 `busy`), the stub executor with `--json`, `run` started and finished messages, and `invalidate: "all"` after a run. Verify with bun tests for busy, the finished message shape, and the invalidation
-- [ ] 4.8 `server/edit.ts`: `/api/edit/open|read|write` answering 501 `edit-not-available`, and verify with a bun test
-- [ ] 4.9 WebSocket `/ws` with the subprotocol token, a `hello` message, and a broadcast to all clients. Verify that a client with a wrong token is refused and a valid one receives `hello`
+- [x] 4.1 `server/main.ts`: parse the arguments, read the token from fd 3 or the environment, `Bun.serve` on 127.0.0.1 (a free port or `--port`; `port-in-use` exits 1), serve `index.html`/assets, write the record, print the address on stderr, open the browser unless `--no-open`, and remove the record and exit 0 on SIGINT/SIGTERM. Verify with a bun test that starts it on port 0 and stops it
+- [x] 4.2 `server/security.ts`: Host check, Origin check, Bearer token and WebSocket subprotocol token (constant-time), 405 for non-POST on actions, CSP and the other headers. Verify with bun tests for each 401/403/405 case and the exact CSP header
+- [x] 4.3 `server/dots.ts`: spawn `dots` without a shell, adding `--json --no-input --color never` and the base flags; the query and run allowlists; 400 `command-not-allowed`. Verify with bun tests using the fake `dots` (allowed argv passes, `remove x` refused, base flags appended)
+- [x] 4.4 `server/cache.ts`: cache keyed by argv, stale-while-revalidate, in-flight sharing, at most 4 children, `refresh` adds `--refresh` where the command accepts it, and startup prefetch of `status --all`, `todo`, `log` and `doctor`. Verify with bun tests (two concurrent queries give one spawn; the fifth query waits)
+- [x] 4.5 `POST /api/query` and `GET /api/health` (version, dots path), and verify the response shape against the D6 contract with a bun test
+- [x] 4.6 `server/watch.ts`: watch the repo, state files and machine config (paths from `dots roots --json`/`facts --json`), debounce 150 ms, mark entries stale (not `outdated`, unless the lock file changed), and send `invalidate`, with a polling fallback on watcher errors. Verify with a bun test that touches a file in a temp repo and expects one `invalidate` within 1s
+- [x] 4.7 `server/runs.ts`: `POST /api/run`, one run at a time (409 `busy`), the stub executor with `--json`, `run` started and finished messages, and `invalidate: "all"` after a run. Verify with bun tests for busy, the finished message shape, and the invalidation
+- [x] 4.8 `server/edit.ts`: `/api/edit/open|read|write` answering 501 `edit-not-available`, and verify with a bun test
+- [x] 4.9 WebSocket `/ws` with the subprotocol token, a `hello` message, and a broadcast to all clients. Verify that a client with a wrong token is refused and a valid one receives `hello`
 
 ## 5. App shell
 
-- [ ] 5.1 `app/main.tsx` with the router, the token handling (fragment to `sessionStorage`, then `replaceState`), and the "server not reachable" banner with reconnect and refetch. Verify with an app logic test for the token and a manual check that stopping the server shows the banner and restarting it recovers
-- [ ] 5.2 `app/lib/api.ts`: `query()` resource with the client cache and `reconcile`, invalidation handling, `refresh()`; `run()`; `openEditor()` (shows "Editing is not available yet" on 501). Verify with bun tests against a fake WebSocket and fetch
-- [ ] 5.3 `app/panels/registry.ts` with all nine panels and the `NotBuiltYet` placeholder for every panel but `home`, plus navigation with attention counts (hidden at zero), deep links and the 1–9 shortcuts. Verify with a test that the navigation is built from the registry and that `/packages` loads directly
-- [ ] 5.4 Shared UI in `app/ui/`: section list with keyboard navigation, details layout, state badge from `lib/states.ts` (symbol + word, matching the terminal state vocabulary), age stamp and stale styling, command bar, confirm dialog with "no" as the default, error sentence with code. Verify the state badge with a test that checks every state has a symbol and a word
-- [ ] 5.5 Light and dark themes from `prefers-color-scheme`, with no inline styles or scripts (CSP-clean). Verify that the browser console reports no CSP violations on load
+- [x] 5.1 `app/main.tsx` with the router, the token handling (fragment to `sessionStorage`, then `replaceState`), and the "server not reachable" banner with reconnect and refetch. Verify with an app logic test for the token and a manual check that stopping the server shows the banner and restarting it recovers
+- [x] 5.2 `app/lib/api.ts`: `query()` resource with the client cache and `reconcile`, invalidation handling, `refresh()`; `run()`; `openEditor()` (shows "Editing is not available yet" on 501). Verify with bun tests against a fake WebSocket and fetch
+- [x] 5.3 `app/panels/registry.ts` with all nine panels and the `NotBuiltYet` placeholder for every panel but `home`, plus navigation with attention counts (hidden at zero), deep links and the 1–9 shortcuts. Verify with a test that the navigation is built from the registry and that `/packages` loads directly
+- [x] 5.4 Shared UI in `app/ui/`: section list with keyboard navigation, details layout, state badge from `lib/states.ts` (symbol + word, matching the terminal state vocabulary), age stamp and stale styling, command bar, confirm dialog with "no" as the default, error sentence with code. Verify the state badge with a test that checks every state has a symbol and a word
+- [x] 5.5 Light and dark themes from `prefers-color-scheme`, with no inline styles or scripts (CSP-clean). Verify that the browser console reports no CSP violations on load
 
 ## 6. Home
 
-- [ ] 6.1 Home from `status --all`, `todo`, `log` and `doctor`: the headline, then problems (load and lint errors with file and line, failed steps of the last apply, doctor failures), updates and bundles behind, todos left, files needing attention, and the ok count, leaving out empty sections. Verify with app tests on canned reports (all good; mixed attention)
-- [ ] 6.2 Broken repo: Home lists the load errors, and the other panels show the load error. Verify with a canned report that has a load error
-- [ ] 6.3 Each section shows how old its data is, and stale data is styled as stale. Verify with a test using an old `fetchedAt`
+- [x] 6.1 Home from `status --all`, `todo`, `log` and `doctor`: the headline, then problems (load and lint errors with file and line, failed steps of the last apply, doctor failures), updates and bundles behind, todos left, files needing attention, and the ok count, leaving out empty sections. Verify with app tests on canned reports (all good; mixed attention)
+- [x] 6.2 Broken repo: Home lists the load errors, and the other panels show the load error. Verify with a canned report that has a load error
+- [x] 6.3 Each section shows how old its data is, and stale data is styled as stale. Verify with a test using an old `fetchedAt`
 
 ## 7. CI, release and integration
 
