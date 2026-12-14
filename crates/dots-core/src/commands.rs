@@ -42,6 +42,7 @@ pub const COMMANDS: &[&str] = &[
     "questions",
     "show",
     "override",
+    "edit",
     "skill",
     "lint",
     "lock",
@@ -103,6 +104,7 @@ pub fn schema_for(command: &str) -> Value {
         "questions" => questions_data_schema(),
         "show" => show_data_schema(),
         "override" => override_data_schema(),
+        "edit" => edit_data_schema(),
         "upgrade" => upgrade_data_schema(),
         "pin" | "unpin" => pin_data_schema(),
         "lock" => lock_data_schema(),
@@ -2388,6 +2390,43 @@ fn show_data_schema() -> Value {
             "text": { "type": "array", "items": { "type": "string" } },
             "provenance": { "type": "array", "items": origin },
             "overrides": { "type": "array", "items": { "type": "string" } }
+        }
+    })
+}
+
+/// `dots edit` data: a read (`target` .. `sha`) or a write (`written` .. `diagnostics`, no
+/// `content`). Terminal mode reports `path`, `created` and `valid`. On `edit-conflict` the
+/// envelope is a failure whose `data` holds `current_sha`.
+fn edit_data_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "target": { "type": "string" },
+            "kind": { "enum": ["package", "file", "bundle", "override", "todo", "machine"] },
+            "path": { "type": "string" },
+            "exists": { "type": "boolean" },
+            "read_only": { "type": "boolean" },
+            "language": { "enum": ["toml", "markdown", "json", "yaml", "text"] },
+            "content": { "type": "string" },
+            "sha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+            "current_sha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+            "written": { "type": "boolean" },
+            "created": { "type": "boolean" },
+            "valid": { "type": "boolean" },
+            "diagnostics": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["severity", "code", "message", "line", "col"],
+                    "properties": {
+                        "severity": { "enum": ["error", "warning"] },
+                        "code": { "type": "string" },
+                        "message": { "type": "string" },
+                        "line": { "type": ["integer", "null"] },
+                        "col": { "type": ["integer", "null"] }
+                    }
+                }
+            }
         }
     })
 }

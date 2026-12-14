@@ -49,6 +49,7 @@ pub const VALID_INVOCATIONS: &[&[&str]] = &[
     &["questions"],
     &["show", "pkg:fd", "--effective"],
     &["override", "edit", "pkg:fd", "--machine"],
+    &["edit", "pkg:fd", "--machine"],
     &["skill", "install", "--agent", "claude"],
     &["lint"],
     &["lock", "--fix"],

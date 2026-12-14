@@ -73,6 +73,8 @@ Usage: dots show <address> [--effective]
 
 Usage: dots override list | edit <address> [--machine] | diff <address>
 
+Usage: dots edit <target> [--kind <kind>] [--machine] [--write --expect <sha|none>]
+
 Usage: dots skill install [<name>...] [--agent <id>...] | list
 
 Usage: dots lint

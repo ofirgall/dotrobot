@@ -1,16 +1,16 @@
 //! `dots override list | edit <address> [--machine] | diff <address>`.
 
-use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use dots_core::report::Diagnostic;
 use dots_core::{Block, Cell, ExitCode, Report, Row, Section, Table, Tone};
-use dots_model::{Address, Scope, Sub};
+use dots_model::Scope;
 use serde_json::{Value, json};
 
 use crate::app::Context;
 use crate::cli::OverrideAction;
 use crate::context::{RepoCtx, load_repo, override_locations};
+use crate::override_files::{file_for, scaffold, scope_dir};
 use crate::show::{not_found, scope_name};
 
 fn failure(errors: Vec<Diagnostic>, warnings: Vec<Diagnostic>) -> Report {
@@ -167,41 +167,6 @@ fn diff(rc: &RepoCtx, address: &str) -> Report {
 
 // ---------------------------------------------------------------------- edit
 
-/// The override file for an address's object, relative to an override directory.
-fn file_for(addr: &Address) -> Option<PathBuf> {
-    match addr {
-        Address::Pkg { name, .. } => Some(Path::new("packages").join(name).join("override.toml")),
-        Address::Bundle { name, .. } => Some(Path::new("bundles").join(format!("{name}.toml"))),
-        Address::Item { .. } => None,
-        _ => Some(PathBuf::from("dots.toml")),
-    }
-}
-
-/// What a new override file starts with: `schema = 1` and, for a part of an object, the table
-/// that targets it.
-fn scaffold(addr: &Address) -> String {
-    let sub = match addr {
-        Address::Pkg { sub, .. } | Address::Item { sub, .. } | Address::Bundle { sub, .. } => {
-            sub.as_ref()
-        }
-        _ => None,
-    };
-    let q = |s: &str| toml_edit::Key::new(s).to_string();
-    let table = match sub {
-        Some(Sub::File(v)) => Some(format!("[files.{}]", q(v))),
-        Some(Sub::Setting(v)) => Some(format!("[settings.{}]", q(v))),
-        Some(Sub::Provider(v)) => Some(format!("[providers.{}]", q(v))),
-        Some(Sub::Manual(v)) => Some(format!("[manual.{}]", q(v))),
-        Some(Sub::Hook(v)) => Some(format!("[hooks.{}]", q(v))),
-        Some(Sub::Member(v)) => Some(format!("[members.{}]", q(v))),
-        None => None,
-    };
-    match table {
-        Some(t) => format!("schema = 1\n\n{t}\n"),
-        None => "schema = 1\n".to_string(),
-    }
-}
-
 fn edit(ctx: &Context, rc: &RepoCtx, address: &str, machine: bool) -> Report {
     let addr = match crate::show::parse_in("override", address, &rc.repo) {
         Ok(a) => a,
@@ -217,11 +182,7 @@ fn edit(ctx: &Context, rc: &RepoCtx, address: &str, machine: bool) -> Report {
     let Some(rel) = file_for(&addr) else {
         return not_found("override", &addr, &info);
     };
-    let (scope, dir) = if machine {
-        (Scope::Machine, ctx.dirs.config.join("overrides"))
-    } else {
-        (Scope::Repo, rc.m.root.join("overrides"))
-    };
+    let (scope, dir) = scope_dir(ctx, &rc.m.root, machine);
     let path = dir.join(&rel);
     let created = !path.exists();
     if created {
@@ -298,22 +259,4 @@ fn edit(ctx: &Context, rc: &RepoCtx, address: &str, machine: bool) -> Report {
         "edited"
     };
     report.with_headline(Tone::Ok, format!("{verb} {}", path.display()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scaffold_quotes_keys_as_valid_toml() {
-        for key in ["~/.zshrc", "a\"b", "back\\slash", "plain", "del\u{7f}"] {
-            let addr = Address::Pkg {
-                name: "p".into(),
-                sub: Some(Sub::File(key.into())),
-            };
-            let doc: toml_edit::DocumentMut = scaffold(&addr).parse().unwrap();
-            let files = doc["files"].as_table().unwrap();
-            assert!(files.contains_key(key), "{key}: {doc}");
-        }
-    }
 }

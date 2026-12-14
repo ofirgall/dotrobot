@@ -2,14 +2,14 @@
 
 ## 1. Command surface
 
-- [ ] 1.1 Add `edit` to `COMMANDS` in `dots-core/src/commands.rs` (next to `override`), add the `dots/edit@1` schema (D8) and regenerate `schemas/dots-edit.schema.json`. Verify the schema-sync test passes
-- [ ] 1.2 Register the error codes `edit-unknown-target`, `edit-ambiguous-target`, `edit-outside-target`, `edit-followed-item`, `edit-not-text`, `edit-too-large` and `edit-conflict`, with messages and hints, in the error registry. Verify the registry test covers each
-- [ ] 1.3 Add `Cmd::Edit { target, kind: Option<EditKind>, machine, write, expect: Option<String> }` with `override_usage`. `--write` requires `--expect`, and an unknown `--kind` is exit 64. Verify with tests in `crates/dots-cli/tests/edit.rs`
-- [ ] 1.4 Add `edit` to the completions (package, bundle and todo names, `machine`, override addresses, `--kind` values) and to the CLI compat baseline. Verify the completions, `cli_contract` and `json_contract` tests pass
+- [x] 1.1 Add `edit` to `COMMANDS` in `dots-core/src/commands.rs` (next to `override`), add the `dots/edit@1` schema (D8) and regenerate `schemas/dots-edit.schema.json`. Verify the schema-sync test passes
+- [x] 1.2 Register the error codes `edit-unknown-target`, `edit-ambiguous-target`, `edit-outside-target`, `edit-followed-item`, `edit-not-text`, `edit-too-large` and `edit-conflict`, with messages and hints, in the error registry. Verify the registry test covers each
+- [x] 1.3 Add `Cmd::Edit { target, kind: Option<EditKind>, machine, write, expect: Option<String> }` with `override_usage`. `--write` requires `--expect`, and an unknown `--kind` is exit 64. Verify with tests in `crates/dots-cli/tests/edit.rs`
+- [x] 1.4 Add `edit` to the completions (package, bundle and todo names, `machine`, override addresses, `--kind` values) and to the CLI compat baseline. Verify the completions, `cli_contract` and `json_contract` tests pass
 
 ## 2. Shared override helpers
 
-- [ ] 2.1 Move `file_for`, `scaffold` and the scope directory choice from `override_cmd.rs` into a shared module, used by `override edit`. Verify the existing `override` tests pass unchanged
+- [x] 2.1 Move `file_for`, `scaffold` and the scope directory choice from `override_cmd.rs` into a shared module, used by `override edit`. Verify the existing `override` tests pass unchanged
 
 ## 3. Resolution
 
