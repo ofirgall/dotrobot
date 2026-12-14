@@ -97,6 +97,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
     // `dots ui`, and bare `dots` when ui.toml says `home = "ui"`, take over the terminal.
     match &cli.command {
         Some(cli::Cmd::Ui { no_mouse }) => return crate::tui::run(&ctx, *no_mouse, &env),
+        Some(cli::Cmd::Web { port, no_open }) => {
+            return crate::web::run(&ctx, *port, *no_open, &env);
+        }
         None if args.len() == 1 && crate::tui::home_is_ui(&ctx, &env) => {
             return crate::tui::run(&ctx, false, &env);
         }

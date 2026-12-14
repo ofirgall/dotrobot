@@ -1,9 +1,6 @@
 //! The web app embedded by `build.rs`: an archive of `web/dist/` (format in `build.rs`) and a hash
 //! of its content. Empty when `web_not_built` is set.
 
-// Consumed by the `dots web` launcher.
-#![allow(dead_code)]
-
 /// Whether this binary carries the web app.
 pub const BUILT: bool = cfg!(not(web_not_built));
 

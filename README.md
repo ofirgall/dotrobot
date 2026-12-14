@@ -168,6 +168,25 @@ Every problem comes with the command that fixes it.
 
 Prefer to browse? `dots ui` opens a full-screen view of the same data (bundles, packages and what needs them, files, todos, history), with every action one key away and the command it runs shown in the status bar. In a repo with [categories](#core-concepts), the Packages and Bundles lists show the folders with counts; Enter opens one, and `/` searches every item below it. Set `home = "ui"` in `~/.config/dots/ui.toml` to make a bare `dots` open it. Scripts and agents keep using the commands and `--json`. See [UX.md](UX.md) and [docs/commands.md](docs/commands.md).
 
+### In a browser
+
+`dots web` serves the same data as a page in your browser, on this machine only. It starts a local server, prints its address and opens it. Run it again and it opens the server that is already running.
+
+```sh
+dots web                  # open the page on a free port
+dots web --port 7979      # listen on a fixed port
+dots web --no-open        # print the address and leave the browser alone
+```
+
+Requirements: [Bun](https://bun.sh) 1.2 or newer on your `PATH`. Only `dots web` needs it; without it the command stops with `bun-missing` and says how to install Bun (`bun-too-old` names the version it found). The page itself is inside the `dots` binary. When you build `dots` from source, the build packs it if Bun is installed; set `DOTS_WEB_SKIP=1` to leave it out (then `dots web` reports `web-not-built`). `dots web` has no `--json` output: use `dots status --json` for the data.
+
+How it is kept private:
+
+- The server listens on `127.0.0.1` only. Requests whose `Host` or `Origin` is not that address are refused, so another site you have open cannot talk to it.
+- Every launch makes a new random token. It reaches the page in the address fragment (`#t=...`), which browsers never send over the network, and the page removes it from the address bar. Data requests without it are refused. The token is handed to the server through a pipe, not on its command line.
+- Actions are `POST` requests that run only an allowlist of `dots` commands, never through a shell.
+- Pages are served with a strict Content-Security-Policy (no inline scripts, no outside sources).
+
 ## Coming from another tool
 
 If you have dotfiles managed by dotbot, stow, chezmoi, an install script or a Brewfile, the way in is the migration skill. There is no `dots import` command.
