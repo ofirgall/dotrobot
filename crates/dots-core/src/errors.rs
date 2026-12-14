@@ -1023,7 +1023,7 @@ pub static REGISTRY: &[ErrorDef] = &[
     def!(
         "edit-followed-item",
         "`{target}` comes from a followed upstream and cannot be edited here",
-        "Edit `dots edit {address}` instead; an override changes it without touching the upstream.",
+        "Run `dots edit {address}` instead; an override changes it without touching the upstream.",
         []
     ),
     def!(

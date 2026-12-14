@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use dots_model::{Address, Scope, Sub};
+use dots_model::{Address, EffectiveInfo, Scope, Sub};
 
 use crate::app::Context;
 
@@ -50,6 +50,23 @@ pub(crate) fn scope_dir(ctx: &Context, root: &Path, machine: bool) -> (Scope, Pa
     } else {
         (Scope::Repo, root.join("overrides"))
     }
+}
+
+/// Where an override address's file is, when the object it belongs to exists (a part of it need
+/// not: an override can add one). `None` means nothing to edit at that address.
+pub(crate) fn override_target(
+    ctx: &Context,
+    root: &Path,
+    info: &EffectiveInfo,
+    addr: &Address,
+    machine: bool,
+) -> Option<(Scope, PathBuf)> {
+    if !info.objects.contains_key(&addr.object()) {
+        return None;
+    }
+    let rel = file_for(addr)?;
+    let (scope, dir) = scope_dir(ctx, root, machine);
+    Some((scope, dir.join(rel)))
 }
 
 #[cfg(test)]

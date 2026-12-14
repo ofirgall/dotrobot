@@ -474,6 +474,7 @@ dependencies = [
  "notify",
  "rustix",
  "serde_json",
+ "sha2",
  "signal-hook",
  "tempfile",
  "toml_edit",

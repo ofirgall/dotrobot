@@ -907,7 +907,7 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 ## `edit-followed-item`
 
 - Message: `{target}` comes from a followed upstream and cannot be edited here
-- Hint: Edit `dots edit {address}` instead; an override changes it without touching the upstream.
+- Hint: Run `dots edit {address}` instead; an override changes it without touching the upstream.
 
 ## `edit-not-text`
 

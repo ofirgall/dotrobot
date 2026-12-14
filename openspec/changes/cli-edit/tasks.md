@@ -13,14 +13,14 @@
 
 ## 3. Resolution
 
-- [ ] 3.1 Implement the resolver (D1) for package, file, bundle, override, todo and machine, with `--kind` and `--machine`. Verify with a fixture repo (categories, an upstream alias, a package and a bundle with the same name) and a test per rule, including `edit-ambiguous-target` and `edit-unknown-target` with "did you mean"
-- [ ] 3.2 Containment for `<pkg>:<relpath>` (`..`, absolute paths, symlinks out of the package), and a directory target refused. Verify `ghostty:../../dots.toml` and a symlink-escape fixture give `edit-outside-target`
-- [ ] 3.3 Followed items: detect paths under `<data>/upstreams/`, refuse editor and write with `edit-followed-item` and an override-address hint, and allow `--json` with `read_only: true`. Verify with a followed-upstream fixture
+- [x] 3.1 Implement the resolver (D1) for package, file, bundle, override, todo and machine, with `--kind` and `--machine`. Verify with a fixture repo (categories, an upstream alias, a package and a bundle with the same name) and a test per rule, including `edit-ambiguous-target` and `edit-unknown-target` with "did you mean"
+- [x] 3.2 Containment for `<pkg>:<relpath>` (`..`, absolute paths, symlinks out of the package), and a directory target refused. Verify `ghostty:../../dots.toml` and a symlink-escape fixture give `edit-outside-target`
+- [x] 3.3 Followed items: detect paths under `<data>/upstreams/`, refuse editor and write with `edit-followed-item` and an override-address hint, and allow `--json` with `read_only: true`. Verify with a followed-upstream fixture
 
 ## 4. Read and editor modes
 
-- [ ] 4.1 `--json` read: content, `sha` (SHA-256 hex, null when the file is missing), `exists`, `read_only`, `language` from the file name, the scaffold as content for a missing override (nothing written), and the UTF-8 and 1 MiB checks. Verify with tests per field and for `edit-not-text`/`edit-too-large`
-- [ ] 4.2 Editor mode: `$VISUAL`, else `$EDITOR`, else `vi`; create and clean up an untouched override scaffold; `editor-failed`; report path, created and valid. Verify with a fake editor script (VISUAL preferred; untouched scaffold removed; a failing editor gives `editor-failed`)
+- [x] 4.1 `--json` read: content, `sha` (SHA-256 hex, null when the file is missing), `exists`, `read_only`, `language` from the file name, the scaffold as content for a missing override (nothing written), and the UTF-8 and 1 MiB checks. Verify with tests per field and for `edit-not-text`/`edit-too-large`
+- [x] 4.2 Editor mode: `$VISUAL`, else `$EDITOR`, else `vi`; create and clean up an untouched override scaffold; `editor-failed`; report path, created and valid. Verify with a fake editor script (VISUAL preferred; untouched scaffold removed; a failing editor gives `editor-failed`)
 
 ## 5. Write mode
 

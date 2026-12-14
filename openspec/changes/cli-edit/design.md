@@ -36,6 +36,12 @@ The target string is matched in this order. The first rule that matches more tha
 
 Rule 3 runs before rule 4, so `pkg:ghostty` is always an override. A package that shares its name with an upstream alias makes `<name>:<x>` ambiguous, and `--kind file` or `--kind override` settles it.
 
+Details settled during implementation:
+
+- `--kind override` sends any target through the address parser, so `--kind override ghostty` and `--kind override ghostty/setting:x` work as well as the prefixed forms.
+- An `<alias>:<name>` address names a followed item, whose overrides live under its local key. It resolves to the override file for `pkg:<key>` (or `bundle:<key>`), the same file `override edit pkg:<key>` uses.
+- In editor mode, a `<pkg>:<relpath>` file that does not exist yet is passed to the editor as is: dots does not create it or its parent folders. Creating files with parents is `--write --expect none`'s job (D4).
+
 ### D2. Shared override helpers
 
 `file_for`, `scaffold` and the scope choice move out of `override_cmd.rs` into a small module that both commands use. `override edit` keeps its exact behavior, including the `$EDITOR`-only lookup. `dots edit` uses `$VISUAL` first, the way the TUI does. Making `override edit` honor `$VISUAL` too is a possible follow-up, but not in this change, so that its behavior stays the same.

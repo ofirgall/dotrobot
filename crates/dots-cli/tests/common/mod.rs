@@ -80,6 +80,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "lock",
     "show",
     "override",
+    "edit",
     "migrate",
     "adopt",
     "todo",

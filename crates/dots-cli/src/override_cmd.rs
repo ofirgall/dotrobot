@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::app::Context;
 use crate::cli::OverrideAction;
 use crate::context::{RepoCtx, load_repo, override_locations};
-use crate::override_files::{file_for, scaffold, scope_dir};
+use crate::override_files::{override_target, scaffold};
 use crate::show::{not_found, scope_name};
 
 fn failure(errors: Vec<Diagnostic>, warnings: Vec<Diagnostic>) -> Report {
@@ -176,14 +176,9 @@ fn edit(ctx: &Context, rc: &RepoCtx, address: &str, machine: bool) -> Report {
         return Report::failure("override", ExitCode::Error, vec![]);
     };
     // The object must exist; a part of it need not (an override can add one).
-    if !info.objects.contains_key(&addr.object()) {
-        return not_found("override", &addr, &info);
-    }
-    let Some(rel) = file_for(&addr) else {
+    let Some((scope, path)) = override_target(ctx, &rc.m.root, &info, &addr, machine) else {
         return not_found("override", &addr, &info);
     };
-    let (scope, dir) = scope_dir(ctx, &rc.m.root, machine);
-    let path = dir.join(&rel);
     let created = !path.exists();
     if created {
         let made = path
