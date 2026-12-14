@@ -5,7 +5,7 @@
   "scripts": {
     "gen-types": "bun scripts/gen-types.ts",
     "build": "bun run gen-types && bun scripts/build.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun run gen-types && tsc --noEmit",
     "test": "bun test"
   },
   "devDependencies": {
