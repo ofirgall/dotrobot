@@ -472,7 +472,7 @@ fn format_clock(d: Duration) -> String {
 }
 
 /// `text` without escape sequences (colors, cursor movement, OSC).
-pub(crate) fn strip_ansi(text: &str) -> String {
+pub fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {

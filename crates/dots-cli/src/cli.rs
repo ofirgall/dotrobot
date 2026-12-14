@@ -48,12 +48,29 @@ pub struct Global {
     home: Option<PathBuf>,
 }
 
+impl Cmd {
+    /// Whether this command was given `--events`.
+    pub fn events(&self) -> bool {
+        match self {
+            Cmd::Apply { events, .. }
+            | Cmd::Upgrade { events, .. }
+            | Cmd::Restore { events, .. } => *events,
+            Cmd::Todo {
+                action: Some(TodoAction::Check { events }),
+                ..
+            } => *events,
+            _ => false,
+        }
+    }
+}
+
 impl Global {
     pub fn to_options(&self) -> GlobalOptions {
         GlobalOptions {
             json: self.json,
             verbose: self.verbose.min(2),
             quiet: self.quiet,
+            events: false,
             color: self.color.map(|c| match c {
                 ColorArg::Auto => ColorChoice::Auto,
                 ColorArg::Always => ColorChoice::Always,
@@ -88,7 +105,7 @@ pub enum Cmd {
     },
     /// Make this machine match the repo
     #[command(
-        override_usage = "dots apply [<pkg|bundle>...] [--files-only|--packages-only] [--with-sudo|--sudo-only] [--yes] [--dry-run] [--allow-downgrade] [--root <path>] [--home <dir>]"
+        override_usage = "dots apply [<pkg|bundle>...] [--files-only|--packages-only] [--with-sudo|--sudo-only] [--yes] [--dry-run] [--allow-downgrade] [--root <path>] [--home <dir>] [--events]"
     )]
     Apply {
         #[arg(value_name = "pkg|bundle")]
@@ -111,6 +128,9 @@ pub enum Cmd {
         /// Run only the steps that need sudo (and their hooks), asking for the password once
         #[arg(long)]
         sudo_only: bool,
+        /// Write the run as newline-delimited JSON events (see `dots/events@1`)
+        #[arg(long, conflicts_with = "json")]
+        events: bool,
     },
     /// Show what apply would do
     #[command(
@@ -204,7 +224,7 @@ pub enum Cmd {
     },
     /// Upgrade packages
     #[command(
-        override_usage = "dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only]"
+        override_usage = "dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only] [--events]"
     )]
     Upgrade {
         #[arg(conflicts_with = "all")]
@@ -221,6 +241,9 @@ pub enum Cmd {
         /// Run only the steps that need sudo (and their hooks), asking for the password once
         #[arg(long)]
         sudo_only: bool,
+        /// Write the run as newline-delimited JSON events (see `dots/events@1`)
+        #[arg(long, conflicts_with = "json")]
+        events: bool,
     },
     /// Pin a package to a version, or raise its min_rev
     #[command(
@@ -353,7 +376,7 @@ pub enum Cmd {
     },
     /// List and complete manual actions
     #[command(
-        override_usage = "dots todo [--refresh] [show <id>|done <id> [--note <text>]|skip <id>|check]"
+        override_usage = "dots todo [--refresh] [show <id>|done <id> [--note <text>]|skip <id>|check [--events]]"
     )]
     Todo {
         /// Ask providers again, ignoring the cache TTLs (the list only)
@@ -426,8 +449,13 @@ pub enum Cmd {
         list: bool,
     },
     /// Put back files replaced by a run
-    #[command(override_usage = "dots restore <run-id>")]
-    Restore { run_id: String },
+    #[command(override_usage = "dots restore <run-id> [--events]")]
+    Restore {
+        run_id: String,
+        /// Write the run as newline-delimited JSON events (see `dots/events@1`)
+        #[arg(long, conflicts_with = "json")]
+        events: bool,
+    },
     /// Read and change package settings
     #[command(
         override_usage = "dots config list | get <pkg>.<key> | set <pkg>.<key> <value> [--repo [--commit]|--machine] | unset <pkg>.<key> | explain <pkg>.<key>"
@@ -657,7 +685,11 @@ pub enum TodoAction {
     /// Make a done, skipped or closed manual action pending again
     Reopen { id: String },
     /// Re-run the automatic checks
-    Check,
+    Check {
+        /// Write the checks as newline-delimited JSON events (see `dots/events@1`)
+        #[arg(long, conflicts_with = "json")]
+        events: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]

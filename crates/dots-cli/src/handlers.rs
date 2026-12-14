@@ -71,7 +71,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             },
         ),
         Some(Cmd::Watch { list }) => watch(ctx, *list),
-        Some(Cmd::Restore { run_id }) => crate::restore::run(ctx, run_id),
+        Some(Cmd::Restore { run_id, .. }) => crate::restore::run(ctx, run_id),
         Some(Cmd::Add {
             target,
             copy,
@@ -154,6 +154,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             commit,
             with_sudo,
             sudo_only,
+            ..
         }) => crate::upgrade::run(
             ctx,
             &crate::upgrade::UpgradeArgs {
@@ -252,6 +253,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             root,
             with_sudo,
             sudo_only,
+            ..
         }) => crate::reconcile::apply_cmd(
             ctx,
             &crate::reconcile::ApplyArgs {

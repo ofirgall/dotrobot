@@ -349,6 +349,12 @@ pub static REGISTRY: &[ErrorDef] = &[
         []
     ),
     def!(
+        "interrupted",
+        "interrupted by a second signal; the run was cut short",
+        "Check the state with `dots status`, then re-run the command.",
+        []
+    ),
+    def!(
         "lock-busy",
         "another dots run holds the lock (pid {pid})",
         "Wait for it to finish, then retry.",

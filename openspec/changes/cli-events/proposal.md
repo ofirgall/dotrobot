@@ -30,6 +30,6 @@ A program that runs `dots apply` without a terminal sees nothing until the run e
 
 - `dots-cli`: new `events.rs` (an `Observer` that writes NDJSON, plus a fan-out observer so the run log is still written), `reconcile.rs` and `upgrade.rs` (choose the observer, imply `--no-input`), `restore.rs` and `todo.rs` (`started`/`result`, and `check-done` from `check_all`), `main.rs`/`reconcile.rs` `on_interrupt` (the final line on a second interrupt), `cli.rs` (the flag on four commands, the conflict with `--json`), `app.rs` (usage errors with `--events` end with a `result` line), completions.
 - `dots-core`: `commands.rs` generates `schemas/dots-events.schema.json`.
-- `dots-engine`: no behavior change. `Observer` is unchanged.
+- `dots-engine`: `Observer` is unchanged. The post-install presence check runs without the live line sink, so provider probes are not reported as step output.
 - Consumers: `web-runs` reads this stream. `sudo-askpass` adds sudo states to it.
 - Shared lists (`cli.rs`, completions, `schemas/`, the `cli-surface` spec) are also touched by `sudo-askpass`, `cli-edit` and `web-foundation`; expect trivial merge conflicts.

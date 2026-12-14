@@ -41,6 +41,14 @@ fn schemas_are_up_to_date() {
 }
 
 #[test]
+fn events_schema_is_up_to_date() {
+    check(
+        root().join("schemas").join(commands::EVENTS_SCHEMA_FILE),
+        commands::events_schema_text(),
+    );
+}
+
+#[test]
 fn every_code_has_message_and_hint() {
     let mut seen = HashSet::new();
     for d in errors::REGISTRY {

@@ -14,6 +14,7 @@ mod doctor;
 mod edit_cmd;
 mod eject;
 mod elevation;
+mod events;
 mod files_phase;
 mod handlers;
 mod history;
