@@ -124,7 +124,7 @@ fn options(ctx: &Context, no_mouse: bool, env: &dyn Env) -> TuiOptions {
 /// What the launch snapshot (`<cache>/tui/`) is for: the repo the queries read (resolved as
 /// every command resolves it, without detecting facts), this machine, the home and the dots
 /// version. A snapshot taken for anything else is never shown.
-fn snapshot_key(ctx: &Context, env: &dyn Env) -> dots_tui::SnapshotKey {
+pub fn snapshot_key(ctx: &Context, env: &dyn Env) -> dots_tui::SnapshotKey {
     let main = crate::context::main_root(ctx);
     let repo = match env.get_str("DOTS_ROOT").filter(|v| !v.is_empty()) {
         Some(r) => match r.strip_prefix("~/") {

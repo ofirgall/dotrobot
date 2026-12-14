@@ -20,6 +20,8 @@ Usage: dots facts
 
 Usage: dots ui [--no-mouse]
 
+Usage: dots web [--port <n>] [--no-open]
+
 Usage: dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only]
 
 Usage: dots pin <pkg> [<version>|<commit>] [--allow-downgrade] [--commit]

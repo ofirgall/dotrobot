@@ -56,6 +56,8 @@ mod verify;
 mod views;
 #[cfg(unix)]
 mod watch;
+mod web;
+mod web_bundle;
 mod why;
 mod wording;
 mod worktrees;

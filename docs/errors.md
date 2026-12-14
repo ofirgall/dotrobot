@@ -930,3 +930,28 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 
 - Message: `{layer}` is not a layer of `{dst}` (layers: {layers})
 - Hint: Pass one of the listed layers, a platform name such as `macos`, or use `--machine`.
+
+## `bun-missing`
+
+- Message: `dots web` needs Bun, and `bun` is not on PATH
+- Hint: Install Bun 1.2 or newer from https://bun.sh, then run `dots web` again.
+
+## `bun-too-old`
+
+- Message: `dots web` needs Bun {required} or newer, but found Bun {found}
+- Hint: Upgrade Bun (`bun upgrade`, or see https://bun.sh), then run `dots web` again.
+
+## `web-not-built`
+
+- Message: this dots binary was built without the web app
+- Hint: Build dots with Bun installed (and without DOTS_WEB_SKIP) to include it, or install a release build.
+
+## `web-start-failed`
+
+- Message: could not start the web server: {detail}
+- Hint: Check that `bun` runs (`bun --version`) and that the data directory is writable.
+
+## `port-in-use`
+
+- Message: port {port} is already in use
+- Hint: Pick another port with `dots web --port <n>`, or omit `--port` to use a free one.

@@ -192,6 +192,16 @@ pub enum Cmd {
         #[arg(long)]
         no_mouse: bool,
     },
+    /// Browse and act on everything in a browser
+    #[command(override_usage = "dots web [--port <n>] [--no-open]")]
+    Web {
+        /// Listen on this port (default: a free one)
+        #[arg(long, value_name = "n")]
+        port: Option<u16>,
+        /// Print the address without opening a browser
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Upgrade packages
     #[command(
         override_usage = "dots upgrade [<pkg>...|--all] [--provider <id>] [--commit] [--with-sudo|--sudo-only]"
@@ -509,6 +519,7 @@ impl Cmd {
             Cmd::Doctor { .. } => "doctor",
             Cmd::Facts => "facts",
             Cmd::Ui { .. } => "ui",
+            Cmd::Web { .. } => "web",
             Cmd::Upgrade { .. } => "upgrade",
             Cmd::Pin { .. } => "pin",
             Cmd::Unpin { .. } => "unpin",
@@ -555,7 +566,7 @@ const GROUPS: &[(&str, &[&str])] = &[
         "Inspect",
         &[
             "status", "outdated", "why", "which", "bins", "doctor", "facts", "show", "log",
-            "verify", "diff", "ui",
+            "verify", "diff", "ui", "web",
         ],
     ),
     (

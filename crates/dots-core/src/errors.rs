@@ -1050,6 +1050,36 @@ pub static REGISTRY: &[ErrorDef] = &[
         "Pass one of the listed layers, a platform name such as `macos`, or use `--machine`.",
         []
     ),
+    def!(
+        "bun-missing",
+        "`dots web` needs Bun, and `bun` is not on PATH",
+        "Install Bun 1.2 or newer from https://bun.sh, then run `dots web` again.",
+        []
+    ),
+    def!(
+        "bun-too-old",
+        "`dots web` needs Bun {required} or newer, but found Bun {found}",
+        "Upgrade Bun (`bun upgrade`, or see https://bun.sh), then run `dots web` again.",
+        []
+    ),
+    def!(
+        "web-not-built",
+        "this dots binary was built without the web app",
+        "Build dots with Bun installed (and without DOTS_WEB_SKIP) to include it, or install a release build.",
+        []
+    ),
+    def!(
+        "web-start-failed",
+        "could not start the web server: {detail}",
+        "Check that `bun` runs (`bun --version`) and that the data directory is writable.",
+        []
+    ),
+    def!(
+        "port-in-use",
+        "port {port} is already in use",
+        "Pick another port with `dots web --port <n>`, or omit `--port` to use a free one.",
+        []
+    ),
 ];
 
 pub fn lookup(code: &str) -> Option<&'static ErrorDef> {

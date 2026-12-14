@@ -32,8 +32,17 @@ jobs:
             target: x86_64-pc-windows-msvc
             ext: zip
     runs-on: ${{ matrix.os }}
+    env:
+      # build.rs builds the web bundle with Bun on the runner (cargo-zigbuild cross-compiles on
+      # the host, so Bun is available for every target); with this set, a missing Bun or a failed
+      # web build fails the release instead of shipping a binary without `dots web`.
+      DOTS_WEB_REQUIRED: '1'
     steps:
       - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.x
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -72,6 +81,29 @@ jobs:
           cargo build --release -p dots-cli --target ${{ matrix.target }}
           mkdir -p stage
           cp target/${{ matrix.target }}/release/dots.exe stage/dots.exe
+
+      # The binary must carry the bundle: run it where the runner can (not the aarch64 Linux
+      # cross build). `web-not-built` or no address line within 30s fails the job.
+      - name: Check the web bundle is in the binary
+        if: matrix.name != 'aarch64-unknown-linux-musl'
+        shell: bash
+        run: |
+          bin=stage/dots
+          [ "${{ runner.os }}" = Windows ] && bin=stage/dots.exe
+          "$bin" web --help | grep -q -- --no-open
+          home="$(mktemp -d)"
+          # Output goes to files so no server process holds the step's pipes open.
+          "$bin" web --no-open --home "$home" > web.out 2> web.err &
+          pid=$!
+          for _ in $(seq 30); do
+            grep -q '^dots web: http://' web.err && break
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          # On Windows `dots web` waits on a bun child, which the kill above does not reach.
+          [ "${{ runner.os }}" = Windows ] && { taskkill //F //T //IM bun.exe > /dev/null 2>&1 || true; }
+          cat web.err
+          grep -q '^dots web: http://' web.err
 
       - name: Package
         shell: bash
