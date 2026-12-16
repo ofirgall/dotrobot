@@ -401,6 +401,17 @@ pub fn run(
     candidate: &Candidate,
     targets: &Targets,
 ) -> Result<Preview, Vec<Diagnostic>> {
+    run_full(ctx, root, candidate, targets).map(|(p, _, _)| p)
+}
+
+/// [`run`], also giving the candidate repo and its resolution: what the skills question reads
+/// its units from, so it shows exactly what the gate will place.
+pub fn run_full(
+    ctx: &Context,
+    root: &Path,
+    candidate: &Candidate,
+    targets: &Targets,
+) -> Result<(Preview, RepoCtx, dots_resolve::Resolution), Vec<Diagnostic>> {
     let rc = load_repo_with(ctx, Some(root), candidate).map_err(|(e, _)| e)?;
     let mut preview = Preview::default();
 
@@ -534,14 +545,16 @@ pub fn run(
     preview.warnings.extend(resolution.warnings.iter().cloned());
 
     preview.files = file_lines(ctx, &rc, &resolution, &active);
-    Ok(preview)
+    Ok((preview, rc, resolution))
 }
 
-fn active_set(rc: &RepoCtx) -> std::collections::BTreeSet<String> {
+/// The resolution of `rc` with no provider asked: which packages are active here and what a
+/// service unit links to, not what is installed. Enough to read a repo's skill units.
+pub fn offline_resolution(rc: &RepoCtx) -> dots_resolve::Resolution {
     let reg = dots_providers::Registry::new();
     let installed = InstalledMap::new();
     let settings = crate::config_cmd::settings_for(rc);
-    let res = dots_resolve::resolve_full(
+    dots_resolve::resolve_full(
         &dots_resolve::Inputs {
             repo: &rc.repo,
             machine: &rc.m.machine,
@@ -552,8 +565,14 @@ fn active_set(rc: &RepoCtx) -> std::collections::BTreeSet<String> {
         },
         &NoOffers,
         &settings,
-    );
-    res.active().map(|p| p.name.clone()).collect()
+    )
+}
+
+fn active_set(rc: &RepoCtx) -> std::collections::BTreeSet<String> {
+    offline_resolution(rc)
+        .active()
+        .map(|p| p.name.clone())
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]

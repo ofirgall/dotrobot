@@ -13,7 +13,7 @@ use crate::load::{load_typed, read_source, top_key_span};
 use crate::setting::DeclProblem;
 use crate::source::{Diags, SourceFile};
 use crate::tree::{Duplicate, group, walk_bundles, walk_packages};
-use crate::types::{Bundle, Package, RepoManifest};
+use crate::types::{Bundle, Package, ProviderConfig, RepoManifest, skill_name_problem};
 
 /// A loaded repository.
 #[derive(Debug, Clone)]
@@ -299,6 +299,10 @@ fn load_packages(
         if !check_setting_decls(&pkg, &src, diags) {
             continue;
         }
+        pkg.spans = l.spans.clone();
+        if !check_skill_names(&pkg, &src, diags) {
+            continue;
+        }
         pkg.manual = load_manual(&pkg.name, &rel, &dir, diags);
         pkg.dir = dir.clone();
         pkg.rel = rel;
@@ -369,6 +373,73 @@ fn line_span(src: &SourceFile, line: u32) -> Option<std::ops::Range<usize>> {
         start += l.len();
     }
     None
+}
+
+/// The names of the package's skills (`[[skills]]` and `[providers.agent-skill]`, whose name
+/// defaults to the package's) are directory names: one path component each, and none twice.
+/// Returns false when the package must be dropped.
+fn check_skill_names(pkg: &Package, src: &SourceFile, diags: &mut Diags) -> bool {
+    let mut ok = true;
+    let mut report = |key: String, span_key: &str, detail: String| {
+        ok = false;
+        // The name's own line, else its table's.
+        let at = pkg
+            .spans
+            .get(&format!("{span_key}.name"))
+            .or_else(|| pkg.spans.get(span_key));
+        let span = at.and_then(|(line, _)| line_span(src, *line));
+        diags.report(
+            false,
+            "schema-invalid-value",
+            &[("key", &key), ("detail", &detail)],
+            src,
+            span,
+            Some(
+                "A skill name is the name of its directory; use letters, digits, `-` and `_`."
+                    .into(),
+            ),
+        );
+    };
+    // (key, name, where it is written)
+    let mut names: Vec<(String, String, String)> = Vec::new();
+    if let Some(ProviderConfig::AgentSkill(a)) = pkg.providers.get("agent-skill") {
+        names.push((
+            "providers.agent-skill.name".into(),
+            a.name.clone().unwrap_or_else(|| pkg.name.clone()),
+            "providers.agent-skill".into(),
+        ));
+    }
+    for (i, e) in pkg.skills.iter().enumerate() {
+        names.push((
+            format!("skills[{i}].name"),
+            e.name.clone(),
+            format!("skills.{i}"),
+        ));
+    }
+    // A platform table can add skills too (`[platform.macos]` `skills = [...]`).
+    for (plat, table) in &pkg.platform {
+        let list = table.get("skills").and_then(|v| v.as_array());
+        for (i, e) in list.into_iter().flatten().enumerate() {
+            if let Some(name) = e.get("name").and_then(|n| n.as_str()) {
+                let key = format!("platform.{plat}.skills[{i}].name");
+                if let Some(problem) = skill_name_problem(name) {
+                    report(key, &format!("platform.{plat}.skills"), problem);
+                }
+            }
+        }
+    }
+    for (i, (key, name, at)) in names.iter().enumerate() {
+        if let Some(problem) = skill_name_problem(name) {
+            report(key.clone(), at, problem);
+        } else if let Some((first, ..)) = names[..i].iter().find(|(_, n, _)| n == name) {
+            report(
+                key.clone(),
+                at,
+                format!("another skill of this package is already named `{name}` (see `{first}`)"),
+            );
+        }
+    }
+    ok
 }
 
 /// `[settings.<key>]`: exactly one of `default` / `required`, and a consistent declaration

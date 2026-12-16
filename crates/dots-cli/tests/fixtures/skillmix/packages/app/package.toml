@@ -1,0 +1,6 @@
+schema = 1
+name = "app"
+[providers.git]
+url = "git@github.com:me/app.git"
+[providers.agent-skill]
+src = "skill"

@@ -441,7 +441,118 @@ impl From<Table> for Block {
     }
 }
 
+impl Cell {
+    /// The cell with its text safe to print (see [`crate::text::visible`]).
+    fn visible(&self) -> Cell {
+        let text = match self.style {
+            // The two versions are told apart by U+001F, which is not text from a source.
+            Style::Version => self
+                .text
+                .split('\u{1f}')
+                .map(vis)
+                .collect::<Vec<_>>()
+                .join("\u{1f}"),
+            _ => vis(&self.text),
+        };
+        Cell {
+            text,
+            style: self.style,
+            link: self.link.clone(),
+        }
+    }
+}
+
+impl TreeNode {
+    fn visible(&self) -> TreeNode {
+        TreeNode {
+            label: self.label.visible(),
+            note: self.note.as_deref().map(vis),
+            children: self.children.iter().map(TreeNode::visible).collect(),
+        }
+    }
+}
+
+/// Text that stays on one line: names, paths, keys, titles, cells, hints, code lines.
+fn vis(s: &str) -> String {
+    crate::text::visible_line(s).into_owned()
+}
+
+/// Running text, which may be several lines (the renderer indents each one).
+fn vis_text(s: &str) -> String {
+    crate::text::visible(s).into_owned()
+}
+
 impl Block {
+    /// This block with every string safe to print: a character a terminal acts on is written
+    /// out (`\x1b`) instead of passed through. Names, descriptions, paths and file contents
+    /// come from repos that are not the user's, and must not hide or fake lines. Tabs and
+    /// newlines stay.
+    pub fn visible(&self) -> Block {
+        match self {
+            Block::Context { title, parts } => Block::Context {
+                title: vis(title),
+                parts: parts.iter().map(|p| vis(p)).collect(),
+            },
+            Block::Headline { tone, text } => Block::Headline {
+                tone: *tone,
+                text: vis_text(text),
+            },
+            Block::Section(sec) => Block::Section(Section {
+                title: vis(&sec.title),
+                pills: sec.pills.clone(),
+                body: sec.body.iter().map(Block::visible).collect(),
+            }),
+            Block::Table(t) => Block::Table(Table {
+                columns: t
+                    .columns
+                    .iter()
+                    .map(|c| Column {
+                        header: vis(&c.header),
+                        priority: c.priority,
+                        style: c.style,
+                        cut: c.cut,
+                    })
+                    .collect(),
+                rows: t
+                    .rows
+                    .iter()
+                    .map(|r| Row {
+                        lead: r.lead,
+                        name: r.name.visible(),
+                        cells: r.cells.iter().map(Cell::visible).collect(),
+                        hints: r.hints.iter().map(|h| vis(h)).collect(),
+                    })
+                    .collect(),
+            }),
+            Block::Facts(f) => Block::Facts(f.iter().map(|(k, v)| (vis(k), v.visible())).collect()),
+            Block::Tree(nodes) => Block::Tree(nodes.iter().map(TreeNode::visible).collect()),
+            Block::Attention(lines) => Block::Attention(
+                lines
+                    .iter()
+                    .map(|l| AttentionLine {
+                        state: l.state,
+                        text: vis(&l.text),
+                        detail: vis(&l.detail),
+                        hint: vis(&l.hint),
+                    })
+                    .collect(),
+            ),
+            Block::Hint(h) => Block::Hint(vis(h)),
+            Block::Callout(t) => Block::Callout(vis_text(t)),
+            Block::Collapsed { state, text, aside } => Block::Collapsed {
+                state: *state,
+                text: vis(text),
+                aside: aside.as_deref().map(vis),
+            },
+            Block::Text(t) => Block::Text(vis_text(t)),
+            Block::Code { title, lines } => Block::Code {
+                title: title.as_deref().map(vis),
+                lines: lines.iter().map(|l| vis(l)).collect(),
+            },
+            Block::Blank => Block::Blank,
+        }
+    }
+
     pub fn headline(tone: Tone, text: impl Into<String>) -> Block {
         Block::Headline {
             tone,
@@ -477,4 +588,51 @@ impl Block {
 /// "1 package", "2 packages": always-correct plurals (UX §3.3).
 pub fn plural(n: usize, singular: &str, plural: &str) -> String {
     format!("{n} {}", if n == 1 { singular } else { plural })
+}
+
+#[cfg(test)]
+mod visible_tests {
+    use super::*;
+
+    #[test]
+    fn single_line_places_escape_newlines_and_invisible_text_everywhere() {
+        let b = Block::Section(
+            Section::new("t\nitle\u{200b}").block(Block::Table(
+                Table::new().column("h\ndr", 1).row(
+                    Row::new(Marker::Add, "na\nme\u{e0041}")
+                        .cell(Cell::path("p\n/q"))
+                        .hint("h\n  -> fake"),
+                ),
+            )),
+        );
+        let shown = format!("{:?}", b.visible());
+        for raw in ['\u{200b}', '\u{e0041}'] {
+            assert!(!shown.contains(raw));
+        }
+        // Debug output writes a newline as `\n` too, so look at the fields.
+        let Block::Section(s) = b.visible() else {
+            panic!()
+        };
+        assert_eq!(s.title, "t\\nitle\\u{200b}");
+        let Block::Table(t) = &s.body[0] else {
+            panic!()
+        };
+        assert_eq!(t.rows[0].name.text, "na\\nme\\u{e0041}");
+        assert_eq!(t.rows[0].cells[0].text, "p\\n/q");
+        assert_eq!(t.rows[0].hints[0], "h\\n  -> fake");
+        assert_eq!(t.columns[0].header, "h\\ndr");
+        // Running text keeps its lines (the renderer indents each one).
+        let Block::Text(x) = Block::text("a\nb\u{200b}").visible() else {
+            panic!()
+        };
+        assert_eq!(x, "a\nb\\u{200b}");
+        let Block::Code { lines, .. } = (Block::Code {
+            title: None,
+            lines: vec!["x\ny".into()],
+        })
+        .visible() else {
+            panic!()
+        };
+        assert_eq!(lines[0], "x\\ny");
+    }
 }

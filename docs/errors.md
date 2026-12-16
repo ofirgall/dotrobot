@@ -575,7 +575,7 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 ## `upstream-policy-invalid`
 
 - Message: `{key} = "{value}"` on the upstream `{alias}` is not a policy dots knows
-- Hint: `trust` is `review` (the default) or `trusted`; `scripts` is `allow` (the default) or `deny`.
+- Hint: `trust` is `review` (the default) or `trusted`; `scripts` is `allow` (the default) or `deny`; `skills` is `ask` (the default) or `deny`.
 
 ## `review-required`
 
@@ -753,6 +753,32 @@ Every error dots reports carries one of these stable codes (`errors[].code` in `
 
 - Message: the script provider of `{package}` has no `check`
 - Hint: Add a `check` command to [providers.script] in {file} so dots can tell whether the package is installed.
+- Provenance: `file`
+
+## `skill-conflict`
+
+- Message: skill `{skill}` for {agent} is placed by {owners}
+- Hint: Two declarations cannot place one skill directory: drop one, or give it another `name`. Neither copy is placed until then.
+
+## `skill-not-accepted`
+
+- Message: skill `{item}` is not accepted: {detail}
+- Hint: {next}
+
+## `skill-held`
+
+- Message: `{item}` is held back: {why}
+- Hint: The rest of its package is installed. Read the skill with `{accept} --dry-run`, then accept it with `{accept}`.
+
+## `skill-unknown`
+
+- Message: `{item}` is not a held skill ({known})
+- Hint: Name a package (`app`), a skill (`app/fork-msg`), either with `<alias>:` in front, or an item as `dots status` shows it.
+
+## `agent-skill-with-provider`
+
+- Message: `{package}` declares `[providers.agent-skill]` next to `[providers.{other}]`
+- Hint: Declare the skill as a `[[skills]]` entry in {file}: `agent-skill` is for packages that only ship a skill, and is never chosen over a real installer.
 - Provenance: `file`
 
 ## `requires-sudo-redundant`

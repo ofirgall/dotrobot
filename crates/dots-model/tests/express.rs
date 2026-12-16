@@ -79,3 +79,32 @@ fn reordering_a_keyed_list_is_caught_by_the_simulation() {
         e.problems
     );
 }
+
+#[test]
+fn skills_entries_round_trip_by_name() {
+    let base = json!({
+        "name": "app",
+        "skills": [
+            { "name": "a", "agents": ["claude"] },
+            { "name": "b.c", "frontmatter": { "model": "opus" } },
+            { "name": "gone" }
+        ]
+    });
+    let mut t = base.clone();
+    t["skills"][0]["agents"] = json!(["claude", "codex"]);
+    t["skills"][1]["frontmatter"]["model"] = json!("sonnet");
+    t["skills"].as_array_mut().unwrap().remove(2);
+    t["skills"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "name": "new", "src": "mine/new" }));
+    let e = express(false, &base, &t);
+    assert!(e.problems.is_empty(), "{:?}", e.problems);
+    let mut got = merge_override(false, &base, &Value::Object(e.value.clone()));
+    got.as_object_mut().unwrap().remove("name");
+    let mut want = t.clone();
+    want.as_object_mut().unwrap().remove("name");
+    assert_eq!(got, want);
+    let text = to_toml(&e.value).unwrap();
+    assert!(text.contains("[[skills]]"), "{text}");
+}

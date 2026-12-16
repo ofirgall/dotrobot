@@ -244,6 +244,20 @@ src = "skill/"                        # dir with SKILL.md inside the package
 agents = ["claude", "codex"]
 ```
 
+A skill that belongs to an app the package also installs (one package, any number of skills):
+
+```toml
+schema = 1
+name = "herdr-app"
+[providers.git]
+url = "git@github.com:me/herdr.git"
+build = "cargo build --release"
+[[skills]]
+name = "fork-msg"                     # placed at ~/.claude/skills/fork-msg/
+src = "skills/fork-msg"               # default: skills/<name>
+agents = ["claude"]                   # default: every agent found on the machine
+```
+
 macOS settings and a service:
 
 ```toml

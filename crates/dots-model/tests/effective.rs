@@ -1003,6 +1003,343 @@ fn skill_frontmatter_edits_survive_for_the_skills_own_lists() {
     );
 }
 
+fn skill_repo(over: &str) -> TempDir {
+    repo(&[
+        (
+            "packages/ponytail/package.toml",
+            "schema = 1\nname = \"ponytail\"\n[providers.agent-skill]\nsrc = \"skill/\"\n",
+        ),
+        ("overrides/packages/ponytail/override.toml", over),
+    ])
+}
+
+#[test]
+fn frontmatter_edits_of_repo_and_machine_overrides_are_both_kept_in_order() {
+    let dir = skill_repo(
+        "schema = 1\n[providers.agent-skill.frontmatter]\nallowed-tools = { remove = [\"Bash\"] }\nmodel = { remove = true }\n",
+    );
+    let machine = tempfile::tempdir().unwrap();
+    write(
+        machine.path(),
+        "overrides/packages/ponytail/override.toml",
+        "schema = 1\n[providers.agent-skill.frontmatter]\nallowed-tools = { remove = [\"Write\"] }\n",
+    );
+    let locs = locations(&dir, Some(&machine), None);
+    let r = effective(&dir, &chain(UBUNTU_24, "x86_64"), &locs).unwrap();
+    let Some(dots_model::ProviderConfig::AgentSkill(s)) =
+        r.packages["ponytail"].providers.get("agent-skill")
+    else {
+        panic!("no agent-skill table");
+    };
+    assert_eq!(
+        s.frontmatter["allowed-tools"],
+        serde_json::json!([
+            { "remove": ["Bash"], "layer": "repo override (overrides/packages/ponytail/override.toml)" },
+            { "remove": ["Write"], "layer": "machine override (~/.config/dots/overrides/packages/ponytail/override.toml)" },
+        ])
+    );
+    // A key only one layer touched stays the edit as written.
+    assert_eq!(
+        s.frontmatter["model"],
+        serde_json::json!({ "remove": true })
+    );
+    let info = r.effective.as_ref().unwrap();
+    assert_eq!(
+        info.source_of("pkg:ponytail", "providers.agent-skill.frontmatter.model")
+            .as_deref(),
+        Some("repo override (overrides/packages/ponytail/override.toml)")
+    );
+}
+
+#[test]
+fn a_package_edit_and_an_override_edit_of_one_key_are_both_kept() {
+    let dir = repo(&[
+        (
+            "packages/ponytail/package.toml",
+            "schema = 1\nname = \"ponytail\"\n[providers.agent-skill]\nsrc = \"skill/\"\n[providers.agent-skill.frontmatter]\nallowed-tools = { remove = [\"Bash\"] }\n",
+        ),
+        (
+            "overrides/packages/ponytail/override.toml",
+            "schema = 1\n[providers.agent-skill.frontmatter]\nallowed-tools = { remove = [\"Read\"] }\n",
+        ),
+    ]);
+    let r = eff_ok(&dir, &chain(UBUNTU_24, "x86_64"));
+    let Some(dots_model::ProviderConfig::AgentSkill(s)) =
+        r.packages["ponytail"].providers.get("agent-skill")
+    else {
+        panic!("no agent-skill table");
+    };
+    let seq = s.frontmatter["allowed-tools"].as_array().unwrap();
+    assert_eq!(seq.len(), 2, "{seq:?}");
+    assert_eq!(seq[0]["remove"], serde_json::json!(["Bash"]));
+    assert!(seq[0]["layer"].as_str().unwrap().starts_with("definition"));
+    assert_eq!(seq[1]["remove"], serde_json::json!(["Read"]));
+}
+
+#[test]
+fn nested_frontmatter_edits_survive_and_a_lower_value_is_kept_as_a_step() {
+    let dir = repo(&[
+        (
+            "packages/ponytail/package.toml",
+            "schema = 1\nname = \"ponytail\"\n[providers.agent-skill]\nsrc = \"skill/\"\n[providers.agent-skill.frontmatter.metadata]\na = 1\nb = 2\n",
+        ),
+        (
+            "overrides/packages/ponytail/override.toml",
+            "schema = 1\n[providers.agent-skill.frontmatter.metadata]\na = { remove = true }\ntools = { remove = [\"x\"] }\n[providers.agent-skill.frontmatter.other]\nremove = true\n",
+        ),
+    ]);
+    let r = eff_ok(&dir, &chain(UBUNTU_24, "x86_64"));
+    let Some(dots_model::ProviderConfig::AgentSkill(s)) =
+        r.packages["ponytail"].providers.get("agent-skill")
+    else {
+        panic!("no agent-skill table");
+    };
+    assert_eq!(
+        s.frontmatter["metadata"],
+        serde_json::json!({
+            // The lower layer's value is kept as the first step, then removed by the edit.
+            "a": [
+                { "set": 1, "layer": "definition" },
+                { "remove": true, "layer": "repo override (overrides/packages/ponytail/override.toml)" },
+            ],
+            "b": 2,
+            "tools": { "remove": ["x"] },
+        })
+    );
+    assert_eq!(
+        s.frontmatter["other"],
+        serde_json::json!({ "remove": true })
+    );
+}
+
+#[test]
+fn folding_and_expressing_do_not_carry_layer_labels() {
+    let dir = repo(&[
+        (
+            "packages/ponytail/package.toml",
+            "schema = 1\nname = \"ponytail\"\n[providers.agent-skill]\nsrc = \"skill/\"\n[providers.agent-skill.frontmatter]\nallowed-tools = { remove = [\"Bash\"] }\n",
+        ),
+        (
+            "overrides/packages/ponytail/override.toml",
+            "schema = 1\n[providers.agent-skill.frontmatter]\nallowed-tools = { remove = [\"Read\"] }\n",
+        ),
+    ]);
+    let r = eff_ok(&dir, &chain(UBUNTU_24, "x86_64"));
+    let info = r.effective.as_ref().unwrap();
+    let folded = info.folded("pkg:ponytail", &[Scope::Repo]).unwrap();
+    assert_eq!(
+        folded["providers"]["agent-skill"]["frontmatter"]["allowed-tools"],
+        serde_json::json!([{ "remove": ["Bash"] }, { "remove": ["Read"] }])
+    );
+    // The folded copy is a valid package whose edits still come out in order.
+    let text = dots_model::to_toml(folded.as_object().unwrap()).unwrap();
+    assert!(!text.contains("layer"), "{text}");
+}
+
+// ------------------------------------------------------------------ `[[skills]]`
+
+const TWO_SKILLS: &str = r#"
+schema = 1
+name = "app"
+[providers.git]
+url = "https://example.com/app.git"
+
+[[skills]]
+name = "fork-msg"
+agents = ["claude"]
+
+[[skills]]
+name = "other"
+src = "extra/other"
+
+[skills.platform.macos]
+agents = ["codex"]
+
+[platform.macos]
+skills = [{ name = "mac-only" }]
+"#;
+
+fn skills_of(r: &Repo) -> Vec<(String, Vec<String>)> {
+    r.packages["app"]
+        .skills
+        .iter()
+        .map(|s| (s.name.clone(), s.agents.clone()))
+        .collect()
+}
+
+fn names(v: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+    v.iter()
+        .map(|(n, a)| (n.to_string(), a.iter().map(|x| x.to_string()).collect()))
+        .collect()
+}
+
+#[test]
+fn skills_entries_merge_by_name_from_overrides() {
+    let dir = repo(&[
+        ("packages/app/package.toml", TWO_SKILLS),
+        (
+            "overrides/packages/app/override.toml",
+            r#"schema = 1
+[skills.fork-msg]
+agents = ["pi"]
+[skills.other]
+remove = true
+[skills.third]
+src = "mine/third"
+"#,
+        ),
+    ]);
+    let r = eff_ok(&dir, &chain(UBUNTU_24, "x86_64"));
+    assert_eq!(
+        skills_of(&r),
+        names(&[("fork-msg", &["pi"]), ("third", &[])])
+    );
+    assert_eq!(
+        r.packages["app"].skills[1].src.as_deref(),
+        Some("mine/third")
+    );
+    assert!(r.effective.as_ref().unwrap().misses.is_empty());
+
+    // The array form adds a skill with the default source too.
+    write(
+        dir.path(),
+        "overrides/packages/app/override.toml",
+        "schema = 1\n[[skills]]\nname = \"added\"\n",
+    );
+    let r = eff_ok(&dir, &chain(UBUNTU_24, "x86_64"));
+    assert_eq!(
+        skills_of(&r),
+        names(&[("fork-msg", &["claude"]), ("other", &[]), ("added", &[])])
+    );
+}
+
+#[test]
+fn skills_platform_tables_change_and_add_entries() {
+    let dir = repo(&[("packages/app/package.toml", TWO_SKILLS)]);
+    let mac = eff_ok(&dir, &chain(&["any", "unix", "macos"], "aarch64"));
+    // `[skills.platform.macos]` sits on `other`, the entry it follows.
+    assert_eq!(
+        skills_of(&mac),
+        names(&[
+            ("fork-msg", &["claude"]),
+            ("other", &["codex"]),
+            ("mac-only", &[])
+        ])
+    );
+    let linux = eff_ok(&dir, &chain(UBUNTU_24, "x86_64"));
+    assert_eq!(
+        skills_of(&linux),
+        names(&[("fork-msg", &["claude"]), ("other", &[])])
+    );
+}
+
+#[test]
+fn an_override_of_a_missing_skill_is_stale_and_name_is_not_changeable() {
+    let dir = repo(&[
+        ("packages/app/package.toml", TWO_SKILLS),
+        (
+            "overrides/packages/app/override.toml",
+            "schema = 1\n[skills.ghost.frontmatter]\nx = 1\n[skills.nope]\nremove = true\n",
+        ),
+    ]);
+    let r = eff_ok(&dir, &chain(UBUNTU_24, "x86_64"));
+    let mut paths: Vec<_> = r
+        .effective
+        .as_ref()
+        .unwrap()
+        .misses
+        .iter()
+        .map(|m| m.path.as_str())
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["skills.ghost", "skills.nope"]);
+    assert_eq!(r.packages["app"].skills.len(), 2, "nothing was added");
+
+    write(
+        dir.path(),
+        "overrides/packages/app/override.toml",
+        "schema = 1\n[skills.fork-msg]\nname = \"renamed\"\n",
+    );
+    let e = effective(
+        &dir,
+        &chain(UBUNTU_24, "x86_64"),
+        &locations(&dir, None, None),
+    )
+    .unwrap_err();
+    assert_eq!(e.codes(), ["override-identity-field"]);
+}
+
+fn skill_fm(r: &Repo, name: &str, key: &str) -> serde_json::Value {
+    let s = r.packages["app"]
+        .skills
+        .iter()
+        .find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("no skill {name}"));
+    s.frontmatter[key].clone()
+}
+
+#[test]
+fn skill_frontmatter_edits_of_every_layer_are_kept_for_any_legal_name() {
+    // A name with dots, one that is `frontmatter` and one that looks like a version.
+    for name in ["fork-msg", "a.b", "frontmatter", "a.frontmatter", "v1.2"] {
+        let dir = repo(&[
+            (
+                "packages/app/package.toml",
+                &format!(
+                    "schema = 1\nname = \"app\"\n[[skills]]\nname = \"{name}\"\n\
+                     [skills.platform.linux.frontmatter]\nmodel = {{ remove = true }}\n"
+                ),
+            ),
+            (
+                "overrides/packages/app/override.toml",
+                &format!(
+                    "schema = 1\n[skills.\"{name}\".frontmatter]\n\
+                     allowed-tools = {{ remove = [\"Bash\"] }}\nmodel = {{ remove = true }}\n"
+                ),
+            ),
+        ]);
+        let machine = tempfile::tempdir().unwrap();
+        write(
+            machine.path(),
+            "overrides/packages/app/override.toml",
+            &format!(
+                "schema = 1\n[skills.\"{name}\".frontmatter]\nallowed-tools = {{ remove = [\"Write\"] }}\n"
+            ),
+        );
+        let locs = locations(&dir, Some(&machine), None);
+        let r = effective(&dir, &chain(UBUNTU_24, "x86_64"), &locs)
+            .unwrap_or_else(|e| panic!("{name}: {:#?}", e.errors));
+        let tools = skill_fm(&r, name, "allowed-tools");
+        let seq = tools
+            .as_array()
+            .unwrap_or_else(|| panic!("{name}: {tools}"));
+        assert_eq!(seq.len(), 2, "{name}: {tools}");
+        assert_eq!(seq[0]["remove"], serde_json::json!(["Bash"]), "{name}");
+        assert_eq!(seq[1]["remove"], serde_json::json!(["Write"]), "{name}");
+        assert!(
+            seq[1]["layer"]
+                .as_str()
+                .unwrap()
+                .starts_with("machine override")
+        );
+        // The platform table's edit and the override's meet on `model`, in order.
+        let model = skill_fm(&r, name, "model");
+        assert_eq!(model.as_array().map(Vec::len), Some(2), "{name}: {model}");
+        let info = r.effective.as_ref().unwrap();
+        assert_eq!(
+            info.source_of(
+                "pkg:app",
+                &format!("skills.{name}.frontmatter.allowed-tools")
+            )
+            .as_deref(),
+            Some("machine override (~/.config/dots/overrides/packages/app/override.toml)"),
+            "{name}"
+        );
+        // Only the frontmatter holds edits: the other keys are plain values.
+        assert!(r.packages["app"].skills[0].src.is_none(), "{name}");
+    }
+}
+
 #[test]
 fn an_override_can_set_poke_and_mode() {
     let dir = repo(&[(

@@ -226,6 +226,26 @@ dots skill list              # what is bundled and where it is installed
 
 The `dots` skill teaches a coding agent the repo layout, where a change belongs (this machine or all of them) and how to debug a setup, so it can add a tool or fix a config for you. `--agent <id>` picks the agents.
 
+To ship a skill of your own, put it in a package. A package that builds an app can place the app's skills next to it with `[[skills]]`; a package that is only a skill can use `[providers.agent-skill]`:
+
+```toml
+# packages/herdr-app/package.toml
+schema = 1
+name = "herdr-app"
+
+[providers.git]
+url    = "git@github.com:me/herdr.git"
+build  = "cargo build --release"
+
+[[skills]]
+name   = "fork-msg"                  # placed at ~/.claude/skills/fork-msg/; its files are in skills/fork-msg/
+agents = ["claude"]                  # default: every agent found on this machine
+```
+
+Change one skill without touching the package: `[skills.fork-msg.frontmatter] disable-model-invocation = true` in an override, or drop it with `[skills.fork-msg] remove = true`. A skill's files are protected like any other (an edit shows as `tampered`, and the next apply restores it). Two packages that place the same skill name for the same agent are an error naming both, and neither is placed.
+
+Skills from a repo you follow are not placed until you accept their exact content. `dots add`, `dots pull` and `dots try` show each skill (agents, final frontmatter, every file) and ask, default no; `--yes` never answers it, `--accept-skills` accepts what the run shows. Without a terminal a skill is held and its package still installs, with a warning naming `dots skill accept <item>`. Read first, then accept: `dots add pkg friend/dots:app --dry-run --json` lists each skill with its hash and text. A pull that would change a skill you accepted shows the diff and stops unless you accept it. The acceptance is a row in `dots.lock`, so your other machines place the skill without asking. `skills = "deny"` on an `[[upstream]]` keeps a source's skills off the machine. An accepted script or hook can still write a skill itself: dots does not sandbox code you let run. See [Skills from a followed source](docs/commands.md#skills-from-a-followed-source).
+
 ## Shell completions
 
 ```sh

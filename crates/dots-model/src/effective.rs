@@ -166,6 +166,11 @@ impl Prov {
         v
     }
 
+    /// How source `id` reads in a message: `repo override (overrides/packages/x/override.toml)`.
+    pub(crate) fn describe(&self, id: u16) -> String {
+        self.sources[id as usize].describe()
+    }
+
     pub(crate) fn source(&mut self, s: Source) -> u16 {
         if let Some(i) = self.sources.iter().position(|x| *x == s) {
             return i as u16;
@@ -249,6 +254,16 @@ impl EffectiveInfo {
     /// The overrides that target `address`, lowest precedence first.
     pub fn overrides_of<'a>(&'a self, address: &'a str) -> impl Iterator<Item = &'a OverrideFile> {
         self.overrides.iter().filter(move |o| o.target == address)
+    }
+
+    /// Where the key `path` of `address` was set, when a layer other than its definition set
+    /// it or something under it: `repo override (overrides/packages/x/override.toml)`.
+    pub fn source_of(&self, address: &str, path: &str) -> Option<String> {
+        let obj = self.objects.get(address)?;
+        obj.prov
+            .under(path)
+            .next()
+            .map(|(_, l)| l.source.describe())
     }
 
     /// The scopes that customize `address` (what `status` shows as `✎ overridden (repo, machine)`).
@@ -439,6 +454,15 @@ fn identity_fields(doc: &toml_edit::Document<&str>) -> Vec<(String, Option<Range
     // A bundle member is keyed by its package name: `[members.x] name = ...` would rename it.
     if let Some(ms) = root.get("members").and_then(|m| m.as_table_like()) {
         for (_, t) in ms.iter() {
+            if let Some(t) = t.as_table_like() {
+                scan(t);
+            }
+        }
+    }
+    // `[skills.<name>] name = ...` would rename the skill (the array form `[[skills]]` names
+    // the entry it adds or changes, so it is not a rename).
+    if let Some(ss) = root.get("skills").and_then(|m| m.as_table_like()) {
+        for (_, t) in ss.iter() {
             if let Some(t) = t.as_table_like() {
                 scan(t);
             }
@@ -644,6 +668,11 @@ impl Run {
             spans: layer.spans,
             src: id,
             record,
+            // A platform table nested in a `[[skills]]` entry merges at the entry.
+            raw_roots: match at {
+                ["skills", _] => vec![join(path, "frontmatter")],
+                _ => Vec::new(),
+            },
         }
         .merge(target, src, path, spath);
     }
@@ -675,7 +704,7 @@ impl Run {
                 self.merge_step(layer, Some(key), &[], tbl, ("", &spath));
             }
             if kind == Kind::Package {
-                for coll in ["providers", "settings", "files"] {
+                for coll in ["providers", "settings", "files", "skills"] {
                     self.nested_platform(layer, coll, key);
                 }
             }
@@ -699,8 +728,10 @@ impl Run {
             }
         }
         match cv {
-            Value::Array(a) if coll == "files" => list(&mut entries, coll, a, coll),
-            Value::Object(m) if coll == "files" => {
+            Value::Array(a) if coll == "files" || coll == "skills" => {
+                list(&mut entries, coll, a, coll)
+            }
+            Value::Object(m) if coll == "files" || coll == "skills" => {
                 for (k, v) in m {
                     match (k.as_str(), v) {
                         ("add" | "prepend", Value::Array(a)) => {
@@ -790,6 +821,7 @@ impl Run {
                 spans: layer.spans,
                 src: id,
                 record: true,
+                raw_roots: Vec::new(),
             }
             .merge(&mut list[i], &patch, &epath, &spath);
         }
@@ -1111,7 +1143,9 @@ impl EffectiveInfo {
             .overrides_of(address)
             .filter(|o| scopes.contains(&o.scope))
             .collect();
-        run_object(kind, base, "", &Spans::new(), &ovs, &[]).target
+        let mut target = run_object(kind, base, "", &Spans::new(), &ovs, &[]).target;
+        crate::merge::strip_layers(&mut target);
+        target
     }
 }
 
@@ -1127,5 +1161,7 @@ pub fn merge_override(bundle: bool, base: &Value, ov: &Value) -> Value {
         spans: Spans::new(),
     };
     let kind = if bundle { Kind::Bundle } else { Kind::Package };
-    run_object(kind, base, "", &Spans::new(), &[&file], &[]).target
+    let mut target = run_object(kind, base, "", &Spans::new(), &[&file], &[]).target;
+    crate::merge::strip_layers(&mut target);
+    target
 }

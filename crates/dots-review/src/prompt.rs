@@ -111,7 +111,9 @@ impl ReviewIo for TtyIo<'_> {
     }
 
     fn page(&mut self, text: &str) {
-        if !page(self.ui, text) {
+        // Whatever is paged came from a source: show control characters instead of acting on them.
+        let text = dots_core::text::visible(text);
+        if !page(self.ui, &text) {
             let _ = std::io::stderr().write_all(text.as_bytes());
         }
     }

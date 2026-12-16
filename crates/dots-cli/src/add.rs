@@ -40,6 +40,8 @@ pub struct Args<'a> {
     pub no_deps: bool,
     pub dry_run: bool,
     pub yes: bool,
+    /// `--accept-skills`: accept the skills this run shows (and nothing else).
+    pub accept_skills: bool,
     pub exclude: &'a [String],
     pub commit: bool,
     /// Work on this root instead of the active one (`dots try <pkg> --from <source>` adds to
@@ -391,6 +393,7 @@ impl Job<'_> {
                 selection: &selection,
                 policy,
                 facts: &self.m.facts,
+                user_provider: &self.base.manifest.provider,
             },
             record,
         )
@@ -608,8 +611,9 @@ impl Job<'_> {
         };
 
         // The real-machine preview: the repo as it would be after this add, on this machine.
-        let preview = if nothing_new {
-            crate::preview::Preview::default()
+        // It also hands back that repo, which the skills question reads its units from.
+        let (preview, candidate_repo) = if nothing_new {
+            (crate::preview::Preview::default(), None)
         } else {
             let mut cand_entries = entries.clone();
             match cand_entries
@@ -629,15 +633,42 @@ impl Job<'_> {
                 .filter(|i| i.kind == ItemKind::Package)
                 .map(|i| i.key.clone())
                 .collect();
-            match crate::preview::run(
+            match crate::preview::run_full(
                 ctx,
                 &self.m.root,
                 &candidate,
                 &crate::preview::Targets::Packages(packages),
             ) {
-                Ok(p) => p,
+                Ok((p, rc, res)) => (p, Some((rc, res))),
                 Err(e) => return fail(e),
             }
+        };
+
+        // The skills this add brings, from that same repo: what the gate will place.
+        let mut skills = match &candidate_repo {
+            Some((rc, resolution)) => {
+                // A package left out with `--exclude` is not placed, so its skills are not asked.
+                let keys: Vec<String> = added
+                    .iter()
+                    .filter(|i| {
+                        i.kind == ItemKind::Package && !entry_after.exclude.contains(&i.name)
+                    })
+                    .map(|i| i.key.clone())
+                    .collect();
+                crate::skill_ask::Question::build(
+                    &crate::skill_ask::Scope {
+                        ctx,
+                        root: &self.m.root,
+                        rc,
+                        resolution,
+                        lock: &self.lock,
+                        keep: &|u| u.alias == alias && keys.contains(&u.package),
+                        prior: None,
+                    },
+                    Some(&keys),
+                )
+            }
+            None => crate::skill_ask::Question::default(),
         };
 
         let mut report = Report::ok("add", Value::Null);
@@ -648,7 +679,10 @@ impl Job<'_> {
         for b in review.blocks() {
             report.push(b);
         }
-        let data = |applied: bool, commit: Option<String>, files: &[&str]| {
+        for b in skills.blocks() {
+            report.push(b);
+        }
+        let data = |applied: bool, commit: Option<String>, files: &[&str], skills: Value| {
             json!({
                 "mode": "follow",
                 "kind": kind.noun(),
@@ -664,20 +698,22 @@ impl Job<'_> {
                 "commit": commit,
                 "review": review.to_json(),
                 "preview": preview.to_json(),
+                "skills": skills,
             })
         };
         report.warnings = warnings;
         report.warnings.extend(preview.warnings.iter().cloned());
         report.warnings.extend(review.warnings.iter().cloned());
         if nothing_new {
-            report.data = data(false, None, &[]);
+            report.data = data(false, None, &[], skills.to_json());
             return report.with_headline(
                 Tone::Muted,
                 format!("Already following {} {}", kind.noun(), self.address()),
             );
         }
         if a.dry_run {
-            report.data = data(false, None, &[]);
+            skills.dry_run = true;
+            report.data = data(false, None, &[], skills.to_json());
             report.push(Block::Hint(
                 "Dry run: nothing was changed. Run without --dry-run to add it.".to_string(),
             ));
@@ -690,6 +726,9 @@ impl Job<'_> {
         if let Err(d) = self.authorize(&review, "Add and follow it?", &preview) {
             return fail(vec![d]);
         }
+        // The skills question comes after the one about code and is not answered by `--yes`.
+        crate::review_glue::ask_skills(ctx, &mut skills, a.accept_skills);
+        report.warnings.extend(skills.warnings());
 
         // Write: dots.toml, then dots.lock.
         let _ = ctx.dirs.ensure_all();
@@ -719,6 +758,8 @@ impl Job<'_> {
         for row in content_rows(&self.store, &resolved, &alias, &after, &added) {
             lock.set_content(row);
         }
+        // What was accepted is written with the lock, the hash that was shown.
+        crate::skill_ask::apply_rows(&mut lock, &skills, None);
         lock.normalize();
         let lock_path = crate::lock_cmd::path(&self.m.root);
         if let Err(d) = lock.save(&lock_path) {
@@ -735,7 +776,7 @@ impl Job<'_> {
         let files = ["dots.toml", dots_lock::FILE];
         let (commit, mut commit_warnings) = self.commit_and_journal(&rev, &alias, &files);
         report.warnings.append(&mut commit_warnings);
-        report.data = data(true, commit, &files);
+        report.data = data(true, commit, &files, skills.to_json());
         report.push(Block::Hint(
             "dots plan   shows what applying it would do".to_string(),
         ));
@@ -962,6 +1003,53 @@ impl Job<'_> {
             Err(e) => return fail(e),
         };
 
+        // A copy is the user's own afterwards and nothing gates it, so its skills are shown and
+        // accepted first. They are found as if the copy were followed from this source at this
+        // rev (a copy has no `followed`).
+        let mut skills = {
+            let names: Vec<String> = added
+                .iter()
+                .filter(|i| i.kind == ItemKind::Package)
+                .map(|i| i.name.clone())
+                .collect();
+            if names.is_empty() {
+                crate::skill_ask::Question::default()
+            } else {
+                match crate::skill_ask::followed_as_copy(
+                    ctx,
+                    &self.m.root,
+                    &self.base.manifest.upstream,
+                    &self.lock,
+                    &self.source,
+                    &rev,
+                    &names,
+                ) {
+                    Ok(c) => crate::skill_ask::Question::build(
+                        &crate::skill_ask::Scope {
+                            ctx,
+                            root: &self.m.root,
+                            rc: &c.rc,
+                            resolution: &c.resolution,
+                            lock: &self.lock,
+                            keep: &|u| u.alias == c.alias && names.contains(&u.source_package),
+                            prior: None,
+                        },
+                        None,
+                    ),
+                    Err(e) => {
+                        let detail = format!(
+                            "its skills could not be checked: {}",
+                            e.first().map_or("", |d| d.message.as_str())
+                        );
+                        return fail(vec![Diagnostic::from_code(
+                            "add-copy-blocked",
+                            &[("item", &self.address()), ("detail", &detail)],
+                        )]);
+                    }
+                }
+            }
+        };
+
         // The real-machine preview: the copy as if it were already in the repo and selected.
         let preview = {
             let mut cand = crate::context::Candidate::default();
@@ -1017,6 +1105,9 @@ impl Job<'_> {
         for b in review.blocks() {
             report.push(b);
         }
+        for b in skills.blocks() {
+            report.push(b);
+        }
         if !missing.is_empty() {
             report.push(Block::text(format!(
                 "Not copied (not in {}): {}",
@@ -1024,7 +1115,7 @@ impl Job<'_> {
                 missing.join(", ")
             )));
         }
-        let data = |applied: bool, commit: Option<String>, files: &[String]| {
+        let data = |applied: bool, commit: Option<String>, files: &[String], skills: Value| {
             json!({
                 "mode": "copy",
                 "kind": kind.noun(),
@@ -1040,13 +1131,15 @@ impl Job<'_> {
                 "commit": commit,
                 "review": review.to_json(),
                 "preview": preview.to_json(),
+                "skills": skills,
             })
         };
         report.warnings = warnings;
         report.warnings.extend(preview.warnings.iter().cloned());
         report.warnings.extend(review.warnings.iter().cloned());
         if a.dry_run {
-            report.data = data(false, None, &[]);
+            skills.dry_run = true;
+            report.data = data(false, None, &[], skills.to_json());
             report.push(Block::Hint(
                 "Dry run: nothing was changed. Run without --dry-run to copy it.".to_string(),
             ));
@@ -1057,6 +1150,17 @@ impl Job<'_> {
         }
 
         if let Err(d) = self.authorize(&review, "Copy it into your repo?", &preview) {
+            return fail(vec![d]);
+        }
+        // Then the skills, which `--yes` does not answer. One that is not accepted stops the
+        // copy before anything is written.
+        crate::review_glue::ask_skills(ctx, &mut skills, a.accept_skills);
+        let again = format!(
+            "dots add {} {} --copy --dry-run --json",
+            kind.word(),
+            self.address()
+        );
+        if let Some(d) = skills.stop_error(crate::skill_ask::Flow::Copy, &again) {
             return fail(vec![d]);
         }
 
@@ -1109,7 +1213,7 @@ impl Job<'_> {
         let rels: Vec<&str> = written.iter().map(String::as_str).collect();
         let (commit, mut commit_warnings) = self.commit_and_journal(&rev, "copy", &rels);
         report.warnings.append(&mut commit_warnings);
-        report.data = data(true, commit, &written);
+        report.data = data(true, commit, &written, skills.to_json());
         report.push(Block::Hint(
             "dots plan   shows what applying it would do".to_string(),
         ));

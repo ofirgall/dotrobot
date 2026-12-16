@@ -88,6 +88,24 @@ fn hidden_complete_offers_the_package() {
 }
 
 #[test]
+fn hidden_complete_knows_skill_accept_and_its_flags() {
+    let sb = sandbox();
+    let (out, _) = sb.dots(&["__complete", "--", "skill", ""]);
+    assert!(out.lines().any(|l| l == "accept"), "{out}");
+    let (out, _) = sb.dots(&["__complete", "--", "skill", "accept", "gh"]);
+    assert_eq!(out, "ghostty\n");
+    let (out, _) = sb.dots(&["__complete", "--", "skill", "accept", "--a"]);
+    assert_eq!(out, "--accept-skills\n");
+    // `--yes` is accepted but never offered: it does not accept a skill.
+    let (out, _) = sb.dots(&["__complete", "--", "skill", "accept", "--y"]);
+    assert_eq!(out, "");
+    for cmd in ["add", "pull", "try"] {
+        let (out, _) = sb.dots(&["__complete", "--", cmd, "--accept"]);
+        assert_eq!(out, "--accept-skills\n", "{cmd}");
+    }
+}
+
+#[test]
 fn hidden_complete_is_silent_outside_a_repo() {
     let sb = sandbox();
     std::fs::remove_file(sb.repo.join("dots.toml")).unwrap();

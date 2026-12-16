@@ -80,6 +80,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             no_deps,
             dry_run,
             yes,
+            accept_skills,
             exclude,
             commit,
         }) => crate::add::run(
@@ -92,6 +93,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
                 no_deps: *no_deps,
                 dry_run: *dry_run,
                 yes: *yes,
+                accept_skills: *accept_skills,
                 exclude,
                 commit: *commit,
                 root: None,
@@ -104,6 +106,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             dry_run,
             to,
             yes,
+            accept_skills,
             commit,
         }) => crate::pull::run(
             ctx,
@@ -112,6 +115,7 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
                 dry_run: *dry_run,
                 to: to.as_deref(),
                 yes: *yes,
+                accept_skills: *accept_skills,
                 commit: *commit,
             },
         ),
@@ -306,7 +310,15 @@ pub fn dispatch(cmd: Option<&Cmd>, ctx: &Context) -> Report {
             from,
             packages,
             yes,
-        }) => crate::worktrees::try_cmd(ctx, name, from.as_deref(), packages.as_deref(), *yes),
+            accept_skills,
+        }) => crate::worktrees::try_cmd(
+            ctx,
+            name,
+            from.as_deref(),
+            packages.as_deref(),
+            *yes,
+            *accept_skills,
+        ),
         Some(Cmd::Use { root, packages }) => {
             crate::worktrees::use_cmd(ctx, root, packages.as_deref())
         }

@@ -68,7 +68,202 @@ pub fn run(ctx: &Context, action: &SkillAction) -> Report {
     match action {
         SkillAction::Install { names, agent } => install(ctx, names, agent),
         SkillAction::List => list(ctx),
+        SkillAction::Accept {
+            items,
+            accept_skills,
+            dry_run,
+            ..
+        } => accept(ctx, items, *accept_skills, *dry_run),
     }
+}
+
+/// `dots skill accept [<item>...] [--accept-skills] [--dry-run]`: show the held skills of
+/// followed sources and, when the user accepts, record each one's hash in `dots.lock`. Nothing
+/// is placed: `dots apply` does that. `--yes` is not a way to accept: without a terminal
+/// only `--accept-skills` does.
+fn accept(ctx: &Context, items: &[String], accept_flag: bool, dry_run: bool) -> Report {
+    use crate::skill_ask::{Flow, Outcome, Question, Scope, apply_rows, matches, units_of};
+    let fail = |errors: Vec<Diagnostic>| Report::failure("skill", ExitCode::Error, errors);
+    let rc = match crate::context::load_repo(ctx, None) {
+        Ok(rc) => rc,
+        Err((errors, _)) => return fail(errors),
+    };
+    let resolution = crate::preview::offline_resolution(&rc);
+    let units = units_of(ctx, &rc, &resolution, None);
+    let held: Vec<_> = units
+        .into_iter()
+        .filter(|u| u.reason(&rc.lock).is_some())
+        .collect();
+    let chosen: Vec<_> = if items.is_empty() {
+        held.clone()
+    } else {
+        let mut unknown = Vec::new();
+        for spec in items {
+            if !held.iter().any(|u| matches(u, spec)) {
+                unknown.push(spec.as_str());
+            }
+        }
+        if !unknown.is_empty() {
+            let known = if held.is_empty() {
+                "no skill is held".to_string()
+            } else {
+                format!(
+                    "held: {}",
+                    held.iter()
+                        .map(|u| dots_core::text::visible(&u.item).into_owned())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            return fail(vec![Diagnostic::from_code(
+                "skill-unknown",
+                &[
+                    (
+                        "item",
+                        &unknown
+                            .iter()
+                            .map(|s| dots_core::text::visible(s).into_owned())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+                    ("known", &known),
+                ],
+            )]);
+        }
+        held.iter()
+            .filter(|u| items.iter().any(|s| matches(u, s)))
+            .cloned()
+            .collect()
+    };
+    let mut q = Question::from_units(
+        &Scope {
+            ctx,
+            root: &rc.m.root,
+            rc: &rc,
+            resolution: &resolution,
+            lock: &rc.lock,
+            keep: &|_| true,
+            prior: None,
+        },
+        chosen,
+    );
+    let mut report = Report::ok("skill", serde_json::Value::Null);
+    for b in q.blocks() {
+        report.push(b);
+    }
+    let again = format!(
+        "dots skill accept{}{} --dry-run",
+        if items.is_empty() { "" } else { " " },
+        items
+            .iter()
+            .map(|i| crate::skill_units::shell_word(i))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    if dry_run {
+        q.dry_run = true;
+    } else {
+        crate::review_glue::ask_skills(ctx, &mut q, accept_flag);
+    }
+    // No terminal and no flag is an error, and so is naming a skill that can never be
+    // accepted (a denied source, content that cannot be read).
+    let blocked = Question {
+        entries: q
+            .entries
+            .iter()
+            .filter(|e| match e.outcome {
+                Outcome::NoTerminal => true,
+                Outcome::Policy | Outcome::Unreadable => !items.is_empty(),
+                _ => false,
+            })
+            .cloned()
+            .collect(),
+        dry_run: false,
+    };
+    if let Some(d) = blocked.stop_error(Flow::Copy, &again) {
+        let mut r = fail(vec![d]);
+        r.data = json!({
+            "action": "accept", "dry_run": dry_run, "applied": false,
+            "accepted": [], "files": [], "skills": q.to_json(),
+        });
+        return r;
+    }
+    let rows = q.rows();
+    let accepted: Vec<String> = rows.iter().map(|r| r.item.clone()).collect();
+    let mut files: Vec<&str> = Vec::new();
+    if !rows.is_empty() {
+        let _ = ctx.dirs.ensure_all();
+        let _run_lock = match dots_engine::RunLock::acquire(&ctx.dirs.run_lock()) {
+            Ok(l) => l,
+            Err(d) => {
+                let exit = if d.code == "lock-busy" {
+                    ExitCode::LockBusy
+                } else {
+                    ExitCode::Error
+                };
+                return Report::failure("skill", exit, vec![d]);
+            }
+        };
+        // Re-read the lock under the run lock, so a row another command wrote is kept.
+        let path = crate::lock_cmd::path(&rc.m.root);
+        let mut lock = match dots_lock::Lock::load(&path) {
+            Ok(l) => l,
+            Err(d) => return fail(vec![d]),
+        };
+        apply_rows(&mut lock, &q, None);
+        lock.normalize();
+        if let Err(d) = lock.save(&path) {
+            return fail(vec![d]);
+        }
+        files.push(dots_lock::FILE);
+    }
+    let remaining: Vec<crate::skill_units::Held> = held
+        .iter()
+        .filter(|u| !accepted.contains(&u.item))
+        .filter_map(|u| u.reason(&rc.lock).map(|r| u.held(r, &rc.lock)))
+        .collect();
+    report.data = json!({
+        "action": "accept",
+        "dry_run": dry_run,
+        "applied": !rows.is_empty(),
+        "accepted": accepted,
+        "held": crate::skill_units::held_json(&remaining),
+        "files": files,
+        "skills": q.to_json(),
+    });
+    report.warnings.extend(q.warnings());
+    let headline = if dry_run {
+        let n = q.asked().count();
+        if n == 0 {
+            "No held skill to accept".to_string()
+        } else {
+            format!(
+                "Would show {}: nothing was changed",
+                dots_core::blocks::plural(n, "held skill", "held skills")
+            )
+        }
+    } else if !rows.is_empty() {
+        format!(
+            "Accepted {}",
+            dots_core::blocks::plural(rows.len(), "skill", "skills")
+        )
+    } else if q.asked().next().is_some() {
+        "Nothing accepted".to_string()
+    } else {
+        "No held skill to accept".to_string()
+    };
+    let tone = if dry_run || rows.is_empty() {
+        Tone::Info
+    } else {
+        Tone::Ok
+    };
+    report = report.with_headline(tone, headline);
+    if !rows.is_empty() {
+        report.push(dots_core::Block::Hint(
+            "dots apply   places the accepted skills".to_string(),
+        ));
+    }
+    report
 }
 
 fn usage(detail: String, help: &str) -> Report {

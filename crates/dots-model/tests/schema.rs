@@ -563,3 +563,166 @@ fn claude_plugin_rejects_an_unknown_source_key() {
     .expect_err("should fail to load");
     assert!(!e.errors.is_empty());
 }
+
+// ------------------------------------------------------------------ `[[skills]]`
+
+fn load_package(toml: &str) -> Result<Repo, LoadErrors> {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("dots.toml"), "schema = 1\n").unwrap();
+    let pkg = dir.path().join("packages/app");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(pkg.join("package.toml"), toml).unwrap();
+    Repo::load(dir.path()).map(|l| l.value)
+}
+
+#[test]
+fn skills_section_parses_with_default_source_and_every_key() {
+    let r = load_package(
+        "schema = 1\nname = \"app\"\n[providers.git]\nurl = \"u\"\n\
+         [[skills]]\nname = \"fork-msg\"\n\
+         [[skills]]\nname = \"b\"\nsrc = \"x/b\"\nagents = [\"claude\"]\nwhen = \"os == 'macos'\"\n\
+         [skills.frontmatter]\nmodel = \"opus\"\n",
+    )
+    .unwrap_or_else(|e| panic!("{:#?}", e.errors));
+    let s = &r.packages["app"].skills;
+    assert_eq!(s.len(), 2);
+    assert_eq!(s[0].name, "fork-msg");
+    assert_eq!(s[0].src, None);
+    assert_eq!(s[1].src.as_deref(), Some("x/b"));
+    assert_eq!(s[1].agents, ["claude"]);
+    assert!(s[1].when.is_some());
+    assert_eq!(s[1].frontmatter["model"], "opus");
+}
+
+#[test]
+fn a_skill_name_that_is_not_one_path_component_fails_naming_the_key() {
+    for bad in ["../../hooks/x", "..", ".", "a/b", "a\\\\b", ""] {
+        let e = load_package(&format!(
+            "schema = 1\nname = \"app\"\n[[skills]]\nname = \"{bad}\"\n"
+        ))
+        .expect_err(bad);
+        let d = only(&e, "schema-invalid-value");
+        assert!(d.message.contains("skills[0].name"), "{bad}: {}", d.message);
+        assert_eq!(
+            d.provenance[0].file.as_deref(),
+            Some("packages/app/package.toml")
+        );
+        assert_eq!(d.provenance[0].line, Some(4), "{bad}");
+    }
+    // The agent-skill form is checked the same way, default name included.
+    let e =
+        load_package("schema = 1\nname = \"app\"\n[providers.agent-skill]\nname = \"../../x\"\n")
+            .expect_err("agent-skill name");
+    let d = only(&e, "schema-invalid-value");
+    assert!(
+        d.message.contains("providers.agent-skill.name"),
+        "{}",
+        d.message
+    );
+    // Names with dots, spaces and `frontmatter` are fine.
+    for ok in ["a.b", "frontmatter", "my skill", "..x", "x.."] {
+        load_package(&format!(
+            "schema = 1\nname = \"app\"\n[[skills]]\nname = \"{ok}\"\n"
+        ))
+        .unwrap_or_else(|e| panic!("{ok}: {:#?}", e.errors));
+    }
+}
+
+#[test]
+fn a_skill_name_is_given_in_a_platform_table_too() {
+    let e = load_package(
+        "schema = 1\nname = \"app\"\n[platform.macos]\nskills = [{ name = \"../x\" }]\n",
+    )
+    .expect_err("platform skill");
+    let d = only(&e, "schema-invalid-value");
+    assert!(
+        d.message.contains("platform.macos.skills[0].name"),
+        "{}",
+        d.message
+    );
+}
+
+#[test]
+fn two_skills_with_one_name_fail_in_one_package() {
+    let e = load_package(
+        "schema = 1\nname = \"app\"\n[[skills]]\nname = \"x\"\n[[skills]]\nname = \"x\"\n",
+    )
+    .expect_err("duplicate");
+    let d = only(&e, "schema-invalid-value");
+    assert!(d.message.contains("skills[1].name") && d.message.contains("already named `x`"));
+    // So do `agent-skill` (named like the package by default) and a `[[skills]]` entry.
+    let e = load_package(
+        "schema = 1\nname = \"app\"\n[providers.agent-skill]\n[[skills]]\nname = \"app\"\n",
+    )
+    .expect_err("duplicate with agent-skill");
+    only(&e, "schema-invalid-value");
+}
+
+#[test]
+fn a_skill_source_may_not_leave_the_package_and_unknown_keys_are_refused() {
+    let e = load_package(
+        "schema = 1\nname = \"app\"\n[[skills]]\nname = \"x\"\nsrc = \"../outside\"\n",
+    )
+    .expect_err("escape");
+    only(&e, "path-escapes-package");
+    let e = load_package("schema = 1\nname = \"app\"\n[[skills]]\nname = \"x\"\nsrcc = \"a\"\n")
+        .expect_err("unknown key");
+    only(&e, "schema-unknown-key");
+}
+
+#[test]
+fn a_malformed_frontmatter_edit_is_an_error_naming_the_key_and_line() {
+    for (edit, op) in [
+        ("{ remove = \"Bash\" }", "remove"),
+        ("{ remove = false }", "remove"),
+        ("{ add = \"X\" }", "add"),
+        ("{ prepend = 3 }", "prepend"),
+        ("{ remove = [\"Bash\"], add = \"X\" }", "add"),
+    ] {
+        for table in ["providers.agent-skill", "skills"] {
+            let (head, line) = if table == "skills" {
+                ("[[skills]]\nname = \"s\"\n[skills.frontmatter]\n", 8)
+            } else {
+                ("[providers.agent-skill.frontmatter]\n", 6)
+            };
+            let e = load_package(&format!(
+                "schema = 1\nname = \"app\"\n[providers.git]\nurl = \"u\"\n{head}allowed-tools = {edit}\n"
+            ))
+            .expect_err(edit);
+            let d = only(&e, "schema-invalid-value");
+            assert!(
+                d.message.contains("allowed-tools") && d.message.contains(&format!("`{op}`")),
+                "{edit}: {}",
+                d.message
+            );
+            assert_eq!(
+                d.provenance[0].file.as_deref(),
+                Some("packages/app/package.toml")
+            );
+            assert_eq!(d.provenance[0].line, Some(line), "{edit} in {table}");
+        }
+    }
+}
+
+#[test]
+fn well_formed_edits_and_real_tables_beside_add_remove_are_accepted() {
+    load_package(
+        "schema = 1\nname = \"app\"\n[[skills]]\nname = \"s\"\n[skills.frontmatter]\n\
+         allowed-tools = { remove = [\"Bash\"], add = [\"Read\"] }\n\
+         model = { remove = true }\n\
+         # a real table that happens to have add/remove next to other keys\n\
+         metadata = { add = \"yes\", remove = 2, other = 1 }\n\
+         nested = { deep = { prepend = [\"a\"] } }\n",
+    )
+    .unwrap_or_else(|e| panic!("{:#?}", e.errors));
+}
+
+#[test]
+fn a_malformed_frontmatter_edit_in_a_platform_table_or_override_is_refused() {
+    let e = load_package(
+        "schema = 1\nname = \"app\"\n[[skills]]\nname = \"s\"\n\
+         [skills.platform.macos.frontmatter]\nallowed-tools = { remove = \"Bash\" }\n",
+    )
+    .expect_err("platform");
+    only(&e, "schema-invalid-value");
+}

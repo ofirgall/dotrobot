@@ -584,6 +584,19 @@ impl Linter<'_> {
                         .with_provenance(prov(&format!("package:{pn}"), &file, at));
                 self.warn(d);
             }
+            // `agent-skill` next to a real installer: the skill belongs in `[[skills]]`.
+            if p.providers.contains_key("agent-skill")
+                && let Some(other) = p.providers.keys().find(|id| *id != "agent-skill")
+            {
+                let file = repo.package_file(pn);
+                let at = p.spans.get("providers.agent-skill").copied();
+                let d = Diagnostic::from_code(
+                    "agent-skill-with-provider",
+                    &[("package", pn), ("other", other), ("file", &file)],
+                )
+                .with_provenance(prov(&format!("package:{pn}"), &file, at));
+                self.warn(d);
+            }
             for id in p.providers.keys() {
                 if crate::diag::provider_unknown(repo, id) {
                     let file = repo.package_file(pn);

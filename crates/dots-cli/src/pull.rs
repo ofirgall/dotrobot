@@ -40,6 +40,8 @@ pub struct Args<'a> {
     pub dry_run: bool,
     pub to: Option<&'a str>,
     pub yes: bool,
+    /// `--accept-skills`: accept the skills this run shows (and nothing else).
+    pub accept_skills: bool,
     pub commit: bool,
 }
 
@@ -64,7 +66,8 @@ pub fn problems(ctx: &Context, root: &Path, lock: &Lock) -> (Option<RepoCtx>, Ve
                 .as_ref()
                 .map(|i| i.lint().0)
                 .unwrap_or_default();
-            // A patch layer on followed content that no longer applies (no fuzz, never partial).
+            // A patch layer on followed content that no longer applies (no fuzz, never partial), or
+            // a frontmatter edit that removes what is no longer there.
             let followed: Vec<String> = rc
                 .repo
                 .packages
@@ -83,7 +86,9 @@ pub fn problems(ctx: &Context, root: &Path, lock: &Lock) -> (Option<RepoCtx>, Ve
                     files
                         .render_failures(&followed, &ctx.dirs)
                         .into_iter()
-                        .filter(|d| d.code == "patch-does-not-apply"),
+                        .filter(|d| {
+                            matches!(d.code.as_str(), "patch-does-not-apply" | "stale-override")
+                        }),
                 );
             }
             // An author pin the new content no longer meets (`integrity-mismatch`).
@@ -192,6 +197,9 @@ pub fn run(ctx: &Context, a: &Args<'_>) -> Report {
         store,
         m,
         lock,
+        provider: base.manifest.provider.clone(),
+        upstreams: base.manifest.upstream.clone(),
+        skills: Vec::new(),
         warnings: Vec::new(),
         errors: Vec::new(),
         sources: Vec::new(),
@@ -309,6 +317,12 @@ struct Job<'a> {
     /// The lock as it stands, updated after each followed pull (so the next one is checked
     /// against it).
     lock: Lock,
+    /// The `[provider]` table of the user's `dots.toml` (agents it adds).
+    provider: BTreeMap<String, Value>,
+    /// The user's `[[upstream]]` entries, for finding a copy's skills.
+    upstreams: Vec<Upstream>,
+    /// The `skills[]` of the `--json`: what each source showed and what became of it.
+    skills: Vec<Value>,
     warnings: Vec<Diagnostic>,
     errors: Vec<Diagnostic>,
     sources: Vec<Value>,
@@ -447,7 +461,7 @@ impl Job<'_> {
                 extra: Default::default(),
             }),
         }
-        let baseline = problems(ctx, &self.m.root, &self.lock).1;
+        let (old_rc, baseline) = problems(ctx, &self.m.root, &self.lock);
         let (rc, found) = problems(ctx, &self.m.root, &candidate);
         let blockers: Vec<Diagnostic> =
             found.into_iter().filter(|d| is_new(d, &baseline)).collect();
@@ -609,6 +623,7 @@ impl Job<'_> {
                 selection: &selection,
                 policy,
                 facts: &rc.m.facts,
+                user_provider: &rc.repo.manifest.provider,
             },
             record.as_ref(),
         )?;
@@ -625,12 +640,51 @@ impl Job<'_> {
             self.blocks.extend(review.blocks());
         }
 
+        // The skills of the new revision against what is in force now: a skill the pull does
+        // not touch asks nothing; one it changes shows what changed since it was accepted.
+        let resolution = crate::preview::offline_resolution(&rc);
+        let prior: Vec<crate::skill_units::SkillUnit> = old_rc
+            .as_ref()
+            .map(|o| {
+                crate::skill_ask::units_of(ctx, o, &crate::preview::offline_resolution(o), None)
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|u| u.alias == alias)
+            .collect();
+        let mut skills = crate::skill_ask::Question::build(
+            &crate::skill_ask::Scope {
+                ctx,
+                root: &self.m.root,
+                rc: &rc,
+                resolution: &resolution,
+                lock: &self.lock,
+                keep: &|u| u.alias == alias,
+                prior: Some(&prior),
+            },
+            None,
+        );
+        self.blocks.extend(skills.blocks());
+
         if a.dry_run {
+            skills.dry_run = true;
+            self.skills
+                .extend(skills.to_json().as_array().cloned().unwrap_or_default());
             node["status"] = json!("would-pull");
             self.sources.push(node);
             return Ok(());
         }
         self.authorize(&review, &format!("Pull {alias} to {}?", short(&commit)))?;
+        // Then the skills, which `--yes` does not answer. A skill that was accepted and that
+        // this pull would change stops the pull; the lock is not touched.
+        crate::review_glue::ask_skills(ctx, &mut skills, a.accept_skills);
+        self.skills
+            .extend(skills.to_json().as_array().cloned().unwrap_or_default());
+        let again = format!("dots pull {alias} --dry-run --json");
+        if let Some(d) = skills.stop_error(crate::skill_ask::Flow::Pull, &again) {
+            return Err(d);
+        }
+        self.warnings.extend(skills.warnings());
 
         // Write: dots.lock only.
         self.lock = candidate;
@@ -640,6 +694,11 @@ impl Job<'_> {
         for r in rows {
             self.lock.set_content(r);
         }
+        // The skills accepted now (the hash that was shown), and the acceptances of skills the
+        // source no longer has: chained items have no `[[content]]` row, so they go by item.
+        let present: BTreeSet<String> =
+            skills.entries.iter().map(|e| e.unit.item.clone()).collect();
+        crate::skill_ask::apply_rows(&mut self.lock, &skills, Some((&alias, &present)));
         self.lock.normalize();
         self.lock.save(&crate::lock_cmd::path(&self.m.root))?;
         if let Err(e) = review.accepted_record(record.as_ref()).save(&record_path) {
@@ -817,6 +876,18 @@ impl Job<'_> {
                 self.blocks.extend(r.blocks());
             }
         }
+        // A skill the merge would bring or change: a copy is not gated afterwards, so the
+        // user accepts it before anything is written.
+        let mut skills = match self.copy_skills(&source, &commit, &plans) {
+            Ok(q) => q,
+            Err(d) => {
+                self.errors.push(d);
+                node["status"] = json!("blocked");
+                self.sources.push(node);
+                return Ok(());
+            }
+        };
+        self.blocks.extend(skills.blocks());
         if plans.is_empty() {
             node["status"] = json!(if self.errors.is_empty() {
                 "up-to-date"
@@ -828,6 +899,9 @@ impl Job<'_> {
         }
         let conflicted = plans.iter().any(|p| !p.plan.conflicts.is_empty());
         if a.dry_run {
+            skills.dry_run = true;
+            self.skills
+                .extend(skills.to_json().as_array().cloned().unwrap_or_default());
             node["status"] = json!(if conflicted {
                 "would-conflict"
             } else {
@@ -842,6 +916,13 @@ impl Job<'_> {
         if reviews.is_empty() && !a.yes && !confirm(ctx, &format!("Merge {url} into your copies?"))?
         {
             return Err(Diagnostic::from_code("declined", &[]));
+        }
+        crate::review_glue::ask_skills(ctx, &mut skills, a.accept_skills);
+        self.skills
+            .extend(skills.to_json().as_array().cloned().unwrap_or_default());
+        let again = format!("dots pull {url} --dry-run --json");
+        if let Some(d) = skills.stop_error(crate::skill_ask::Flow::Copy, &again) {
+            return Err(d);
         }
 
         // Write every item; an item's failure stops that item only.
@@ -875,6 +956,88 @@ impl Job<'_> {
         Ok(())
     }
 
+    /// The skills the merge of `plans` brings or changes, found as if each copy were followed
+    /// from the source: at the new rev (theirs) against the rev each copy came from (base).
+    fn copy_skills(
+        &self,
+        source: &Source,
+        commit: &str,
+        plans: &[ItemPlan],
+    ) -> Result<crate::skill_ask::Question, Diagnostic> {
+        let ctx = self.ctx;
+        let blocked = |detail: String| {
+            Diagnostic::from_code(
+                "pull-stopped",
+                &[
+                    ("source", &source.canonical()),
+                    ("rev", short(commit)),
+                    (
+                        "detail",
+                        &format!("its skills could not be checked: {detail}"),
+                    ),
+                ],
+            )
+        };
+        let packages: Vec<&ItemPlan> = plans
+            .iter()
+            .filter(|p| p.copy.kind == ItemKind::Package)
+            .collect();
+        if packages.is_empty() {
+            return Ok(crate::skill_ask::Question::default());
+        }
+        let first = |e: Vec<Diagnostic>| e.first().map_or(String::new(), |d| d.message.clone());
+        // What each copy had at its origin rev.
+        let mut by_base: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for p in &packages {
+            by_base
+                .entry(p.base.commit.clone())
+                .or_default()
+                .push(p.copy.name().to_string());
+        }
+        let mut prior = Vec::new();
+        for (rev, names) in &by_base {
+            let c = crate::skill_ask::followed_as_copy(
+                ctx,
+                &self.m.root,
+                &self.upstreams,
+                &self.lock,
+                source,
+                rev,
+                names,
+            )
+            .map_err(|e| blocked(first(e)))?;
+            let res = &c.resolution;
+            prior.extend(
+                crate::skill_ask::units_of(ctx, &c.rc, res, None)
+                    .into_iter()
+                    .filter(|u| u.alias == c.alias && names.contains(&u.source_package)),
+            );
+        }
+        let names: Vec<String> = packages.iter().map(|p| p.copy.name().to_string()).collect();
+        let c = crate::skill_ask::followed_as_copy(
+            ctx,
+            &self.m.root,
+            &self.upstreams,
+            &self.lock,
+            source,
+            commit,
+            &names,
+        )
+        .map_err(|e| blocked(first(e)))?;
+        Ok(crate::skill_ask::Question::build(
+            &crate::skill_ask::Scope {
+                ctx,
+                root: &self.m.root,
+                rc: &c.rc,
+                resolution: &c.resolution,
+                lock: &self.lock,
+                keep: &|u| u.alias == c.alias && names.contains(&u.source_package),
+                prior: Some(&prior),
+            },
+            None,
+        ))
+    }
+
     /// Review the theirs side of one copy against the code at its origin rev.
     fn review_copy(&self, theirs: &Resolved, base: &Resolved, c: &Copy) -> Option<Review> {
         let mut selection = Selection::default();
@@ -893,6 +1056,7 @@ impl Job<'_> {
                     selection: &selection,
                     policy: Policy::default(),
                     facts: &self.m.facts,
+                    user_provider: &self.provider,
                 },
                 record,
             )
@@ -931,6 +1095,7 @@ impl Job<'_> {
             "dry_run": self.a.dry_run,
             "to": self.a.to,
             "sources": self.sources,
+            "skills": self.skills,
             "applied": pulled > 0,
             "files": self.files,
             "commit": commit,

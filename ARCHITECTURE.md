@@ -201,7 +201,7 @@ locked = true
 [providers.brew]              # an empty table means "supported, defaults apply"
 ```
 
-A package that supports only some providers lists only those. With no `[providers]` table at all, the package is treated as supported by **every** provider in the priority list, using `name`. Pass `providers_only = true` to forbid that. A package with no providers and no `bin`/`bins` that carries other content (`[[files]]`, hooks, env, settings, `requires`, a `manual/` dir) and no `version`/`prefer`/`[service]` is a meta package: no provider installs it.
+A package that supports only some providers lists only those. With no `[providers]` table at all, the package is treated as supported by **every** provider in the priority list, using `name`. Pass `providers_only = true` to forbid that. A package with no providers and no `bin`/`bins` that carries other content (`[[files]]`, `[[skills]]`, hooks, env, settings, `requires`, a `manual/` dir) and no `version`/`prefer`/`[service]` is a meta package: no provider installs it.
 
 Full surface:
 
@@ -514,9 +514,50 @@ method   = "external"                           # external (user-level, removabl
 3. **Policy-configurable** extensions (those that ship a managed-storage schema, such as uBlock Origin): with `method = "policy"`, a `[providers.browser-ext.managed]` table is rendered into the policy as `3rdparty.extensions.<id>`, so it is fully declarative and settings/overrides apply.
 4. **Everything else** (Tampermonkey userscripts, Vimium options): the package ships the export file and a manual action, "Import `settings.json` via Options › Import". That action has no `check` and stays a tracked todo until the user marks it done, and it reappears on every machine when its `revision` is bumped.
 
-### 5.2.2 Agent skills (`agent-skill`)
+### 5.2.2 Agent skills (`[[skills]]` and `agent-skill`)
 
-A skill (a dir with `SKILL.md` plus scripts and references) is a package like any other, so it can be added from someone's repo, followed, overridden, pinned and verified.
+A skill (a dir with `SKILL.md` plus scripts and references) is part of a package like any other content, so it can be added from someone's repo, followed, overridden, pinned and verified. A package declares skills in one of two forms:
+
+- **`[[skills]]`**: any number of entries, in any package, next to whatever installs it. A package with `[providers.git]` that builds an app can ship the app's `/fork-msg` skill too.
+- **`[providers.agent-skill]`**: one skill, for a package that is only a skill. It is not an installer: next to another provider it is never chosen, whatever the priority list says, and `dots lint` warns (`agent-skill-with-provider`) and points at `[[skills]]`.
+
+```toml
+# packages/herdr-app/package.toml
+schema = 1
+name = "herdr-app"
+
+[providers.git]
+url    = "git@github.com:me/herdr.git"
+branch = "main"
+build  = "cargo build --release"
+
+[[skills]]
+name   = "fork-msg"                    # the directory it is placed under; one path component
+src    = "skills/fork-msg"             # default: skills/<name>, inside this package
+agents = ["claude"]                    # default: every supported agent found on the machine
+when   = 'os = "macos"'                # optional condition
+
+[skills.frontmatter]                   # merged over SKILL.md's own frontmatter, as below
+disable-model-invocation = true
+
+[[skills]]
+name = "fork-chat"
+```
+
+A `name` is one path component: not empty, not `.` or `..`, no `/` or `\`, for both forms (anything else is `schema-invalid-value` when the package loads). Two entries of one package with the same name are an error too (`agent-skill` is named like its package unless `name` says otherwise). `src` stays inside the package and must hold a `SKILL.md`. Two active packages, or `agent-skill` and a `[[skills]]` entry, that would place the same skill name for the same agent are the error `skill-conflict` naming both, and neither copy is placed. A copy that is already installed is neither removed nor rewritten, and the package's other files are placed as usual.
+
+Overrides and platform tables address an entry as `[skills.<name>]` (address `pkg:<name>/skill:<name>`). They change any key, add a skill (`[[skills]]` with a `name`, or `[skills.<name>]` with a `src`), or drop one with `remove = true`; one that names a skill that is not there is `stale-override`. `name` cannot be changed.
+
+```toml
+# overrides/packages/herdr-app/override.toml
+[skills.fork-msg.frontmatter]
+disable-model-invocation = false
+
+[skills.fork-chat]
+remove = true
+```
+
+The rest of this section is written for `agent-skill`; every line holds for a `[[skills]]` entry with `skills.<name>` in place of `providers.agent-skill`.
 
 ```toml
 # packages/ponytail/package.toml
@@ -531,7 +572,7 @@ agents = ["claude", "codex"]           # default: every supported agent found on
 disable-model-invocation = false
 ```
 
-- **Install.** Each agent has a known skills dir (`claude` → `~/.claude/skills/<name>/`, `codex` → `~/.codex/skills/<name>/`, `pi` → `~/.pi/agent/skills/<name>/`, extendable in `dots.toml` under `[provider.agent-skill.agents]`: `myagent = "~/.myagent/skills"`). Without `agents`, the skill goes to every agent found on the machine (its skills dir's parent exists). A skill is *placed*, not installed by a package manager, so a package that only declares `[providers.agent-skill]` has nothing for the package phase: the files phase owns it. The table expands into ordinary file entries per agent: `SKILL.md` is a `render` file (format `markdown`, §6.1) so its frontmatter can be changed, every other file is a `link`. Ownership, backups, restore, removal with the package and drift states come from the files engine.
+- **Install.** Each agent has a known skills dir (`claude` → `~/.claude/skills/<name>/`, `codex` → `~/.codex/skills/<name>/`, `pi` → `~/.pi/agent/skills/<name>/`, extendable in `dots.toml` under `[provider.agent-skill.agents]`: `myagent = "~/.myagent/skills"`). Without `agents`, the skill goes to every agent found on the machine (its skills dir's parent exists). A skill is *placed*, not installed by a package manager, so a package that only declares `[providers.agent-skill]` or `[[skills]]` has nothing for the package phase: the files phase owns it. Each declaration expands into ordinary file entries per agent: `SKILL.md` is a `render` file (format `markdown`, §6.1) so its frontmatter can be changed, every other file is a `link`. Ownership, backups, restore, removal with the package and drift states come from the files engine.
 - **Override any option** without editing the skill. The frontmatter table is an ordinary overridable section:
   ```toml
   # overrides/packages/ponytail/override.toml
@@ -540,8 +581,23 @@ disable-model-invocation = false
   allowed-tools = { remove = ["Bash"] }
   ```
   Any frontmatter key works the same way (`description`, `model`, `allowed-tools`…). Unknown keys pass through untouched.
-- **Patch the body.** A patch layer (§6.1) changes lines of `SKILL.md` or any script in the skill: `overrides/packages/ponytail/SKILL.md.patch`. If their next version no longer matches the patch, `dots pull` stops and names it, the same as a stale override.
-- **Skills are code for your agent.** New or changed skills are listed with scripts in every `add`/`pull` review (§13), and skill files are **integrity-enforced** by default (§6.6).
+- **Frontmatter edits work or fail, never silently do nothing.**
+  - A scalar sets the key, a table merges key by key, a list replaces. `key = { remove = true }` (a boolean) deletes the key, at any depth (`metadata.owner = { remove = true }`); `"__dots_delete__"` as a value still does the same.
+  - `{ add, remove, prepend }` edits a YAML list, a comma-separated string (`Bash(git add:*), Read`) or a space-separated string (`allowed-tools: Bash(git add:*) Bash Read`), and writes the value back in the form it had. A separator inside parentheses never splits an item. A string with a comma outside parentheses is comma-separated, else whitespace separates; a single item is written back with `, `.
+  - Edits from every layer apply, in scope order (definition and the package's own frontmatter table, repo, machine profile, machine), each on the result of the one before. A value a lower layer set (`allowed-tools = "Bash Read"`, a list, a table) is applied first, then the edits above it: a repo override that removes `Bash` and a machine override that removes `Write` remove both, and `model = { remove = true }` over a package's `model = "x"` ends with no `model`. A scalar or list set above edits wins; a table merges. In the merged object (`dots show --effective`) a key that meets more than one layer is a list, oldest first, of `{ set = <value> }` and edit tables, each with the `layer` that wrote it; a key one layer edited stays as written. `dots eject`, `uneject` and `override diff` do not see the labels, and the list is valid in a package file too.
+  - Removing a key or a list item that is not there is `stale-override`, naming the layer, the key and the item (`frontmatter allowed-tools: remove Bash (repo override (overrides/packages/ponytail/override.toml))`). The skill's file stays as it is, the package's other files are held with it (as for a patch that does not apply), and a `dots pull` that causes it stops with the lock unchanged.
+- **Patch the body.** A patch layer (§6.1) changes lines of `SKILL.md` or any script in the skill: `overrides/packages/ponytail/SKILL.md.patch` for `agent-skill`, and `overrides/packages/<pkg>/skills/<name>/SKILL.md.patch` for a `[[skills]]` entry (the same under `machines/<profile>/overrides/` and the machine's own overrides). If their next version no longer matches the patch, `dots pull` stops and names it, the same as a stale override.
+- **Skills are code for your agent.** Skill files are **integrity-enforced** by default (§6.6). A skill from a followed source is also **held until you accept it**: see "Skills from a followed source" below.
+
+#### Skills from a followed source
+
+A skill from somebody else's repo must not reach your agents unless you accepted its exact content. The files phase (`RepoFiles::resolved_files`) is where every command that places files gets its file list (`plan`, `apply`, `status`, `verify`, previews, `dots use`, `dots try`, the watcher), so the rule sits there. Own-repo packages and `--copy` copies are yours and are never held.
+
+- **Units.** What is accepted is a *unit*, found by one module (`skill_units.rs`): each `[[skills]]` entry and `agent-skill` table of a followed package, also one declared only in a `[platform.*]` table (any platform), in a `when` that is false here or in a nested `platform` table of the entry; and each followed `[[files]]` entry, of any mode, whose destination on any platform is inside, equal to or a parent of an agent's skills directory (a plain link into `~/.claude/skills/x/SKILL.md` is a skill too). Destinations are compared after `~` and variable expansion, normalising `..`, `.` and `//`, case-insensitively on macOS and Windows, also through symlinks that exist on this machine, for every built-in agent, every agent `dots.toml` adds and `$CLAUDE_CONFIG_DIR/skills`. A destination that cannot be expanded counts as reaching. Items are `<alias>:<package>/<skill>` and `<alias>:<package>/files:<dst as written>`. `<package>` is the name in the source, so `--as` does not ask again; `<alias>` is the direct `[[upstream]]` alias, also for items the source follows from another upstream.
+- **The hash** is the SHA-256 of a canonical JSON document: a version tag (`dots-skill-v1`), the source's whole declaration of the unit (read from its own `package.toml` through its committed `overrides/`, with every platform table as written, and the custom agent directories its own `dots.toml` defines) and the path, executable bit and bytes of every file the unit would place, from every directory any platform table names, read by the walker that places them (symlinks followed). It is the same on every machine: no absolute path, home directory or revision, nothing of your own overrides, patches or machine. A commit that does not touch the skill leaves it alone, so nothing is asked again. One exception: an override that points a followed skill (`src`) or file (`src`, `layers`) at other content of the same package puts that content into the hash, so it needs an acceptance of its own; a skill or file entry only an override adds is hashed from its own declaration. Anything that cannot be read is held, never skipped. The executable bit is the one of the source's git tree, not of the file system, so it is the same on every OS (`dots` records it beside the checkout when it unpacks it, and reads it from the local mirror when it is missing; unknown means held). A unit that renders (a file with `dots:` or `@dots(` directives, a template, `[[files.set]]`, an `include` kind, a variable in its destination, an executable file in a files unit) also covers the whole package directory, the whole definition and the `dots.toml` and every `settings` table of the source, because a render can read them (`dots:include`, `@dots(setting.x)@`). An entry that shares a destination with another unit is placed only when every unit there may be.
+- **Acceptance** is a `[[skill]]` row in `dots.lock` (`item`, `sha256`, informational `rev`), so one acceptance serves every machine that has the lock. A unit is placed when its row carries its hash. Without a row it is `not-accepted`; with another hash, `changed`. `skills = "deny"` on the `[[upstream]]` wins over any row (`blocked-by-policy`, and nothing is asked); the default is `skills = "ask"`, and any other value is `upstream-policy-invalid`.
+- **Held means not desired.** The entries of a held unit are dropped from the file list, so an installed copy is taken away by the ordinary removal path of the next `apply` (the plan shows it first). The rest of the package installs. A held skill makes no claim in the one-owner-per-skill-directory check, so a stranger's unaccepted `commit` neither blocks nor conflicts with yours; an accepted one does.
+- **Seen in** `plan`, `apply`, `status` and `why`: a held skill with its source, reason and `dots skill accept <item>`, also in `--json` (`held_skills`, `held` on a status item, `skills_held` on `why`). A skill that is `not-accepted` or `changed` counts as needing attention in `status`; `blocked-by-policy` does not. Held skills never make `apply` fail.
 
 ### 5.2.3 App plugins (worked example: herdr)
 
@@ -1081,6 +1137,7 @@ rev = "3a77c1e..."
 
 - It is **keyed by platform** because brew on macOS and apt on Ubuntu resolve the same package to different versions. One lock covers all machines, and each machine reads its own rows. The key is the machine's **most specific chain key plus its arch** (`ubuntu-24.04/x86_64`, `macos-15/aarch64`), because 22.04 and 24.04 apt really do differ. For providers whose versions don't depend on the platform (cargo, uv, npm, git, archive by tag), the row uses `platform = "*"` and is shared.
 - It is sorted deterministically, one block per entry, so merging between branches and worktrees causes few conflicts. `dots lock --fix` regenerates the file after a bad merge.
+- A `[[skill]]` block records a skill of a followed source you accepted (§5.2.2): `item = "friend:app/fork-msg"` (`<alias>:<package>/<skill>`, or `.../files:<dst>`), `sha256` of the accepted content and the source `rev` it was accepted at (informational). Every command that rewrites the lock keeps these blocks; removing an item or a source removes its blocks; `lock --fix` keeps neither side of a conflicting hash, so that skill is held until it is accepted again. An older dots drops the blocks when it saves, which holds the skills and places nothing.
 - `apply` installs the **locked** version where the provider supports exact versions. Where it does not (brew, apt), it installs what the repo offers and reports `drift` if that differs. Where the installed version is newer than the row and the provider cannot go back (brew, apt), or the package is built from a git or path source, `apply` records the installed version in the row instead of leaving a drift that nothing resolves. The lock is honest about what it can guarantee: `dots status --strict` treats `Limited` drift as an error, and by default it is a warning.
 - `dots upgrade [pkg...|--all] [--provider cargo]` upgrades, rewrites the lock entries for **this platform** and journals the change. It does not commit. `dots upgrade --commit` makes one commit with a generated message: `dots: upgrade bottom 0.9.6→0.10.2, delta 0.17→0.18 (macos-aarch64)`.
 - `dots pin <pkg> [version]` sets `version` in the package TOML (via `toml_edit`, so formatting is preserved) and applies the provider-native pin (`brew pin`, `apt-mark hold`), so `brew upgrade` run behind dots' back does not move it.
@@ -1373,6 +1430,7 @@ rename  = { "pkg:ghostty" = "ghostty-ofir" }      # set by --as
 trust   = "review"                                # review (default): script changes need confirmation on pull | auto
 scripts = "allow"                                 # allow (default) | deny: only declarative packages/files; script-provider packages,
                                                   # hooks and render-time commands from this source are dropped (status: "blocked by policy")
+skills  = "ask"                                   # ask (default) | deny: agent skills wait for your acceptance | are never placed
 ```
 
 The exact rev is pinned in `dots.lock` (`[[upstream]] alias = "ofirgall", rev = "<sha>"`). Nothing you follow moves without `dots pull`.
@@ -1384,6 +1442,7 @@ How it resolves:
 3. **Namespacing:** every upstream item is addressable as `<alias>:<name>` (`ofirgall:ghostty`). Imported items are *also* available under their bare name, unless you already define that name locally, which is an error until you `--as` or remove it. Two upstreams exporting the same imported name is also an error naming both. Nothing ever shadows silently.
 4. **Layering:** the upstream's `dots.toml` contributions (priorities, provider options, tags, platforms, custom providers, repo-scope setting values) form the **lowest layer**. Your `dots.toml` sits on top, then your `overrides/`. Upstream setting values become an `upstream` scope in the §17.2 precedence table, between bundle and repo.
 5. **You customize with ordinary overrides** (§18), addressed the same way whether the item is yours, copied or followed. `overrides/packages/ghostty/override.toml` just works.
+6. **Skills are held until you accept them.** Following a source never places its agent skills (or files into an agent's skills directory) by itself: each is held until `dots.lock` holds an acceptance for its exact content (§5.2.2, `skills = "ask" | "deny"` on the `[[upstream]]`). The rest of the package installs, and `plan`, `apply`, `status` and `why` name what is held and the command that accepts it, `dots skill accept <item>`.
 
 ### 13.3 Copying (`--copy`)
 
@@ -1741,6 +1800,7 @@ Patches apply after the merge, in declaration order. The type of `value` is infe
 |------|---------|-----------|
 | package | `pkg:<name>` (or `<alias>:<name>` for an upstream item) | `packages/<name>/package.toml` |
 | file entry | `pkg:<name>/file:<dst>` | the package |
+| skill entry | `pkg:<name>/skill:<name>` | the package |
 | setting (schema) | `pkg:<name>/setting:<key>` | the package |
 | provider section | `pkg:<name>/provider:<id>` | the package |
 | manual action | `pkg:<name>/manual:<id>` | `manual/<id>.md` |

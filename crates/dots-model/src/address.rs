@@ -1,4 +1,4 @@
-//! Object addresses (ARCHITECTURE §18.1): `pkg:<name>`, `pkg:<name>/file:<dst>`,
+//! Object addresses (ARCHITECTURE §18.1): `pkg:<name>`, `pkg:<name>/file:<dst>`, `pkg:<name>/skill:<name>`,
 //! `bundle:<name>/member:<item>`, `provider:<id>`, `priority:<key>`, `repo:tags`,
 //! `upstream:<alias>`, and `<alias>:<name>` for an upstream item.
 
@@ -13,6 +13,8 @@ use crate::merge::entry_key;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sub {
     File(String),
+    /// A `[[skills]]` entry, by name.
+    Skill(String),
     Setting(String),
     Provider(String),
     Manual(String),
@@ -55,6 +57,7 @@ impl Sub {
         let v = value.to_string();
         Ok(match kind {
             "file" => Sub::File(v),
+            "skill" => Sub::Skill(v),
             "setting" => Sub::Setting(v),
             "provider" => Sub::Provider(v),
             "manual" => Sub::Manual(v),
@@ -67,6 +70,7 @@ impl Sub {
     fn path(&self) -> [&str; 2] {
         match self {
             Sub::File(v) => ["files", v],
+            Sub::Skill(v) => ["skills", v],
             Sub::Setting(v) => ["settings", v],
             Sub::Provider(v) => ["providers", v],
             Sub::Manual(v) => ["manual", v],
@@ -80,6 +84,7 @@ impl fmt::Display for Sub {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (k, v) = match self {
             Sub::File(v) => ("file", v),
+            Sub::Skill(v) => ("skill", v),
             Sub::Setting(v) => ("setting", v),
             Sub::Provider(v) => ("provider", v),
             Sub::Manual(v) => ("manual", v),

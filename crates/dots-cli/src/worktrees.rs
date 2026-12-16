@@ -698,6 +698,7 @@ pub fn try_cmd(
     from: Option<&str>,
     packages: Option<&str>,
     yes: bool,
+    accept_skills: bool,
 ) -> Report {
     let choice = match parse_choice("try", packages) {
         Ok(c) => c,
@@ -807,6 +808,7 @@ pub fn try_cmd(
                 no_deps: false,
                 dry_run: false,
                 yes,
+                accept_skills,
                 exclude: &[],
                 commit: true,
                 root: Some(&path),
@@ -822,6 +824,7 @@ pub fn try_cmd(
             return r;
         }
         trial_source.json = rep.data["source"].clone();
+        trial_source.skills = rep.data["skills"].clone();
         trial_source.warnings = rep.warnings;
         trial_source.blocks = rep.blocks;
     }
@@ -847,6 +850,8 @@ pub fn try_cmd(
 #[derive(Default)]
 struct TrialSource {
     json: Value,
+    /// The skills the trial's add showed, and what became of each.
+    skills: Value,
     warnings: Vec<Diagnostic>,
     blocks: Vec<Block>,
 }
@@ -869,6 +874,13 @@ fn finish_try(
             "created": created,
             "source": src.json,
         });
+        // The skills of the package followed in the trial: read them here, and see which were
+        // accepted (`--accept-skills`) and which are held.
+        out.data["skills"] = if src.skills.is_null() {
+            json!([])
+        } else {
+            src.skills.clone()
+        };
         let back = out.data["from"]["name"]
             .as_str()
             .unwrap_or("main")

@@ -32,13 +32,39 @@ pub enum CodeKind {
     /// A script the package deploys (`bin/`, `hooks/`, `scripts/`, a shell file, an
     /// executable): dots does not run it, the user's shell or an app will.
     Bin,
-    /// A file of an agent skill: instructions an agent follows, plus the scripts it ships.
+    /// A file of an agent skill. Skills are no longer collected here: a followed skill is a
+    /// unit with a question of its own (`dots-cli`'s `skill_units`), so this kind is only
+    /// read from an older review record.
     Skill,
     /// A service unit file the package links into the service manager.
     Service,
+    /// A followed file that is written into an agent's config directory (`~/.claude/CLAUDE.md`,
+    /// its settings, hooks, commands, agents): instructions and permissions the agent follows.
+    /// Files into a skills directory are skills (units), not this.
+    AgentConfig,
+    /// A `claude-plugin` package: the plugin, its marketplace and where that comes from. The
+    /// plugin brings its own code, which dots does not see.
+    Plugin,
 }
 
 impl CodeKind {
+    /// Every kind, for tests and docs that must name them all.
+    pub const ALL: [CodeKind; 13] = [
+        CodeKind::Script,
+        CodeKind::Fetch,
+        CodeKind::Hook,
+        CodeKind::Check,
+        CodeKind::Provider,
+        CodeKind::Build,
+        CodeKind::EnvSource,
+        CodeKind::Render,
+        CodeKind::Bin,
+        CodeKind::Skill,
+        CodeKind::Service,
+        CodeKind::AgentConfig,
+        CodeKind::Plugin,
+    ];
+
     pub fn word(self) -> &'static str {
         match self {
             CodeKind::Script => "script",
@@ -52,6 +78,8 @@ impl CodeKind {
             CodeKind::Bin => "bin",
             CodeKind::Skill => "skill",
             CodeKind::Service => "service",
+            CodeKind::AgentConfig => "agent-config",
+            CodeKind::Plugin => "plugin",
         }
     }
 
@@ -65,7 +93,11 @@ impl CodeKind {
             CodeKind::Hook | CodeKind::Check | CodeKind::EnvSource | CodeKind::Render => {
                 Some(DenyScope::Item)
             }
-            CodeKind::Bin | CodeKind::Skill | CodeKind::Service => None,
+            CodeKind::Bin
+            | CodeKind::Skill
+            | CodeKind::Service
+            | CodeKind::AgentConfig
+            | CodeKind::Plugin => None,
         }
     }
 }
@@ -114,6 +146,17 @@ pub struct CodeItem {
     /// `sha256:<hex>` of the text.
     pub sha256: String,
     pub text: String,
+    /// Characters in the text, path or label that a reader cannot see or a terminal acts on.
+    pub hidden: Vec<dots_core::text::Hidden>,
+}
+
+/// Hidden characters in what a reader sees of an item: its text, path and label.
+fn hidden_in(path: &str, label: &str, text: &str) -> Vec<dots_core::text::Hidden> {
+    use dots_core::text::{scan_at, scan_name};
+    let mut out = scan_name("path", path);
+    out.extend(scan_name("label", label));
+    out.extend(scan_at(path, text));
+    out
 }
 
 pub fn hash(bytes: &[u8]) -> String {
@@ -149,6 +192,14 @@ pub trait PluginManifests {
         manifest: &str,
         paths: &[String],
     ) -> Result<Vec<String>, String>;
+}
+
+/// Which files of a source go into a known agent's config directory. The review crate knows
+/// nothing of agents: the caller does (the built-in ones, and the ones `dots.toml` adds).
+pub trait AgentFiles {
+    /// Is any destination of `entry`, on any platform, inside an agent's config directory
+    /// (`~/.claude`, `~/.codex`, ...) and not one of its skills (those are units)?
+    fn in_agent_config(&self, entry: &FileEntry) -> bool;
 }
 
 /// A plugin whose manifest was not read: the review is not complete without it.
@@ -216,6 +267,7 @@ fn safe_rel(rel: &str) -> bool {
 
 struct Collector<'a> {
     files: &'a dyn Files,
+    agents: Option<&'a dyn AgentFiles>,
     items: Vec<CodeItem>,
     seen: BTreeSet<String>,
 }
@@ -257,6 +309,7 @@ impl Collector<'_> {
             origin,
             lines: count_lines(&text),
             sha256: hash(text.as_bytes()),
+            hidden: hidden_in(path, label, &text),
             text,
         });
     }
@@ -317,6 +370,7 @@ impl Collector<'_> {
             origin: Origin::File,
             lines: count_lines(&text),
             sha256: hash(&bytes),
+            hidden: hidden_in(path, label, &text),
             text,
         });
     }
@@ -391,6 +445,82 @@ impl Collector<'_> {
                 }
             }
         }
+        // Files and a service unit that only one platform adds, and its plugin.
+        if let Some(dir) = site.dir {
+            if let Some(Value::Array(list)) = v.get("files") {
+                for e in list {
+                    if let Ok(entry) = serde_json::from_value::<FileEntry>(e.clone()) {
+                        file_entry(self, site, dir, &entry);
+                    }
+                }
+            }
+            if let Some(unit) = v
+                .get("service")
+                .and_then(|s| s.get("unit"))
+                .and_then(Value::as_str)
+            {
+                self.service_unit(site, dir, unit);
+            }
+        }
+        if let Some(Value::Object(p)) = v.get("providers").and_then(|p| p.get("claude-plugin")) {
+            let text = |k: &str| p.get(k).and_then(Value::as_str);
+            let src = p.get("source");
+            let from = |k: &str| src.and_then(|s| s.get(k)).and_then(Value::as_str);
+            self.claude_plugin(
+                site,
+                &dot("providers.claude-plugin"),
+                &PluginText {
+                    plugin: text("plugin"),
+                    marketplace: text("marketplace"),
+                    github: from("github"),
+                    git_ref: from("ref"),
+                    directory: from("directory"),
+                },
+            );
+        }
+    }
+
+    /// A service unit file of the package.
+    fn service_unit(&mut self, site: &Site, dir: &str, unit: &str) {
+        if safe_rel(unit.trim_start_matches("./")) {
+            let path = join(dir, unit);
+            self.file(
+                site,
+                CodeKind::Service,
+                &format!("service/{}", unit.trim_start_matches("./")),
+                &path,
+            );
+        }
+    }
+
+    /// A `claude-plugin` package, as one item whose text (and so hash) holds everything that
+    /// decides which plugin is installed from where.
+    fn claude_plugin(&mut self, site: &Site, label: &str, p: &PluginText<'_>) {
+        let plugin = p
+            .plugin
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("(the package name, `{}`)", site.package.unwrap_or("")));
+        let mut text = format!("plugin: {plugin}\n");
+        text.push_str(&format!(
+            "marketplace: {}\n",
+            p.marketplace.unwrap_or("(none)")
+        ));
+        match (p.github, p.directory) {
+            (Some(g), _) => text.push_str(&format!(
+                "source: github {g}{}\n",
+                p.git_ref.map(|r| format!(" ref {r}")).unwrap_or_default()
+            )),
+            (None, Some(d)) => text.push_str(&format!("source: directory {d}\n")),
+            (None, None) => text.push_str("source: (none)\n"),
+        }
+        self.push(
+            site,
+            CodeKind::Plugin,
+            label,
+            site.toml,
+            Origin::Inline,
+            text,
+        );
     }
 
     fn env_source(&mut self, site: &Site, label: &str, entry: &str) {
@@ -468,6 +598,15 @@ impl Collector<'_> {
     }
 }
 
+/// What names the plugin of a `claude-plugin` package.
+struct PluginText<'a> {
+    plugin: Option<&'a str>,
+    marketplace: Option<&'a str>,
+    github: Option<&'a str>,
+    git_ref: Option<&'a str>,
+    directory: Option<&'a str>,
+}
+
 /// The package's directory, repo-relative with `/` separators.
 pub fn package_dir(repo: &Repo, pkg: &Package) -> String {
     if !pkg.rel.is_empty() {
@@ -486,9 +625,11 @@ pub fn collect(
     names: &BTreeSet<String>,
     files: &dyn Files,
     plugins: Option<&dyn PluginManifests>,
+    agents: Option<&dyn AgentFiles>,
 ) -> Collected {
     let mut c = Collector {
         files,
+        agents,
         items: Vec::new(),
         seen: BTreeSet::new(),
     };
@@ -571,18 +712,26 @@ pub fn collect(
                         }
                     }
                 }
-                ProviderConfig::AgentSkill(a) => {
-                    let src = a.src.clone().unwrap_or_else(|| "skill".into());
-                    if safe_rel(src.trim_start_matches("./")) {
-                        let root = join(&dir, src.trim_end_matches('/'));
-                        for path in files.under(&root) {
-                            let rel = path
-                                .strip_prefix(&root)
-                                .unwrap_or(&path)
-                                .trim_start_matches('/');
-                            c.file(&site, CodeKind::Skill, &format!("skill/{rel}"), &path);
-                        }
-                    }
+                ProviderConfig::ClaudePlugin(p) => {
+                    let (github, git_ref, directory) = match &p.source {
+                        Some(src) => (
+                            src.github.as_deref(),
+                            src.git_ref.as_deref(),
+                            src.directory.as_deref(),
+                        ),
+                        None => (None, None, None),
+                    };
+                    c.claude_plugin(
+                        &site,
+                        "providers.claude-plugin",
+                        &PluginText {
+                            plugin: p.plugin.as_deref(),
+                            marketplace: p.marketplace.as_deref(),
+                            github,
+                            git_ref,
+                            directory,
+                        },
+                    );
                 }
                 ProviderConfig::Custom { id, .. } => {
                     shared.entry(id.clone()).or_default().push(name.clone());
@@ -634,16 +783,8 @@ pub fn collect(
         }
 
         // Service unit.
-        if let Some(unit) = pkg.service.as_ref().and_then(|s| s.unit.as_deref())
-            && safe_rel(unit.trim_start_matches("./"))
-        {
-            let path = join(&dir, unit);
-            c.file(
-                &site,
-                CodeKind::Service,
-                &format!("service/{}", unit.trim_start_matches("./")),
-                &path,
-            );
+        if let Some(unit) = pkg.service.as_ref().and_then(|s| s.unit.as_deref()) {
+            c.service_unit(&site, &dir, unit);
         }
 
         // Deployed files that are code, and render-time executables.
@@ -727,6 +868,31 @@ fn review_of(def: &Value) -> Option<(String, Vec<String>)> {
     Some((manifest, cmds))
 }
 
+/// The `src` and `layers` a platform table of a `[[files]]` entry names.
+fn platform_sources(v: &Value, out: &mut Vec<String>) {
+    let Value::Object(m) = v else { return };
+    if let Some(Value::String(s)) = m.get("src") {
+        out.push(s.clone());
+    }
+    match m.get("layers") {
+        Some(Value::Array(list)) => {
+            for l in list {
+                match l {
+                    Value::String(s) => out.push(s.clone()),
+                    Value::Object(o) => {
+                        out.extend(o.get("src").and_then(Value::as_str).map(str::to_string))
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some(Value::Object(o)) => {
+            out.extend(o.get("dir").and_then(Value::as_str).map(str::to_string))
+        }
+        _ => {}
+    }
+}
+
 fn file_entry(c: &mut Collector, site: &Site, dir: &str, entry: &FileEntry) {
     let render = matches!(entry.mode.as_deref(), Some("render" | "fragment"));
     let mut candidates: Vec<String> = Vec::new();
@@ -745,6 +911,10 @@ fn file_entry(c: &mut Collector, site: &Site, dir: &str, entry: &FileEntry) {
     }
     if let Some(src) = &entry.src {
         candidates.push(src.clone());
+    }
+    // A `[files.platform.<key>]` table of the entry can name other sources and layers.
+    for table in entry.platform.values() {
+        platform_sources(table, &mut candidates);
     }
     for cand in candidates {
         let rel = cand.trim_start_matches("./").trim_end_matches('/');
@@ -765,6 +935,8 @@ fn file_entry(c: &mut Collector, site: &Site, dir: &str, entry: &FileEntry) {
                 .to_string();
             if render && exec {
                 c.file(site, CodeKind::Render, &format!("files/{name}"), &f);
+            } else if c.agents.is_some_and(|a| a.in_agent_config(entry)) {
+                c.file(site, CodeKind::AgentConfig, &format!("files/{name}"), &f);
             } else if exec || path_hints_code(&f) {
                 c.file(site, CodeKind::Bin, &format!("files/{name}"), &f);
             }
@@ -830,6 +1002,28 @@ pub fn expand(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Adding a kind stops this compiling until `CodeKind::ALL` (and so the docs test) knows it.
+    #[test]
+    fn all_names_every_kind() {
+        for k in CodeKind::ALL {
+            match k {
+                CodeKind::Script
+                | CodeKind::Fetch
+                | CodeKind::Hook
+                | CodeKind::Check
+                | CodeKind::Provider
+                | CodeKind::Build
+                | CodeKind::EnvSource
+                | CodeKind::Render
+                | CodeKind::Bin
+                | CodeKind::Skill
+                | CodeKind::Service
+                | CodeKind::AgentConfig
+                | CodeKind::Plugin => {}
+            }
+        }
+    }
 
     #[test]
     fn package_dir_is_the_real_nested_directory() {

@@ -937,6 +937,42 @@ fn a_patch_that_goes_stale_on_pull_stops_it() {
 }
 
 #[test]
+fn a_frontmatter_edit_that_goes_stale_on_pull_stops_it() {
+    let s = sandbox();
+    let r = s.remote("skills");
+    r.write("dots.toml", "schema = 1\nname = \"skills\"\n");
+    r.write("bundles/k.toml", "schema = 1\npackages = [\"ponytail\"]\n");
+    r.write(
+        "packages/ponytail/package.toml",
+        "schema = 1\nname = \"ponytail\"\n\n[providers.agent-skill]\nsrc = \"skill/\"\nagents = [\"claude\"]\n",
+    );
+    let skill = "---\nname: ponytail\ndescription: Braids things\nallowed-tools: Bash Read\n---\n# Ponytail\n";
+    r.write("packages/ponytail/skill/SKILL.md", skill);
+    r.commit("first");
+    let o = s.run(&["add", "bundle", &format!("{}:k", path_of(&r)), "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    s.write(
+        "overrides/packages/ponytail/override.toml",
+        "schema = 1\n[providers.agent-skill.frontmatter]\nallowed-tools = { remove = [\"Bash\"] }\n",
+    );
+    let lock = s.read("dots.lock");
+    // Upstream narrows `Bash` to `Bash(git:*)`: the removal no longer matches anything.
+    r.write(
+        "packages/ponytail/skill/SKILL.md",
+        &skill.replace("Bash Read", "Bash(git:*) Read"),
+    );
+    r.commit("narrow");
+    let (code, doc) = pull_json(&s, &["--yes"]);
+    assert_ne!(code, 0, "{doc:#}");
+    let all = doc["errors"].to_string();
+    assert!(
+        all.contains("stale-override") && all.contains("Bash") && all.contains("repo override"),
+        "{all}"
+    );
+    assert_eq!(s.read("dots.lock"), lock);
+}
+
+#[test]
 fn copy_pull_keeps_a_copy_moved_into_a_category() {
     let s = sandbox();
     let r = copied(&s);

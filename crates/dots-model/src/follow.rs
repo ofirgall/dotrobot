@@ -77,6 +77,7 @@ pub struct FollowedUpstream {
     pub exclude: Vec<String>,
     pub trust: Option<String>,
     pub scripts: Option<String>,
+    pub skills: Option<String>,
     pub integrity: Option<String>,
 }
 
@@ -424,6 +425,7 @@ impl Repo {
             exclude,
             trust: entry.trust,
             scripts: entry.scripts,
+            skills: entry.skills,
             integrity: entry.integrity,
         });
     }

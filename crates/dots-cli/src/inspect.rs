@@ -772,6 +772,7 @@ pub mod testing {
                 },
                 repo,
                 chain,
+                lock: Default::default(),
             };
             let mut pctx = providers::exec_ctx(&self.dirs, false, false, "test");
             pctx.env.insert("PATH".into(), path.to_string());

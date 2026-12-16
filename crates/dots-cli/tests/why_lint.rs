@@ -239,6 +239,32 @@ fn lint_warnings_only_exits_zero() {
 }
 
 #[test]
+fn lint_warns_about_agent_skill_next_to_another_provider() {
+    let o = run("skillmix", "", &["lint", "--color", "never"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stderr.contains("warning[agent-skill-with-provider]"),
+        "{}",
+        o.stderr
+    );
+    assert!(
+        o.stderr.contains("[[skills]]") && o.stderr.contains("[providers.git]"),
+        "{}",
+        o.stderr
+    );
+    assert!(
+        o.stderr.contains("packages/app/package.toml:5"),
+        "{}",
+        o.stderr
+    );
+    assert!(
+        o.stdout.contains("lint: 0 errors, 1 warning"),
+        "{}",
+        o.stdout
+    );
+}
+
+#[test]
 fn lint_clean_repo_and_machine_tag_check() {
     let o = run("good", CLI, &["lint", "--color", "never"]);
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);

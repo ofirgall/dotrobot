@@ -10,6 +10,7 @@ pub mod exit;
 pub mod options;
 pub mod paths;
 pub mod report;
+pub mod text;
 
 pub use blocks::{Block, Cell, Lead, Marker, Row, Section, State, Style, Table, Tone, TreeNode};
 pub use env::{Env, MapEnv, ProcessEnv};

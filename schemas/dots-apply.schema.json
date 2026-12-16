@@ -40,6 +40,77 @@
           },
           "type": "array"
         },
+        "held_skills": {
+          "description": "Followed skills that are not placed, with why. Absent when none is held.",
+          "items": {
+            "properties": {
+              "accept": {
+                "description": "The command that accepts it.",
+                "type": "string"
+              },
+              "accepted_sha256": {
+                "description": "The hash recorded in dots.lock, for `changed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "detail": {
+                "description": "When the content could not be read: what went wrong.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item": {
+                "description": "`<alias>:<package>/<skill>`, or `<alias>:<package>/files:<dst>` for a file.",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "skill",
+                  "files"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "package": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "not-accepted",
+                  "changed",
+                  "blocked-by-policy"
+                ]
+              },
+              "sha256": {
+                "description": "The hash of the content that is held back; what `dots skill accept` records. null when it could not be read.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "description": "The `[[upstream]]` alias.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "item",
+              "kind",
+              "source",
+              "package",
+              "name",
+              "reason",
+              "sha256",
+              "accept"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "hooks": {
           "items": {
             "properties": {
@@ -221,6 +292,77 @@
                   "kind",
                   "detail",
                   "owned"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "held_skills": {
+              "description": "Followed skills that are not placed, with why. Absent when none is held.",
+              "items": {
+                "properties": {
+                  "accept": {
+                    "description": "The command that accepts it.",
+                    "type": "string"
+                  },
+                  "accepted_sha256": {
+                    "description": "The hash recorded in dots.lock, for `changed`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "detail": {
+                    "description": "When the content could not be read: what went wrong.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "item": {
+                    "description": "`<alias>:<package>/<skill>`, or `<alias>:<package>/files:<dst>` for a file.",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "skill",
+                      "files"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "package": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "enum": [
+                      "not-accepted",
+                      "changed",
+                      "blocked-by-policy"
+                    ]
+                  },
+                  "sha256": {
+                    "description": "The hash of the content that is held back; what `dots skill accept` records. null when it could not be read.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "source": {
+                    "description": "The `[[upstream]]` alias.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "item",
+                  "kind",
+                  "source",
+                  "package",
+                  "name",
+                  "reason",
+                  "sha256",
+                  "accept"
                 ],
                 "type": "object"
               },

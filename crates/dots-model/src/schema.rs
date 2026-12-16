@@ -37,6 +37,9 @@ pub enum Ty {
     Map(&'static Ty),
     /// A table with arbitrary content.
     Open,
+    /// A skill's `frontmatter` table: open, but a table that is only `add`/`remove`/`prepend`
+    /// is an edit of the skill's own `SKILL.md` and must be a well-formed one.
+    Frontmatter,
     /// `[providers.<id>]`: known keys for built-in ids, an open table for any other id.
     Providers,
     /// Any of several shapes. Errors are reported against the alternative that matches the
@@ -76,7 +79,7 @@ impl Ty {
                 Value::Object(m)
             }
             Ty::Map(t) => json!({ "*": t.shape() }),
-            Ty::Open => json!("open"),
+            Ty::Open | Ty::Frontmatter => json!("open"),
             Ty::Providers => json!("providers"),
             Ty::Alt(alts) => {
                 let mut m = Map::new();
@@ -97,7 +100,9 @@ impl Ty {
             Ty::Float => "a number".into(),
             Ty::Enum(vs) => format!("one of {}", vs.join(", ")),
             Ty::List(_) | Ty::ListEdit(_) => "a list".into(),
-            Ty::Table(_) | Ty::Obj(_) | Ty::Map(_) | Ty::Open | Ty::Providers => "a table".into(),
+            Ty::Table(_) | Ty::Obj(_) | Ty::Map(_) | Ty::Open | Ty::Frontmatter | Ty::Providers => {
+                "a table".into()
+            }
             Ty::Alt(alts) => {
                 let mut v: Vec<String> = alts.iter().map(Ty::describe).collect();
                 v.dedup();
@@ -110,7 +115,9 @@ impl Ty {
         match self {
             Ty::Any => Kind::Any,
             Ty::List(_) | Ty::ListEdit(_) => Kind::List,
-            Ty::Table(_) | Ty::Obj(_) | Ty::Map(_) | Ty::Open | Ty::Providers => Kind::Table,
+            Ty::Table(_) | Ty::Obj(_) | Ty::Map(_) | Ty::Open | Ty::Frontmatter | Ty::Providers => {
+                Kind::Table
+            }
             _ => Kind::Scalar,
         }
     }
@@ -360,6 +367,10 @@ fn check(env: &Env, st: &mut State, ty: &Ty, key: &str, item: &Item, plat: bool)
                 wrong_type(env, st, ty, key, item);
             }
         }
+        Ty::Frontmatter => match item.as_table_like() {
+            None => wrong_type(env, st, ty, key, item),
+            Some(t) => check_frontmatter(env, st, key, t),
+        },
         Ty::Providers => {
             let Some(t) = item.as_table_like() else {
                 wrong_type(env, st, ty, key, item);
@@ -401,6 +412,48 @@ fn check(env: &Env, st: &mut State, ty: &Ty, key: &str, item: &Item, plat: bool)
             if let Some(f) = first_failure {
                 st.diags.extend(f.diags);
                 st.escape_hatch.extend(f.escape_hatch);
+            }
+        }
+    }
+}
+
+/// Frontmatter edits (`key = { remove = [..] }`, `{ remove = true }`, `{ add = [..] }`): a table
+/// whose keys are only `add`, `remove` and `prepend` is an edit, and an edit that is not
+/// well-formed would do nothing, so it is an error. Any other table (one that merely has such a
+/// key beside others) is frontmatter and is searched for edits.
+fn check_frontmatter(env: &Env, st: &mut State, path: &str, t: &dyn toml_edit::TableLike) {
+    for (k, v) in t.iter() {
+        let Some(sub) = v.as_table_like() else {
+            continue;
+        };
+        let at = format!("{path}.{k}");
+        let is_edit = !sub.is_empty()
+            && sub
+                .iter()
+                .all(|(n, _)| matches!(n, "add" | "remove" | "prepend"));
+        if !is_edit {
+            check_frontmatter(env, st, &at, sub);
+            continue;
+        }
+        for (op, val) in sub.iter() {
+            let ok = match op {
+                "remove" => val.as_bool() == Some(true) || list_items(val).is_some(),
+                _ => list_items(val).is_some(),
+            };
+            if !ok {
+                let want = if op == "remove" {
+                    "a list of items, or `true` to delete the key"
+                } else {
+                    "a list of items"
+                };
+                invalid(
+                    env,
+                    st,
+                    &at,
+                    val,
+                    &format!("`{op}` must be {want}, found {}", found(val)),
+                    format!("Write `{k} = {{ {op} = [\"...\"] }}`."),
+                );
             }
         }
     }

@@ -638,6 +638,7 @@ impl<'a> Pass<'a> {
             && pkg.bin.is_none()
             && pkg.bins.is_empty()
             && (!pkg.files.is_empty()
+                || !pkg.skills.is_empty()
                 || (pkg.version.is_none()
                     && pkg.prefer.is_empty()
                     && pkg.service.is_none()
@@ -660,7 +661,13 @@ impl<'a> Pass<'a> {
                 hint: None,
             };
         } else if !pkg.providers.is_empty() {
-            pkg.providers.keys().cloned().collect()
+            // `agent-skill` places a skill and installs nothing: it is never a candidate next
+            // to a real installer, whatever the priority list says (the skill is still placed).
+            pkg.providers
+                .keys()
+                .filter(|id| *id != "agent-skill" || pkg.providers.len() == 1)
+                .cloned()
+                .collect()
         } else if !pkg.providers_only && !files_only {
             let mut seen = Vec::new();
             for p in &priority_ids {

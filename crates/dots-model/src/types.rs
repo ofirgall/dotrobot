@@ -98,6 +98,8 @@ pub struct Upstream {
     pub ejected: Vec<String>,
     pub trust: Option<String>,
     pub scripts: Option<String>,
+    /// `ask` (the default) or `deny`: what happens to the agent skills of this source.
+    pub skills: Option<String>,
     pub integrity: Option<String>,
 }
 
@@ -215,6 +217,8 @@ pub struct Package {
     #[serde(rename = "providers")]
     raw_providers: BTreeMap<String, Value>,
     pub files: Vec<FileEntry>,
+    /// `[[skills]]`: agent skills placed next to whatever installs the package.
+    pub skills: Vec<SkillEntry>,
     /// `[[defaults]]` (macOS), `[[registry]]` (Windows), `[[xdg]]` (Linux): system settings.
     pub defaults: Vec<DefaultsEntry>,
     pub registry: Vec<RegistryEntry>,
@@ -335,6 +339,39 @@ pub struct Hooks {
     pub post_install: Option<String>,
     pub pre_files: Option<String>,
     pub post_files: Option<String>,
+}
+
+/// One `[[skills]]` entry: the keys of `[providers.agent-skill]` (`src` defaults to
+/// `skills/<name>`), for a skill named `name`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct SkillEntry {
+    pub name: String,
+    pub src: Option<String>,
+    pub agents: Vec<String>,
+    pub when: Option<String>,
+    /// Edits of the skill's `SKILL.md` frontmatter, as for `agent-skill`.
+    pub frontmatter: BTreeMap<String, Value>,
+    pub platform: PlatformTables,
+}
+
+/// Why `name` cannot name a skill: it becomes the directory `<agent skills dir>/<name>`, so it
+/// is one path component, not empty, `.` or `..`, and holds no `/` or `\`.
+pub fn skill_name_problem(name: &str) -> Option<String> {
+    let why = if name.is_empty() {
+        "it is empty"
+    } else if name == "." || name == ".." {
+        "it is `.` or `..`"
+    } else if name.contains(['/', '\\']) {
+        "it holds a path separator"
+    } else if name.contains('\0') {
+        "it holds a NUL byte"
+    } else {
+        return None;
+    };
+    Some(format!(
+        "`{name}` is not a skill name: {why} (a name is one path component)"
+    ))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]

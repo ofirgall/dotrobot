@@ -52,6 +52,8 @@ pub struct Job<'a> {
     pub selection: &'a Selection,
     pub policy: Policy,
     pub facts: &'a Facts,
+    /// The `[provider]` table of the user's `dots.toml`: the agents it adds count as agents.
+    pub user_provider: &'a BTreeMap<String, serde_json::Value>,
 }
 
 /// Run the review.
@@ -61,6 +63,12 @@ pub fn run(job: &Job<'_>, record: Option<&ReviewRecord>) -> Result<Review, Diagn
         facts: job.facts,
         ctx: crate::providers::exec_ctx(&job.ctx.dirs, job.ctx.opts.offline, true, "review"),
     };
+    let agents = crate::skill_units::ReviewAgents::new(
+        job.repo,
+        &[job.user_provider, &job.repo.manifest.provider],
+        &job.ctx.dirs.home,
+        &job.facts.os,
+    );
     dots_review::review(
         &Input {
             store: job.store,
@@ -69,6 +77,7 @@ pub fn run(job: &Job<'_>, record: Option<&ReviewRecord>) -> Result<Review, Diagn
             selection: job.selection,
             policy: job.policy,
             plugins: Some(&plugins),
+            agents: Some(&agents),
         },
         record,
     )
@@ -89,6 +98,24 @@ pub fn decide(ctx: &Context, review: &Review, yes: bool) -> Result<Decision, Dia
         },
         yes,
     )
+}
+
+/// Ask the skills question (`Question::decide`) on the terminal: after the one about code, never
+/// answered by `--yes`. `accept_flag` is `--accept-skills`.
+pub fn ask_skills(ctx: &Context, q: &mut crate::skill_ask::Question, accept_flag: bool) {
+    let interactive = !ctx.opts.no_input
+        && !ctx.opts.json
+        && std::io::IsTerminal::is_terminal(&std::io::stdin())
+        && std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let ui = dots_ui::Ui::from_process(&ctx.opts, &dots_core::ProcessEnv);
+    q.decide(
+        &mut TtyIo {
+            ui: &ui,
+            interactive,
+        },
+        accept_flag,
+        false,
+    );
 }
 
 /// The packages of followed upstreams that `scripts = "deny"` keeps off this machine, by key in
@@ -185,6 +212,7 @@ fn names_blocked(
         selection: &selection,
         policy,
         facts,
+        user_provider: &repo.manifest.provider,
     };
     let review = run(&job, None).ok()?;
     Some(

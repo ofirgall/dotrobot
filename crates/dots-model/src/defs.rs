@@ -167,7 +167,7 @@ const FONT: Ty = provider!(
 const AGENT_SKILL: Ty = provider!(
     ("src", Ty::Path),
     ("agents", STRS),
-    ("frontmatter", Ty::Open)
+    ("frontmatter", Ty::Frontmatter)
 );
 
 /// Built-in provider ids with typed keys; any other id is an open table.
@@ -257,6 +257,14 @@ const FILE_ENTRY: Ty = Ty::Obj(&[
     ("merge", Ty::Map(&Ty::Any)),
 ]);
 
+const SKILL_ENTRY: Ty = Ty::Obj(&[
+    ("name", Ty::Str),
+    ("src", Ty::Path),
+    ("agents", STRS),
+    ("when", Ty::Str),
+    ("frontmatter", Ty::Frontmatter),
+]);
+
 const DEFAULTS_ENTRY: Ty = Ty::Table(&[
     ("domain", Ty::Str),
     ("key", Ty::Str),
@@ -339,6 +347,7 @@ pub const PACKAGE: Ty = Ty::Obj(&[
     ("requires_sudo", Ty::Bool),
     ("providers", Ty::Providers),
     ("files", Ty::List(&FILE_ENTRY)),
+    ("skills", Ty::List(&SKILL_ENTRY)),
     ("defaults", Ty::List(&DEFAULTS_ENTRY)),
     ("registry", Ty::List(&REGISTRY_ENTRY)),
     ("xdg", Ty::List(&XDG_ENTRY)),
@@ -394,8 +403,12 @@ const UPSTREAM: Ty = Ty::Table(&[
     ("rename", Ty::Map(&Ty::Str)),
     ("exclude", STRS),
     ("ejected", STRS),
-    ("trust", Ty::Enum(&["review", "auto"])),
+    // `trusted` is the value the review policy reads (`Policy::from_upstream`); `auto` stays
+    // accepted by the schema so no existing file stops loading.
+    ("trust", Ty::Enum(&["review", "auto", "trusted"])),
     ("scripts", Ty::Enum(&["allow", "deny"])),
+    // `ask` | `deny`, checked when the repo loads (`upstream-policy-invalid`).
+    ("skills", Ty::Str),
     ("integrity", Ty::Enum(INTEGRITY)),
 ]);
 

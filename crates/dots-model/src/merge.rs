@@ -18,7 +18,7 @@ use crate::spans::Spans;
 
 /// Top-level arrays whose entries are addressed by a key and merged entry by entry.
 pub(crate) fn keyed_array(path: &str) -> bool {
-    matches!(path, "files" | "defaults" | "registry" | "xdg")
+    matches!(path, "files" | "skills" | "defaults" | "registry" | "xdg")
 }
 
 /// Tables whose entries are keyed objects that `remove = true` deletes.
@@ -30,10 +30,96 @@ pub(crate) fn keyed_map(path: &str) -> bool {
 }
 
 /// Tables whose `{ add, remove, prepend }` values are edits of something that is not in the
-/// table: an agent skill's frontmatter overrides edit the lists in the skill's own `SKILL.md`,
-/// so a missing key keeps the edit instead of turning it into an empty list.
-fn raw_edits(path: &str) -> bool {
-    path.ends_with("providers.agent-skill.frontmatter")
+/// table: an agent skill's frontmatter overrides (`providers.agent-skill.frontmatter`, and
+/// `skills.<name>.frontmatter` of a `[[skills]]` entry), at any depth, edit the lists and keys
+/// in the skill's own `SKILL.md`. A missing key keeps the edit instead of turning it into an
+/// empty list, and edits of several layers are kept in order (see `Merger::raw_entry`).
+fn raw_edits(path: &str, roots: &[String]) -> bool {
+    // `providers.agent-skill` is a fixed address. A `[[skills]]` entry is addressed by its
+    // name, which may hold dots (or be `frontmatter`), so splitting the path would misread
+    // it: the merge records the `skills.<name>.frontmatter` it is inside instead (`roots`).
+    let fixed = path
+        .strip_prefix("providers.agent-skill.frontmatter")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+    fixed
+        || roots.iter().any(|r| {
+            path.strip_prefix(r.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        })
+}
+
+/// A frontmatter edit as the merge keeps it: an edit table, with the `layer` that wrote it
+/// once it has company.
+fn is_raw_edit(m: &Map<String, Value>) -> bool {
+    m.keys()
+        .any(|k| matches!(k.as_str(), "add" | "remove" | "prepend"))
+        && m.keys()
+            .all(|k| matches!(k.as_str(), "add" | "remove" | "prepend" | "layer"))
+}
+
+/// `{ set = <value>, layer }`: what a lower layer gave the key, first in a list of edits.
+fn is_raw_set(m: &Map<String, Value>) -> bool {
+    m.contains_key("set") && m.keys().all(|k| matches!(k.as_str(), "set" | "layer"))
+}
+
+/// Edits already waiting for the file's own frontmatter: one edit table, or the ordered list
+/// of the values and edits of several layers.
+fn pending(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => is_raw_edit(m),
+        Value::Array(a) => {
+            let parts = || a.iter().filter_map(Value::as_object);
+            parts().count() == a.len()
+                && parts().all(|m| is_raw_edit(m) || is_raw_set(m))
+                && parts().any(is_raw_edit)
+        }
+        _ => false,
+    }
+}
+
+/// Drop the `layer` labels the merge adds to the edits of a frontmatter table (in the object
+/// `target`): they say where a layer's file is, which means nothing in a folded copy, and an
+/// effective object compared before and after `dots eject` must not differ by them.
+pub fn strip_layers(target: &mut Value) {
+    fn walk(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                if is_raw_edit(m) {
+                    m.remove("layer");
+                } else {
+                    m.values_mut().for_each(walk);
+                }
+            }
+            Value::Array(a) => {
+                let sequence = pending(&Value::Array(a.clone()));
+                for e in a.iter_mut() {
+                    match e {
+                        Value::Object(m) if sequence && is_raw_set(m) => {
+                            m.remove("layer");
+                            m.values_mut().for_each(walk);
+                        }
+                        other => walk(other),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(root) = target.as_object_mut() else {
+        return;
+    };
+    if let Some(fm) = root
+        .get_mut("providers")
+        .and_then(|p| p.get_mut("agent-skill"))
+        .and_then(|a| a.get_mut("frontmatter"))
+    {
+        walk(fm);
+    }
+    if let Some(Value::Array(skills)) = root.get_mut("skills") {
+        for fm in skills.iter_mut().filter_map(|s| s.get_mut("frontmatter")) {
+            walk(fm);
+        }
+    }
 }
 
 pub(crate) fn join(prefix: &str, key: &str) -> String {
@@ -58,6 +144,13 @@ pub(crate) fn is_edit(m: &Map<String, Value>) -> bool {
     !m.is_empty()
         && m.keys()
             .all(|k| matches!(k.as_str(), "add" | "remove" | "prepend"))
+}
+
+fn labelled(mut edit: Value, layer: String) -> Value {
+    if let Value::Object(m) = &mut edit {
+        m.entry("layer").or_insert(Value::String(layer));
+    }
+    edit
 }
 
 /// What identifies a list item: the string itself, or `name`/`dst`/`alias`/`key` of an entry.
@@ -85,6 +178,7 @@ pub(crate) fn entry_key(path: &str, e: &Value) -> String {
     };
     match path {
         "files" => field("dst"),
+        "skills" => field("name"),
         "defaults" => format!("{}|{}", field("domain"), field("key")),
         "registry" => format!("{}|{}", field("key"), field("name")),
         "xdg" => match e.get("setting") {
@@ -113,6 +207,8 @@ pub(crate) struct Merger<'a> {
     pub src: u16,
     /// False for the definition's own base content (it is the default, so it is not stored).
     pub record: bool,
+    /// `skills.<name>.frontmatter` of the `[[skills]]` entry being merged (see `raw_edits`).
+    pub raw_roots: Vec<String>,
 }
 
 impl Merger<'_> {
@@ -183,6 +279,18 @@ impl Merger<'_> {
         }
     }
 
+    /// Merge into the entry `epath` of keyed list `path`. A `[[skills]]` entry's frontmatter
+    /// holds edits of the skill's own `SKILL.md`, which are kept as `raw_edits` says.
+    fn merge_entry(&mut self, d: &mut Value, e: &Value, path: &str, epath: &str, spath: &str) {
+        let root = (path == "skills").then(|| join(epath, "frontmatter"));
+        let pushed = root.is_some();
+        self.raw_roots.extend(root);
+        self.merge(d, e, epath, spath);
+        if pushed {
+            self.raw_roots.pop();
+        }
+    }
+
     fn replace(&mut self, dst: &mut Value, src: &Value, path: &str, spath: &str) {
         *dst = src.clone();
         self.prov.prune(path);
@@ -201,6 +309,10 @@ impl Merger<'_> {
                 continue;
             }
             let (cpath, cspath) = (join(path, k), join(spath, k));
+            if raw_edits(path, &self.raw_roots) {
+                self.raw_entry(d, k, v, &cpath, &cspath);
+                continue;
+            }
             if let Value::Object(vo) = v
                 && keyed_map(path)
                 && vo.get("remove") == Some(&Value::Bool(true))
@@ -216,7 +328,7 @@ impl Merger<'_> {
                 continue;
             }
             let list_like = match v {
-                Value::Object(m) => (is_edit(m) && !raw_edits(path)) || keyed_array(&cpath),
+                Value::Object(m) => is_edit(m) || keyed_array(&cpath),
                 Value::Array(_) => keyed_array(&cpath),
                 _ => false,
             };
@@ -229,6 +341,60 @@ impl Merger<'_> {
                 self.mark_leaves(v, &cpath, &cspath);
             }
         }
+    }
+
+    /// One key of a frontmatter table. The values and edits of every layer must reach the file
+    /// engine in order, so an edit meeting anything is kept with it: the key then holds a list,
+    /// oldest first, of `{ set = <value> }` (a value a lower layer gave the key) and edit
+    /// tables, each labelled with the layer that wrote it (`{ remove = ["Bash"], layer = "repo
+    /// override (...)" }`). A lone edit stays as written. A table meeting a table merges.
+    fn raw_entry(
+        &mut self,
+        d: &mut Map<String, Value>,
+        k: &str,
+        v: &Value,
+        path: &str,
+        spath: &str,
+    ) {
+        let edit = v.as_object().is_some_and(is_raw_edit);
+        let Some(cur) = d.get_mut(k) else {
+            d.insert(k.to_string(), v.clone());
+            self.mark_leaves(v, path, spath);
+            return;
+        };
+        let table = v.is_object() && !edit;
+        if table && cur.is_object() && !pending(cur) {
+            return self.merge(cur, v, path, spath);
+        }
+        if !edit && !(table && pending(cur)) {
+            // A scalar or a list wins over whatever came before, edits included.
+            return self.replace(cur, v, path, spath);
+        }
+        let mut seq = if pending(cur) {
+            match cur.take() {
+                Value::Array(a) => a,
+                one => vec![labelled(one, self.layer_of(path))],
+            }
+        } else {
+            let before = self.layer_of(path);
+            vec![labelled(serde_json::json!({ "set": cur.take() }), before)]
+        };
+        let mine = if edit {
+            v.clone()
+        } else {
+            serde_json::json!({ "set": v })
+        };
+        seq.push(labelled(mine, self.prov.describe(self.src)));
+        *cur = Value::Array(seq);
+        self.mark_leaves(v, path, spath);
+    }
+
+    /// The layer that set `path` (or something under it), `definition` when none did.
+    fn layer_of(&self, path: &str) -> String {
+        self.prov
+            .under(path)
+            .next()
+            .map_or_else(|| "definition".to_string(), |(_, l)| l.source.describe())
     }
 
     /// `{ add, remove, prepend }` on a list: remove, then prepend, then add.
@@ -274,7 +440,7 @@ impl Merger<'_> {
                 self.prov.prune(&epath);
             }
             (None, true) => self.miss(&epath, spath),
-            (Some(i), false) => self.merge(&mut d[i], e, &epath, spath),
+            (Some(i), false) => self.merge_entry(&mut d[i], e, path, &epath, spath),
             (None, false) => {
                 d.push(e.clone());
                 self.mark_leaves(e, &epath, spath);
@@ -325,7 +491,7 @@ impl Merger<'_> {
                             None => self.miss(&epath, &cspath),
                         }
                     } else if let Some(i) = found {
-                        self.merge(&mut d[i], v, &epath, &cspath);
+                        self.merge_entry(&mut d[i], v, path, &epath, &cspath);
                     } else if is_new_entry(vo) {
                         let mut e = vo.clone();
                         let field = if path == "files" { "dst" } else { "name" };
@@ -367,4 +533,60 @@ pub(crate) fn descend<'v>(root: &'v mut Value, segs: &[&str]) -> Option<&'v mut 
         path = join(&path, seg);
     }
     Some(cur)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::raw_edits;
+
+    fn roots(names: &[&str]) -> Vec<String> {
+        names
+            .iter()
+            .map(|n| format!("skills.{n}.frontmatter"))
+            .collect()
+    }
+
+    #[test]
+    fn raw_edit_paths_match_whole_segments() {
+        for yes in [
+            "providers.agent-skill.frontmatter",
+            "providers.agent-skill.frontmatter.metadata",
+        ] {
+            assert!(raw_edits(yes, &[]), "{yes}");
+        }
+        for no in [
+            "providers.agent-skill.frontmatterfoo",
+            "providers.agent-skill",
+            "providers.apt.frontmatter",
+            "skills.x.frontmatter-y",
+            "skills.fork-msg.frontmatter",
+            "files.frontmatter",
+        ] {
+            assert!(!raw_edits(no, &[]), "{no}");
+        }
+    }
+
+    /// A skill's name is one path component: it may hold dots or be `frontmatter`, and only the
+    /// frontmatter of the entry being merged counts.
+    #[test]
+    fn skill_frontmatter_roots_hold_any_name() {
+        for name in ["fork-msg", "a.b", "frontmatter", "a.frontmatter", "v1.2.x"] {
+            let r = roots(&[name]);
+            for yes in [
+                format!("skills.{name}.frontmatter"),
+                format!("skills.{name}.frontmatter.a.b"),
+            ] {
+                assert!(raw_edits(&yes, &r), "{yes}");
+            }
+            for no in [
+                format!("skills.{name}"),
+                format!("skills.{name}.src"),
+                format!("skills.{name}.frontmatter-y"),
+                format!("skills.{name}.agents.frontmatter"),
+                "skills.other.frontmatter".to_string(),
+            ] {
+                assert!(!raw_edits(&no, &r), "{no}");
+            }
+        }
+    }
 }

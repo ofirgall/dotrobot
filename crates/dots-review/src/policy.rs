@@ -41,10 +41,44 @@ impl Scripts {
     }
 }
 
+/// `skills`: what happens to the agent skills of a source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Skills {
+    /// Held until the user accepts their exact content (`dots skill accept`). The default.
+    #[default]
+    Ask,
+    /// Every skill of the source stays off the machine, whatever was accepted, and nothing is
+    /// asked: they show `blocked-by-policy`.
+    Deny,
+}
+
+impl Skills {
+    pub fn word(self) -> &'static str {
+        match self {
+            Skills::Ask => "ask",
+            Skills::Deny => "deny",
+        }
+    }
+
+    /// The value of an `[[upstream]]` `skills` key (`None` is the default, `ask`); anything
+    /// else is `upstream-policy-invalid` naming `alias`.
+    pub fn parse(value: Option<&str>, alias: &str) -> Result<Skills, Diagnostic> {
+        match value {
+            None | Some("ask") => Ok(Skills::Ask),
+            Some("deny") => Ok(Skills::Deny),
+            Some(other) => Err(Diagnostic::from_code(
+                "upstream-policy-invalid",
+                &[("key", "skills"), ("value", other), ("alias", alias)],
+            )),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Policy {
     pub trust: Trust,
     pub scripts: Scripts,
+    pub skills: Skills,
 }
 
 impl Policy {
@@ -68,7 +102,12 @@ impl Policy {
             Some("deny") => Scripts::Deny,
             Some(other) => return Err(bad("scripts", other)),
         };
-        Ok(Policy { trust, scripts })
+        let skills = Skills::parse(up.skills.as_deref(), alias)?;
+        Ok(Policy {
+            trust,
+            scripts,
+            skills,
+        })
     }
 }
 
@@ -84,6 +123,21 @@ mod tests {
             scripts: scripts.map(Into::into),
             ..Upstream::default()
         }
+    }
+
+    #[test]
+    fn skills_default_to_ask_and_unknown_values_are_policy_errors() {
+        let mut u = up(None, None);
+        assert_eq!(Policy::from_upstream(&u).unwrap().skills, Skills::Ask);
+        u.skills = Some("deny".into());
+        assert_eq!(Policy::from_upstream(&u).unwrap().skills, Skills::Deny);
+        u.skills = Some("ask".into());
+        assert_eq!(Policy::from_upstream(&u).unwrap().skills, Skills::Ask);
+        u.skills = Some("allow".into());
+        let e = Policy::from_upstream(&u).unwrap_err();
+        assert_eq!(e.code, "upstream-policy-invalid");
+        assert!(e.message.contains("skills") && e.message.contains("allow"));
+        assert!(e.message.contains("friend"), "{}", e.message);
     }
 
     #[test]

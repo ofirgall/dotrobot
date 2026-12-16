@@ -663,7 +663,7 @@ pub static REGISTRY: &[ErrorDef] = &[
     def!(
         "upstream-policy-invalid",
         "`{key} = \"{value}\"` on the upstream `{alias}` is not a policy dots knows",
-        "`trust` is `review` (the default) or `trusted`; `scripts` is `allow` (the default) or `deny`.",
+        "`trust` is `review` (the default) or `trusted`; `scripts` is `allow` (the default) or `deny`; `skills` is `ask` (the default) or `deny`.",
         []
     ),
     def!(
@@ -850,6 +850,36 @@ pub static REGISTRY: &[ErrorDef] = &[
         "script-no-check",
         "the script provider of `{package}` has no `check`",
         "Add a `check` command to [providers.script] in {file} so dots can tell whether the package is installed.",
+        ["file"]
+    ),
+    def!(
+        "skill-conflict",
+        "skill `{skill}` for {agent} is placed by {owners}",
+        "Two declarations cannot place one skill directory: drop one, or give it another `name`. Neither copy is placed until then.",
+        []
+    ),
+    def!(
+        "skill-not-accepted",
+        "skill `{item}` is not accepted: {detail}",
+        "{next}",
+        []
+    ),
+    def!(
+        "skill-held",
+        "`{item}` is held back: {why}",
+        "The rest of its package is installed. Read the skill with `{accept} --dry-run`, then accept it with `{accept}`.",
+        []
+    ),
+    def!(
+        "skill-unknown",
+        "`{item}` is not a held skill ({known})",
+        "Name a package (`app`), a skill (`app/fork-msg`), either with `<alias>:` in front, or an item as `dots status` shows it.",
+        []
+    ),
+    def!(
+        "agent-skill-with-provider",
+        "`{package}` declares `[providers.agent-skill]` next to `[providers.{other}]`",
+        "Declare the skill as a `[[skills]]` entry in {file}: `agent-skill` is for packages that only ship a skill, and is never chosen over a real installer.",
         ["file"]
     ),
     def!(

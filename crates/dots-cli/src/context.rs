@@ -28,6 +28,9 @@ pub struct RepoCtx {
     pub m: MachineCtx,
     pub repo: Repo,
     pub chain: Chain,
+    /// The lock this repo was resolved with (a candidate's, for [`load_repo_with`]): the pins
+    /// of the followed sources and the skills the user accepted.
+    pub lock: dots_lock::Lock,
 }
 
 fn expand_home(path: &str, home: &Path) -> PathBuf {
@@ -264,6 +267,30 @@ pub fn load_repo_with(
                 }
                 m.warnings.push(d);
             }
+            // `skills = "ask" | "deny"` on an `[[upstream]]`: anything else stops the load.
+            {
+                let cwd = std::env::current_dir().unwrap_or_else(|_| ctx.dirs.home.clone());
+                let base = dots_source::Base {
+                    home: &ctx.dirs.home,
+                    cwd: &cwd,
+                };
+                let bad: Vec<Diagnostic> = l
+                    .value
+                    .manifest
+                    .upstream
+                    .iter()
+                    .filter_map(|u| {
+                        dots_review::Skills::parse(
+                            u.skills.as_deref(),
+                            &crate::upstream::alias_of(u, &base),
+                        )
+                        .err()
+                    })
+                    .collect();
+                if !bad.is_empty() {
+                    return Err((bad, m.warnings));
+                }
+            }
             let unknown = crate::providers::declared_table_errors(&l.value);
             if !unknown.is_empty() {
                 return Err((unknown, m.warnings));
@@ -337,7 +364,12 @@ pub fn load_repo_with(
                 }
             };
             let chain = build_chain(&m, Some(&repo));
-            Ok(RepoCtx { m, repo, chain })
+            Ok(RepoCtx {
+                m,
+                repo,
+                chain,
+                lock,
+            })
         }
         Err(LoadErrors { errors, warnings }) => {
             let mut w = m.warnings;

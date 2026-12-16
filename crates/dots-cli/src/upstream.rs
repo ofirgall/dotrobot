@@ -149,6 +149,10 @@ pub fn unpack(
             return Err(io(e));
         }
     }
+    // The executable bits of the commit's tree, beside the checkout (a skill's hash takes them
+    // from here, not from the file system, so it is the same on Windows). Best effort: a
+    // checkout without them is read from the mirror when its hash is needed.
+    crate::skill_units::record_modes(store, resolved, dest);
     Ok(warnings)
 }
 

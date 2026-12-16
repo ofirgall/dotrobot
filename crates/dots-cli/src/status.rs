@@ -95,6 +95,8 @@ pub struct Item {
     pub patches: Vec<String>,
     /// A package item's repo-relative directory; unset for unmanaged and orphan items.
     pub path: Option<String>,
+    /// A held skill (`skill_units::Held`), as its `--json` object.
+    pub held: Option<Value>,
 }
 
 impl Item {
@@ -114,6 +116,7 @@ impl Item {
             overridden: Vec::new(),
             patches: Vec::new(),
             path: None,
+            held: None,
         }
     }
 
@@ -184,6 +187,9 @@ impl Item {
         if !self.patches.is_empty() {
             v["patches"] = json!(self.patches);
         }
+        if let Some(h) = &self.held {
+            v["held"] = h.clone();
+        }
         v
     }
 }
@@ -223,6 +229,23 @@ pub fn file_items(l: &Loaded, dirs: &Dirs) -> Vec<Item> {
     let packages: Vec<String> = l.resolution.active().map(|r| r.name.clone()).collect();
     let r = rf.resolved_files(&packages, &ctx);
     let mut items = Vec::new();
+    // Followed skills that are not placed: waiting on the user, or denied by the source's
+    // policy (muted, like a blocked package).
+    for h in &r.held {
+        let state = if h.reason.needs_attention() {
+            State::Missing
+        } else {
+            State::Excluded
+        };
+        let mut it = Item::new(Area::Files, &h.item, &h.package, state);
+        it.provider = Some("skill".into());
+        it.detail = format!("held: {}", h.why());
+        if h.reason.needs_attention() {
+            it.hints = vec![h.command()];
+        }
+        it.held = Some(h.to_json());
+        items.push(it);
+    }
     for (package, entry, d) in &r.failures {
         let name = match (&entry.dst, dots_files::entry_dst(entry, &ctx)) {
             (_, Some(p)) => tilde(&p, &dirs.home),
@@ -1148,6 +1171,9 @@ fn attention_lines(snap: &Snapshot) -> Vec<AttentionLine> {
                     "dots todo",
                 ),
                 (Area::Bins, _) => (format!("{n} {}", state.word()), "dots bins"),
+                (Area::Files, State::Missing) if items.iter().all(|i| i.held.is_some()) => {
+                    (plural(n, "skill held", "skills held"), "dots skill accept")
+                }
                 (_, State::Missing | State::Drift | State::Stale) => {
                     (format!("{n} {}", state.word()), "dots apply")
                 }

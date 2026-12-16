@@ -511,6 +511,75 @@ fn meta_package_without_install_target_is_not_installed_by_every_provider() {
     assert!(r.get("ripgrep").unwrap().chosen_provider().is_some());
 }
 
+/// `[[skills]]` are placed by the files phase: a package with them and no installer has nothing
+/// to install, and `agent-skill` is never chosen next to a real provider.
+#[test]
+fn skills_only_package_has_nothing_to_install_and_agent_skill_never_beats_an_installer() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = |rel: &str, text: &str| {
+        let p = dir.path().join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    // `agent-skill` is first in the priority list and available: it still is not a candidate.
+    w(
+        "dots.toml",
+        "schema = 1\n[priority]\nany = [\"agent-skill\", \"apt\"]\n",
+    );
+    w(
+        "bundles/b.toml",
+        "schema = 1\npackages = [\"only-skills\", \"app\", \"app-prefer\", \"just-agent-skill\"]\n",
+    );
+    w(
+        "packages/only-skills/package.toml",
+        "schema = 1\nname = \"only-skills\"\n[[skills]]\nname = \"fork-msg\"\n",
+    );
+    w(
+        "packages/app/package.toml",
+        "schema = 1\nname = \"app\"\n[providers.script]\ninstall = \"true\"\ncheck = \"true\"\n\
+         [providers.agent-skill]\n[[skills]]\nname = \"x\"\n",
+    );
+    w(
+        "packages/app-prefer/package.toml",
+        "schema = 1\nname = \"app-prefer\"\nprefer = [\"agent-skill\"]\n[providers.script]\ninstall = \"true\"\ncheck = \"true\"\n\
+         [providers.agent-skill]\n",
+    );
+    w(
+        "packages/just-agent-skill/package.toml",
+        "schema = 1\nname = \"just-agent-skill\"\n[providers.agent-skill]\n",
+    );
+    let c = Case {
+        repo: Repo::load(dir.path()).unwrap().value,
+        machine: machine(&["b"]),
+        facts: debian(true),
+        registry: registry().with(Box::new(FakeProvider::new("agent-skill"))),
+        installed: BTreeMap::new(),
+    };
+    let r = c.run();
+    assert!(r.is_ok(), "{:#?}", r.errors);
+    for none in ["only-skills", "just-agent-skill"] {
+        let p = r.get(none).unwrap();
+        assert!(p.is_active() && p.chosen_provider().is_none(), "{none}");
+        assert!(
+            p.provider.as_ref().is_none_or(|s| s.candidates.is_empty()),
+            "{none}: no provider is tried"
+        );
+    }
+    for app in ["app", "app-prefer"] {
+        let p = r.get(app).unwrap();
+        assert_eq!(p.chosen_provider().unwrap().id, "script", "{app}");
+        let ids: Vec<&str> = p
+            .provider
+            .as_ref()
+            .unwrap()
+            .candidates
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect();
+        assert_eq!(ids, ["script"], "{app}");
+    }
+}
+
 // ------------------------------------------------------------------ 2.8
 
 #[test]

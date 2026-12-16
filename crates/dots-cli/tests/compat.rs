@@ -592,7 +592,7 @@ fn json_report_schemas_are_frozen() {
 // ---------------------------------------------------------------- on-disk formats
 
 fn lock_sample() -> Value {
-    use dots_lock::{ContentRow, Lock, PkgRow, UpstreamRow};
+    use dots_lock::{ContentRow, Lock, PkgRow, SkillRow, UpstreamRow};
     let lock = Lock {
         pkgs: vec![PkgRow {
             name: "ripgrep".into(),
@@ -619,6 +619,7 @@ fn lock_sample() -> Value {
             sha256: Some("00".into()),
             extra: Default::default(),
         }],
+        skills: vec![SkillRow::new("base:app/review", "00", "abc123")],
     };
     let text = lock.render();
     assert!(

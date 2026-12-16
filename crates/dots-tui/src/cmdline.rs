@@ -70,6 +70,14 @@ pub fn kind(argv: &[String]) -> Kind {
         },
         "skill" => match sub {
             Some("list") => Kind::Query,
+            // The question about a skill is asked on the terminal; `--dry-run` only shows it.
+            Some("accept") => {
+                if argv.iter().any(|a| a == "--dry-run") {
+                    Kind::Query
+                } else {
+                    Kind::Terminal
+                }
+            }
             _ => Kind::Action,
         },
         _ => Kind::Action,
@@ -122,6 +130,13 @@ mod tests {
         assert_eq!(kind(&v(&["todo", "done", "x"])), Kind::Action);
         assert_eq!(kind(&v(&["override", "edit", "pkg:x"])), Kind::Terminal);
         assert_eq!(kind(&v(&["restore", "r-1"])), Kind::Action);
+        // Accepting a skill asks on the terminal; reading it does not.
+        assert_eq!(kind(&v(&["skill", "accept"])), Kind::Terminal);
+        assert_eq!(kind(&v(&["skill", "accept", "--dry-run"])), Kind::Query);
+        assert_eq!(kind(&v(&["skill", "list"])), Kind::Query);
+        assert_eq!(kind(&v(&["skill", "install"])), Kind::Action);
+        assert_eq!(kind(&v(&["add", "pkg", "x:y"])), Kind::Terminal);
+        assert_eq!(kind(&v(&["pull"])), Kind::Terminal);
     }
 
     #[test]

@@ -300,7 +300,7 @@ pub enum Cmd {
     },
     /// Add a bundle or package from a source
     #[command(
-        override_usage = "dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]\n       dots add bundle|pkg <name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]"
+        override_usage = "dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--accept-skills] [--exclude <pkg>...] [--commit]\n       dots add bundle|pkg <name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]"
     )]
     Add {
         #[arg(num_args = 2, required = true, value_names = ["bundle|pkg", "source:name | name"])]
@@ -318,6 +318,9 @@ pub enum Cmd {
         dry_run: bool,
         #[arg(long)]
         yes: bool,
+        /// Accept the agent skills shown (never answers any other question)
+        #[arg(long)]
+        accept_skills: bool,
         #[arg(long, num_args = 1.., value_name = "pkg")]
         exclude: Vec<String>,
         #[arg(long)]
@@ -338,7 +341,7 @@ pub enum Cmd {
     },
     /// Update followed sources
     #[command(
-        override_usage = "dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--commit]"
+        override_usage = "dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--accept-skills] [--commit]"
     )]
     Pull {
         #[arg(value_name = "source|item")]
@@ -350,6 +353,9 @@ pub enum Cmd {
         /// Accept the code review and the confirmation
         #[arg(long)]
         yes: bool,
+        /// Accept the agent skills shown (never answers any other question)
+        #[arg(long)]
+        accept_skills: bool,
         #[arg(long)]
         commit: bool,
     },
@@ -397,7 +403,7 @@ pub enum Cmd {
         machine: bool,
     },
     /// Try a package or branch in a scratch worktree
-    #[command(override_usage = "dots try <name> [--from <ref>]")]
+    #[command(override_usage = "dots try <name> [--from <ref>] [--accept-skills]")]
     Try {
         name: String,
         /// A git ref to branch the trial from, or a source (`owner/repo`, an alias, a path):
@@ -407,6 +413,9 @@ pub enum Cmd {
         /// Accept the code review of a package from a source
         #[arg(long)]
         yes: bool,
+        /// Accept the agent skills of a package from a source (never answers any other question)
+        #[arg(long)]
+        accept_skills: bool,
         /// What to do with packages the old root installed and this one does not declare
         #[arg(long, value_name = "remove|keep|adopt")]
         packages: Option<String>,
@@ -502,7 +511,9 @@ pub enum Cmd {
         expect: Option<String>,
     },
     /// Install the dots skill for coding agents
-    #[command(override_usage = "dots skill install [<name>...] [--agent <id>...] | list")]
+    #[command(
+        override_usage = "dots skill install [<name>...] [--agent <id>...] | list | accept [<item>...] [--accept-skills] [--dry-run]"
+    )]
     Skill {
         #[command(subcommand)]
         action: SkillAction,
@@ -763,6 +774,21 @@ pub enum SkillAction {
     },
     /// List bundled skills and where they are installed
     List,
+    /// Accept held skills from followed sources (writes dots.lock, places nothing)
+    Accept {
+        /// A package, `<package>/<skill>`, optionally with `<alias>:` in front, or an item as
+        /// `dots status` prints it (default: every held skill)
+        #[arg(value_name = "item")]
+        items: Vec<String>,
+        /// Accept the skills shown without asking (never answers any other question)
+        #[arg(long)]
+        accept_skills: bool,
+        #[arg(long)]
+        dry_run: bool,
+        /// Does nothing: `--yes` never accepts a skill
+        #[arg(long, hide = true)]
+        yes: bool,
+    },
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug)]

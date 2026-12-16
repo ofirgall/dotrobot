@@ -34,14 +34,14 @@ Usage: dots remove <pkg> [--commit]
 
 Usage: dots migrate <pkg> --to <provider> [--from <provider>] [--yes]
 
-Usage: dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]
+Usage: dots add bundle|pkg <source>:<name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--accept-skills] [--exclude <pkg>...] [--commit]
        dots add bundle|pkg <name> [--copy] [--as <name>] [--category <path>] [--no-deps] [--dry-run] [--yes] [--exclude <pkg>...] [--commit]
 
 Usage: dots search <source> [<query>]
 
 Usage: dots sources [--refresh]
 
-Usage: dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--commit]
+Usage: dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--accept-skills] [--commit]
 
 Usage: dots eject <address> [--category <path>] [--dry-run] [--commit]
 
@@ -51,7 +51,7 @@ Usage: dots todo [--refresh] [show <id>|done <id> [--note <text>]|skip <id>|chec
 
 Usage: dots adopt <dst> [--layer <layer>] [--as-patch] [--machine]
 
-Usage: dots try <name> [--from <ref>]
+Usage: dots try <name> [--from <ref>] [--accept-skills]
 
 Usage: dots use <name|path|->
 
@@ -77,7 +77,7 @@ Usage: dots override list | edit <address> [--machine] | diff <address>
 
 Usage: dots edit <target> [--kind <kind>] [--machine] [--write --expect <sha|none>]
 
-Usage: dots skill install [<name>...] [--agent <id>...] | list
+Usage: dots skill install [<name>...] [--agent <id>...] | list | accept [<item>...] [--accept-skills] [--dry-run]
 
 Usage: dots lint
 

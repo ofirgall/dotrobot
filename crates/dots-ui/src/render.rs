@@ -76,7 +76,7 @@ fn diagnostic(kind: &str, tone: Tone, d: &Diagnostic, ui: &Ui) -> String {
     let mut s = format!(
         "{}: {}\n",
         paint(ui, Some(tone), false, false, &format!("{kind}[{}]", d.code)),
-        d.message
+        gutter(&dots_core::text::visible(&d.message))
     );
     for p in &d.provenance {
         s.push_str(&format!(
@@ -88,10 +88,22 @@ fn diagnostic(kind: &str, tone: Tone, d: &Diagnostic, ui: &Ui) -> String {
         s.push_str(&format!(
             "  {} {}\n",
             paint(ui, Some(Tone::Hint), false, false, arrow(ui.icons)),
-            paint(ui, Some(Tone::Hint), false, false, &d.hint)
+            paint(
+                ui,
+                Some(Tone::Hint),
+                false,
+                false,
+                &dots_core::text::visible(&d.hint)
+            )
         ));
     }
     s
+}
+
+/// Lines after the first start under the text, so a line a source wrote into a message cannot
+/// look like a line of the report.
+fn gutter(text: &str) -> String {
+    text.replace('\n', "\n    | ")
 }
 
 fn location(p: &Provenance) -> String {
@@ -132,7 +144,7 @@ impl<'a> Blocks<'a> {
             .iter()
             .any(|b| matches!(b, Block::Headline { .. }));
         if !has_headline_block && let Some(h) = &report.headline {
-            out.push_str(h);
+            out.push_str(&dots_core::text::visible(h));
             out.push('\n');
             if !report.blocks.is_empty() {
                 out.push('\n');
@@ -163,7 +175,9 @@ impl<'a> Blocks<'a> {
     }
 
     fn block(&self, b: &Block) -> String {
-        match b {
+        // Text from a source repo must not act on the terminal (`Block::visible`).
+        let cleaned = b.visible();
+        match &cleaned {
             Block::Context { title, parts } => self.context(title, parts),
             Block::Headline { tone, text } => self.headline(*tone, text),
             Block::Section(s) => self.section(s),

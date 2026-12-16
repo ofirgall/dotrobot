@@ -240,6 +240,8 @@ fn positional_kind(path: &str, idx: usize, prior: &[String]) -> Kind {
             Kind::Packages
         }
         ("outdated" | "upgrade", _) => Kind::Packages,
+        // A package is one of the forms of a skill item (`app`, `app/fork-msg`).
+        ("skill accept", _) => Kind::Packages,
         ("remove", 0) => Kind::RemoveFirst,
         ("remove", 1) => match prior.first().map(String::as_str) {
             Some("bundle") => Kind::Bundles,

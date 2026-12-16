@@ -303,6 +303,16 @@ fn split_frontmatter(t: &str) -> (Option<&str>, &str) {
     (None, t)
 }
 
+/// The frontmatter of a markdown text as a JSON object; `None` when there is none, or when it is
+/// not a YAML mapping. For showing what a rendered `SKILL.md` will say.
+pub fn markdown_frontmatter(text: &str) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let (front, _) = split_frontmatter(text);
+    match serde_yaml_ng::from_str::<serde_json::Value>(front?).ok()? {
+        serde_json::Value::Object(m) => Some(m),
+        _ => None,
+    }
+}
+
 /// Combine a file's layers into its final text, header included.
 pub fn render_layers(file: &ResolvedFile, ctx: &FilesCtx) -> Result<String, Diagnostic> {
     if !file.extras.parts.is_empty() {
@@ -453,6 +463,26 @@ fn text_concat(layers: &[Loaded], file: &ResolvedFile) -> String {
     out
 }
 
+/// The edits of the frontmatter overrides that matched nothing, as one `stale-override`.
+fn stale_frontmatter(file: &ResolvedFile, misses: &[crate::frontmatter::Miss]) -> Diagnostic {
+    fn layer(m: &crate::frontmatter::Miss) -> &str {
+        m.layer.as_deref().unwrap_or("an override")
+    }
+    let what: Vec<String> = misses
+        .iter()
+        .map(|m| match &m.item {
+            Some(i) => format!("frontmatter {}: remove {i} ({})", m.key, layer(m)),
+            None => format!("frontmatter {}: remove the key ({})", m.key, layer(m)),
+        })
+        .collect();
+    let mut d = Diagnostic::from_code("stale-override", &[("address", &what.join("; "))]);
+    d.hint = format!(
+        "`{}` has no such entry any more; update or remove the edit. The file was left as it is.",
+        file.dst.display()
+    );
+    d
+}
+
 fn markdown(
     layers: &[Loaded],
     strat: &Strategies,
@@ -481,7 +511,10 @@ fn markdown(
     let overridden = !file.extras.frontmatter.is_empty();
     if overridden {
         let mut base = strip_deletes(fm.take().unwrap_or(Node::Table(Default::default())));
-        crate::frontmatter::apply(&mut base, &file.extras.frontmatter);
+        let misses = crate::frontmatter::apply(&mut base, &file.extras.frontmatter);
+        if !misses.is_empty() {
+            return Err(stale_frontmatter(file, &misses));
+        }
         fm = Some(base);
     }
     if !patches.is_empty() {

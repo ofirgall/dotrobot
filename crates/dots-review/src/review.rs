@@ -10,7 +10,9 @@ use serde_json::{Value, json};
 
 use crate::diff::{self, DiffLine};
 use crate::items::DenyScope;
-use crate::items::{CodeItem, Files, PluginManifests, UnreadPlugin, collect, expand, hash};
+use crate::items::{
+    AgentFiles, CodeItem, Files, PluginManifests, UnreadPlugin, collect, expand, hash,
+};
 use crate::policy::{Policy, Scripts, Trust};
 use crate::record::{RecordedItem, ReviewRecord};
 
@@ -145,6 +147,9 @@ pub struct Input<'a> {
     /// Reads plugin manifests (`review = { manifest, commands }`); without it a plugin's
     /// commands are listed as unread and the review is incomplete.
     pub plugins: Option<&'a dyn PluginManifests>,
+    /// Tells which followed files go into an agent's config directory; without it none is
+    /// listed as `agent-config`.
+    pub agents: Option<&'a dyn AgentFiles>,
 }
 
 /// Review `input.selection` at `input.resolved`, against what `record` says was reviewed.
@@ -159,7 +164,7 @@ pub fn review(input: &Input<'_>, record: Option<&ReviewRecord>) -> Result<Review
         &input.selection.bundles,
         &input.selection.packages,
     );
-    let collected = collect(input.repo, &packages, &files, input.plugins);
+    let collected = collect(input.repo, &packages, &files, input.plugins, input.agents);
     let mut review = Review::build(
         input.resolved.source.canonical(),
         input.resolved.commit.clone(),
@@ -202,7 +207,7 @@ fn old_texts(
     };
     // The package set at the old revision: the same names (a package that did not exist then
     // has no old code).
-    let collected = collect(&repo.repo, packages, &files, input.plugins);
+    let collected = collect(&repo.repo, packages, &files, input.plugins, input.agents);
     collected
         .items
         .into_iter()
@@ -408,9 +413,9 @@ impl Review {
         let it = &item.item;
         let mut s = format!(
             "# {}  ({}, {}, {} line{})\n",
-            it.path,
+            vis(&it.path),
             it.kind.word(),
-            it.label,
+            vis(&it.label),
             it.lines,
             if it.lines == 1 { "" } else { "s" }
         );
@@ -437,7 +442,8 @@ impl Review {
         if !s.ends_with('\n') {
             s.push('\n');
         }
-        s
+        // The source wrote these bytes: a terminal must not act on them.
+        dots_core::text::visible(&s).into_owned()
     }
 
     /// The review as presentation blocks: a summary headline, one row per piece of code
@@ -511,10 +517,10 @@ impl Review {
             };
             let mut row = Row::named(
                 lead,
-                Cell::accent(format!("[{n}] {}", i.item.display_name())),
+                Cell::accent(vis(&format!("[{n}] {}", i.item.display_name()))),
             )
             .cell(Cell::muted(i.item.kind.word()))
-            .cell(Cell::path(i.item.path.clone()))
+            .cell(Cell::path(vis(&i.item.path)))
             .cell(Cell::new(lines, Style::Plain));
             if i.blocked {
                 row = row.hint("`scripts = \"allow\"` on the upstream lets it run");
@@ -523,9 +529,9 @@ impl Review {
         }
         for r in &self.removed {
             table.push(
-                Row::named(Marker::Remove, Cell::muted(r.key.clone()))
-                    .cell(Cell::muted(r.item.kind.clone()))
-                    .cell(Cell::path(r.item.path.clone()))
+                Row::named(Marker::Remove, Cell::muted(vis(&r.key)))
+                    .cell(Cell::muted(vis(&r.item.kind)))
+                    .cell(Cell::path(vis(&r.item.path)))
                     .cell(Cell::muted("removed")),
             );
         }
@@ -533,8 +539,47 @@ impl Review {
         let mut section = Section::new(&title);
         if !table.rows.is_empty() {
             section = section.block(Block::Table(table));
+            // The table is cut to the width of the terminal; this is every name in full.
+            let full: Vec<String> = self
+                .items
+                .iter()
+                .filter(|i| i.blocked || i.change != Change::Unchanged)
+                .map(|i| {
+                    let n = numbers.get(i.item.key.as_str()).copied().unwrap_or(0);
+                    format!(
+                        "[{n}] {}  {}  {}  {}",
+                        i.item.display_name(),
+                        i.item.kind.word(),
+                        i.item.path,
+                        lines_word(i.item.lines)
+                    )
+                })
+                .collect();
+            section = section.block(Block::Code {
+                title: Some("in full".to_string()),
+                lines: full,
+            });
         }
         let mut out = vec![Block::Section(section)];
+        // Characters nobody can see, or that a terminal acts on, in what is to be read.
+        let hidden: Vec<String> = self
+            .items
+            .iter()
+            .filter(|i| i.blocked || i.change != Change::Unchanged)
+            .flat_map(|i| {
+                let n = numbers.get(i.item.key.as_str()).copied().unwrap_or(0);
+                i.item
+                    .hidden
+                    .iter()
+                    .map(move |h| format!("[{n}] {}: {}", i.item.display_name(), h.describe()))
+            })
+            .collect();
+        if !hidden.is_empty() {
+            out.push(Block::Callout(format!(
+                "HIDDEN CHARACTERS, a reader cannot see them (open the file with `v`, they are shown escaped): {}",
+                hidden.join("; ")
+            )));
+        }
         if unchanged > 0 {
             out.push(Block::Collapsed {
                 state: State::Ok,
@@ -548,7 +593,9 @@ impl Review {
         for u in &self.unread {
             out.push(Block::Callout(format!(
                 "the plugin manifest of `{}` ({}) was not read: {}",
-                u.package, u.provider, u.reason
+                vis(&u.package),
+                vis(&u.provider),
+                vis(&u.reason)
             )));
         }
         if self.needs_confirmation() {
@@ -556,11 +603,22 @@ impl Review {
                 "scripts, hooks and checks run as you and are not sandboxed".to_string(),
             ));
         }
+        if self.to_confirm().any(|i| {
+            matches!(
+                i.item.kind,
+                crate::items::CodeKind::AgentConfig | crate::items::CodeKind::Plugin
+            )
+        }) {
+            out.push(Block::Callout(
+                "agent files and plugins change what your coding agents are told and may do"
+                    .to_string(),
+            ));
+        }
         if self.items.is_empty() && self.removed.is_empty() {
             out.clear();
             out.push(Block::Headline {
                 tone: Tone::Ok,
-                text: "No scripts, hooks, checks or skills to review".to_string(),
+                text: "No scripts, hooks, checks or agent files to review".to_string(),
             });
         }
         out
@@ -605,6 +663,9 @@ impl Review {
                     })).collect::<Vec<_>>()),
                     "text": text,
                     "truncated": truncated,
+                    "hidden": i.item.hidden.iter().map(|h| json!({
+                        "place": h.place, "line": h.line, "count": h.count, "chars": h.chars,
+                    })).collect::<Vec<_>>(),
                 })
             })
             .collect();
@@ -650,6 +711,15 @@ impl Review {
             })).collect::<Vec<_>>(),
         })
     }
+}
+
+/// Text from the source, safe to print.
+fn vis(text: &str) -> String {
+    dots_core::text::visible_line(text).into_owned()
+}
+
+fn lines_word(n: usize) -> String {
+    format!("{n} line{}", if n == 1 { "" } else { "s" })
 }
 
 impl CodeItem {

@@ -51,6 +51,12 @@ replaced on update; review that diff, it is the record of the break.
   Today every command shares one `SCHEMA_VERSION`. Commands whose `data` is still an open
   object in the declared schema (stubs for v1.1 features) are frozen only at the envelope
   level (`schema`, `ok`, `data`, `warnings`, `errors`).
+- `dots.lock` holds `[[pkg]]`, `[[upstream]]`, `[[content]]` and `[[skill]]` rows. A `[[skill]]`
+  row (`item`, `sha256`, `rev`) is an acceptance of a followed skill; the hash is the SHA-256 of a
+  canonical JSON document that starts with a version tag (`dots-skill-v1`). A change of that
+  document bumps the tag, and a reader keeps verifying the old one. An older dots drops the rows
+  when it saves, which holds the skills (nothing is placed). New `--json` fields, all additive:
+  `held_skills` (`plan`, `apply`), `held` on `status` items, `skills_held` (`why`).
 - TOML files: the loader rejects unknown keys, so a new key is additive for the schema but old
   dots refuses a repo that uses it. Use `requires_dots` in `dots.toml` when a repo starts
   using a new key.

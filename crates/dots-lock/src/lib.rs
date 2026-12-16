@@ -1,9 +1,9 @@
 //! `dots.lock`: the committed record of resolved versions, revisions and content hashes per
 //! platform (ARCHITECTURE section 8.2, `specs/lockfile`).
 //!
-//! The file is TOML: `schema = 1` and three kinds of array-of-tables entries, `[[pkg]]`,
-//! `[[upstream]]` and `[[content]]`. Rendering is deterministic (fixed key order, rows sorted,
-//! one block per row), so locking the same resolution twice yields identical bytes and merges
+//! The file is TOML: `schema = 1` and four kinds of array-of-tables entries, `[[pkg]]`,
+//! `[[upstream]]`, `[[content]]` and `[[skill]]`. Rendering is deterministic (fixed key order,
+//! rows sorted, one block per row), so locking the same resolution twice yields identical bytes and merges
 //! between branches conflict rarely.
 //!
 //! Unknown keys on a row survive a read/write round trip (`extra`), which is how later
@@ -134,12 +134,35 @@ impl ContentRow {
     }
 }
 
+/// `[[skill]]`: a followed skill the user accepted. `item` is `<alias>:<package>/<skill>`,
+/// `sha256` the hash of the accepted content and `rev` the source revision it was accepted
+/// at (informational: it lets a pull find the accepted text for a diff).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillRow {
+    pub item: String,
+    pub sha256: String,
+    pub rev: String,
+    pub extra: Extra,
+}
+
+impl SkillRow {
+    pub fn new(item: &str, sha256: &str, rev: &str) -> Self {
+        SkillRow {
+            item: item.into(),
+            sha256: sha256.into(),
+            rev: rev.into(),
+            extra: Extra::new(),
+        }
+    }
+}
+
 /// The whole file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Lock {
     pub pkgs: Vec<PkgRow>,
     pub upstream: Vec<UpstreamRow>,
     pub content: Vec<ContentRow>,
+    pub skills: Vec<SkillRow>,
 }
 
 /// What [`Lock::upsert`] did.
@@ -192,10 +215,14 @@ impl Lock {
         self.upstream.sort_by(|a, b| a.alias.cmp(&b.alias));
         self.content
             .sort_by(|a, b| (&a.item, &a.rev).cmp(&(&b.item, &b.rev)));
+        self.skills.sort_by(|a, b| a.item.cmp(&b.item));
     }
 
     pub fn is_empty(&self) -> bool {
-        self.pkgs.is_empty() && self.upstream.is_empty() && self.content.is_empty()
+        self.pkgs.is_empty()
+            && self.upstream.is_empty()
+            && self.content.is_empty()
+            && self.skills.is_empty()
     }
 
     /// Deterministic text.
@@ -239,6 +266,15 @@ impl Lock {
             put_opt(&mut out, "sha256", &r.sha256);
             put_extra(&mut out, &r.extra);
         }
+        let mut ss: Vec<&SkillRow> = self.skills.iter().collect();
+        ss.sort_by(|a, b| a.item.cmp(&b.item));
+        for r in ss {
+            out.push_str("\n[[skill]]\n");
+            put(&mut out, "item", &r.item);
+            put(&mut out, "sha256", &r.sha256);
+            put(&mut out, "rev", &r.rev);
+            put_extra(&mut out, &r.extra);
+        }
         out
     }
 
@@ -271,6 +307,10 @@ impl Lock {
         for (i, t) in tables(&doc, "content").into_iter().enumerate() {
             lock.content
                 .push(content_row(t).map_err(|e| format!("[[content]] #{}: {e}", i + 1))?);
+        }
+        for (i, t) in tables(&doc, "skill").into_iter().enumerate() {
+            lock.skills
+                .push(skill_row(t).map_err(|e| format!("[[skill]] #{}: {e}", i + 1))?);
         }
         lock.normalize();
         Ok(lock)
@@ -348,6 +388,41 @@ impl Lock {
             Some(old) => *old = row,
             None => self.content.push(row),
         }
+    }
+
+    /// The acceptance row for `item` (`<alias>:<package>/<skill>`), when recorded.
+    pub fn skill_for(&self, item: &str) -> Option<&SkillRow> {
+        self.skills.iter().find(|s| s.item == item)
+    }
+
+    /// Record (or replace) a skill acceptance.
+    pub fn set_skill(&mut self, row: SkillRow) {
+        match self.skills.iter_mut().find(|s| s.item == row.item) {
+            Some(old) => *old = row,
+            None => self.skills.push(row),
+        }
+    }
+
+    pub fn remove_skill(&mut self, item: &str) -> bool {
+        let n = self.skills.len();
+        self.skills.retain(|s| s.item != item);
+        self.skills.len() != n
+    }
+
+    /// Remove every acceptance under `<alias>:<package>/`. Returns how many were removed.
+    pub fn remove_skills_of_package(&mut self, alias: &str, package: &str) -> usize {
+        let prefix = format!("{alias}:{package}/");
+        let n = self.skills.len();
+        self.skills.retain(|s| !s.item.starts_with(&prefix));
+        n - self.skills.len()
+    }
+
+    /// Remove every acceptance under `<alias>:`. Returns how many were removed.
+    pub fn remove_skills_of_alias(&mut self, alias: &str) -> usize {
+        let prefix = format!("{alias}:");
+        let n = self.skills.len();
+        self.skills.retain(|s| !s.item.starts_with(&prefix));
+        n - self.skills.len()
     }
 }
 
@@ -453,6 +528,15 @@ pub(crate) fn content_row(t: &toml_edit::Table) -> Result<ContentRow, String> {
     })
 }
 
+pub(crate) fn skill_row(t: &toml_edit::Table) -> Result<SkillRow, String> {
+    Ok(SkillRow {
+        item: need(t, "item")?,
+        sha256: need(t, "sha256")?,
+        rev: str_of(t, "rev")?.unwrap_or_default(),
+        extra: extras(t, &["item", "sha256", "rev"]),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,5 +598,68 @@ mod tests {
         assert!(Lock::parse("[[pkg]]\nname = \"a\"\n").is_err());
         let no_version = "schema = 1\n[[pkg]]\nname=\"a\"\nplatform=\"*\"\nprovider=\"cargo\"\n";
         assert!(Lock::parse(no_version).unwrap_err().contains("neither"));
+    }
+
+    const SKILLS: &str = "\
+# Generated by dots. Do not edit. One block per (package, platform-key).
+schema = 1
+
+[[skill]]
+item = \"friend:app/files:~/.claude/skills/x/SKILL.md\"
+sha256 = \"bb\"
+rev = \"r2\"
+future = 3
+
+[[skill]]
+item = \"friend:@s/p/a\"
+sha256 = \"aa\"
+rev = \"r1\"
+";
+
+    #[test]
+    fn skill_rows_roundtrip_sorted_and_keep_unknown_keys() {
+        let l = Lock::parse(SKILLS).unwrap();
+        assert_eq!(l.skills[0].item, "friend:@s/p/a");
+        assert_eq!(l.skills[1].extra["future"], "3");
+        let text = l.render();
+        assert_eq!(Lock::parse(&text).unwrap().render(), text);
+        // Sorted on render even when the file is written in another order.
+        assert!(text.find("@s/p/a").unwrap() < text.find("files:~").unwrap());
+        assert!(text.contains("future = 3\n"));
+        assert!(Lock::parse("schema = 1\n[[skill]]\nitem = \"a:b/c\"\n").is_err());
+    }
+
+    #[test]
+    fn package_operations_keep_skill_rows() {
+        let mut l = Lock::parse(SKILLS).unwrap();
+        l.upsert(row("bat", "p", "1.0"));
+        l.set_content(ContentRow::new("fetch:bat"));
+        l.upsert(row("bat", "p", "1.1"));
+        l.remove_pkg("bat", "p");
+        assert_eq!(l.skills.len(), 2);
+        assert_eq!(Lock::parse(&l.render()).unwrap().skills.len(), 2);
+        assert!(!l.is_empty());
+    }
+
+    #[test]
+    fn skill_set_lookup_and_removals() {
+        let mut l = Lock::default();
+        l.set_skill(SkillRow::new("friend:app/a", "h1", "r1"));
+        l.set_skill(SkillRow::new("friend:app/b", "h2", "r1"));
+        l.set_skill(SkillRow::new("friend:app2/a", "h3", "r1"));
+        l.set_skill(SkillRow::new("friend:@s/p/a", "h4", "r1"));
+        l.set_skill(SkillRow::new("other:app/a", "h5", "r1"));
+        l.set_skill(SkillRow::new("friend:app/a", "h6", "r2"));
+        assert_eq!(l.skills.len(), 5);
+        assert_eq!(l.skill_for("friend:app/a").unwrap().sha256, "h6");
+        assert!(l.skill_for("friend:app/zz").is_none());
+        assert!(l.remove_skill("friend:app/b"));
+        assert!(!l.remove_skill("friend:app/b"));
+        assert_eq!(l.remove_skills_of_package("friend", "app"), 1);
+        assert!(l.skill_for("friend:app2/a").is_some());
+        assert_eq!(l.remove_skills_of_package("friend", "@s/p"), 1);
+        assert_eq!(l.remove_skills_of_alias("friend"), 1);
+        assert_eq!(l.skills.len(), 1);
+        assert!(l.skill_for("other:app/a").is_some());
     }
 }

@@ -571,7 +571,7 @@ in `errors[]` (`source-invalid`, `source-unreachable`, `source-not-cached`, `ref
 ## `dots add`: follow or copy
 
 ```
-dots add bundle|pkg <source>:<name> [--copy] [--category <path>] [--as <name>] [--exclude <pkg>]... [--dry-run] [--yes] [--commit]
+dots add bundle|pkg <source>:<name> [--copy] [--category <path>] [--as <name>] [--exclude <pkg>]... [--dry-run] [--yes] [--accept-skills] [--commit]
 dots add bundle <name>                       # turn on one of your own bundles on this machine
 ```
 
@@ -582,6 +582,13 @@ spelled out, so `dots add pkg` looks only at packages: a name that is a bundle t
 `add-wrong-kind` and the command to run instead. `add bundle <name>` with no source adds one of
 your own bundles to this machine's `machine.toml` (after the same preview). `--no-deps` is only
 available with `--copy`.
+
+Agent skills in the source are a separate question, asked after the one about code (see
+[Skills from a followed source](#skills-from-a-followed-source)). `--yes` never accepts a skill;
+`--accept-skills` accepts the ones the run shows and answers nothing else. Without either, a
+followed package is added and its skills are held, with a warning that names `dots skill accept`.
+`--copy` is stricter: the copy is yours afterwards and nothing checks it, so a skill that is not
+accepted stops `--copy` with `skill-not-accepted` and nothing is written.
 
 **Follow** (the default) writes an `[[upstream]]` entry to `dots.toml` and pins the rev in
 `dots.lock`. No files are copied into your repo.
@@ -751,7 +758,7 @@ always wins), so it is cheap enough for the TUI to run. A source it cannot read 
 `unreachable`, a failed fetch) is a state of that entry, not a failure of the command. For each
 followed source it also says what a pull to the head would stop on (`pull_blockers`).
 
-`dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--commit]` updates what you follow or
+`dots pull [<source|item>] [--dry-run] [--to <rev>] [--yes] [--accept-skills] [--commit]` updates what you follow or
 copied. The target is an alias, a source address, a copied item (`ghostty`, `pkg:ghostty`), or a
 followed item (`<alias>:<name>` or its bare name); with none, every source is pulled, and a source
 that cannot be reached is reported (`source-unreachable`, `source-not-cached`) while the others
@@ -797,7 +804,8 @@ up-to-date|blocked|unreachable|not-cached|error`, `items`, `blockers`, `review`)
 ## `dots eject` and `dots uneject`
 
 `dots eject <address> [--category <path>] [--dry-run] [--commit]` turns a followed package or bundle into a copy of
-your own. The address is `pkg:<name>`, `bundle:<name>`, `<alias>:<name>` or a bare name. It writes
+your own. A package with a held skill is refused (`skill-not-accepted`), since the copy would be
+placed without anyone having read it; accept the skill first. The address is `pkg:<name>`, `bundle:<name>`, `<alias>:<name>` or a bare name. It writes
 `packages/<category>/<key>/` (or `bundles/<category>/<key>.toml`; the category is `flat` unless `--category <path>` is given, and an item already in the repo keeps its place) with the source's files at the pinned rev and the
 effective definition: the source's file, its committed `overrides/`, your `--as` rename and this
 repo's `overrides/` of the item folded in (`platform` tables stay as tables). `[origin]` records
@@ -856,8 +864,20 @@ What is listed, with its file, kind, line count and content hash:
 | `env-source` | `[env] source`: scripts your shell will source |
 | `render` | an executable layer or source of a `render` file (it runs when rendered) |
 | `bin` | scripts the package deploys (`bin/`, `hooks/`, `scripts/`, shell files, executables) |
-| `skill` | every file of an agent skill |
 | `service` | a service unit file |
+| `agent-config` | the content of a followed file whose destination, on any platform, is inside an agent's config directory (`~/.claude/CLAUDE.md`, `settings.json`, hooks, commands, agents; `~/.codex`, `~/.pi/agent`, agents `dots.toml` adds) |
+| `plugin` | a `claude-plugin` package: the plugin, its marketplace and where that comes from (also in `[platform.*]` tables). A change to any of them changes the item. The plugin brings code of its own that dots does not see |
+| `skill` | no longer listed here: agent skills are asked about on their own, see below. The word stays so an older review record still reads |
+
+Characters a reader cannot see in an item's text, path or label (zero-width, tags, controls;
+ordinary emoji are left out) are named in a `HIDDEN CHARACTERS` warning with file, line and
+count, and in `hidden[]` of the item in `--json`. The table is cut to the terminal's width, so
+the review also lists every row in full, one line each.
+
+`agent-config` and `plugin` need the ordinary confirmation below, and `scripts = "deny"` does not
+drop them (they are listed, never blocked). A followed file into an agent's skills directory is a
+skill (below), not `agent-config`. The files of a `render` entry are shown as the source wrote them,
+before directives run.
 
 Rows are numbered; in the prompt `v` (or `v 2`) opens that script in the pager (`ui.toml`
 `pager`; inline in the Plain tier) and the question comes back. New and changed code is listed
@@ -883,13 +903,14 @@ alias   = "friend"
 url     = "github:friend/dotfiles"
 trust   = "review"   # review (default) | trusted: list the code, ask nothing
 scripts = "deny"     # allow (default) | deny
+skills  = "deny"     # ask (default) | deny: see "Skills from a followed source"
 ```
 
 `scripts = "deny"` keeps off the machine: packages that use a `script` provider, a `fetch`, a
 declarative provider the source defines (unless it has `review`, below), or a plugin whose manifest
 lists a command; and drops hooks, manual-action checks, env sources and render-time executables.
-Those items show `blocked-by-policy` in `status`. Skills, deployed scripts (`bin`) and service units
-are still reviewed, never blocked. A plugin provider with `review = { manifest, commands }` is
+Those items show `blocked-by-policy` in `status`. Deployed scripts (`bin`) and service units are
+still reviewed, never blocked. Skills have a policy of their own, `skills`, below. A plugin provider with `review = { manifest, commands }` is
 refused only when its manifest lists a command (`scripts-denied`).
 
 ### JSON
@@ -922,6 +943,149 @@ true when `text` was cut at 256 KiB. `complete` is false when a plugin manifest 
 (`unread_plugins`, warning `review-plugin-unreadable`): the commands of that plugin are not in the
 review.
 
+## Skills from a followed source
+
+A skill from somebody else's repo reaches your agents only after you accepted its exact content.
+Until then it is **held**: not placed, while the rest of its package installs as usual. Skills in
+your own repo, and skills of a `--copy` copy, are yours and need nothing.
+
+What is held, one item each:
+
+- every `[[skills]]` entry and `agent-skill` table of a followed package, also when it is declared
+  only in a `[platform.*]` table, behind a `when` that is false here, or for an agent you do not
+  have: `friend:app/fork-msg` (`<alias>:<package>/<skill>`);
+- every followed `[[files]]` entry, of any mode, whose destination on any platform is inside,
+  equal to or a parent of an agent's skills directory (`~/.claude/skills`, `~/.codex/skills`,
+  `~/.pi/agent/skills`, the agents `dots.toml` adds, `$CLAUDE_CONFIG_DIR/skills`):
+  `friend:app/files:~/.claude/skills/x/SKILL.md`. A destination dots cannot expand counts as
+  reaching.
+
+The acceptance is a `[[skill]]` row in `dots.lock` with the SHA-256 of the content: every file of
+the skill (path, executable bit, bytes) and everything the source declares about it (frontmatter,
+agents, `when` and every platform table, with the source's own committed overrides). Because it
+sits in the lock, it serves every machine; nothing about your home, your overrides or your patches
+is in it, so adding an override does not ask again, and a commit that does not touch the skill does
+not either. An override that points a skill (`src`) or a file (`src`, `layers`) at other content of
+the package is the exception: that content was not accepted, so it is held until it is.
+
+Every command that places files obeys it (`plan`, `apply`, `status`, `verify`, previews, `dots use`,
+`dots try`, the watcher), also `dots apply <pkg>`. A copy that dots placed earlier and that lost its
+acceptance is removed by the next `apply`; the plan shows the removal first, and accepting it again
+brings it back. A held skill claims nothing, so a stranger's unaccepted `commit` does not conflict
+with your own `commit`.
+
+| reason | meaning | in `status` |
+|---|---|---|
+| `not-accepted` | no row in `dots.lock`, or its content could not be read | needs attention |
+| `changed` | there is a row, for other content | needs attention |
+| `blocked-by-policy` | `skills = "deny"` on the `[[upstream]]` | listed, no attention |
+
+`skills = "deny"` keeps every skill of that source off the machine, whatever was accepted, and
+asks nothing. The default is `skills = "ask"`; another value is `upstream-policy-invalid`.
+
+### The question
+
+`dots add`, `dots pull` and `dots try` ask about the skills of a source after the question about
+code, in a question of its own that defaults to no. For each skill it shows:
+
+- the source, and the agents and directories it goes to on this machine;
+- the frontmatter as it will be installed (the package's and platform tables' edits and your own
+  overrides applied), with the keys that `SKILL.md` itself does not have marked;
+- every file with its line count and executable mark (`v 2` opens file 2 in the pager);
+- what the source declares for other platforms;
+- whether it would replace something already in that directory that dots does not own (that is
+  backed up first);
+- for a skill that renders, that it depends on more of the package than its own files;
+- on a pull, a skill you accepted that changed: the diff from the accepted text, read again from
+  the source at the revision you accepted it at, and only used when it hashes to the recorded
+  value (else the whole text).
+
+Text from the source is shown with every character a reader cannot see written out: controls
+(`\x1b`), zero-width and joiner characters, the byte order mark, bidirectional overrides,
+variation selectors and the Unicode tag block (a model reads those, a person does not). A
+skill that has any gets a prominent `HIDDEN CHARACTERS` warning naming the file, the line and
+how many (also for a file name, the declaration and the frontmatter); an ordinary emoji, a
+leading byte order mark and a variation selector or joiner inside an emoji are not a finding.
+Nothing that is being accepted is shortened: frontmatter values, lists (one item per line),
+declarations and file names are printed in full, never cut to the width of the terminal. A
+value of several lines keeps every line under its key behind a `| ` gutter, and a newline or tab
+in a name, path or item is written `\n`, `\t`, so a source cannot start a line that looks like
+a row or the prompt. A file that is not text, or larger than 256 KiB, says so. A skill that cannot be read completely, or that `skills =
+"deny"` keeps off, is listed and never asked; no answer and no flag accepts it.
+
+| command | skill not accepted |
+|---|---|
+| `add`, `try`, `skill accept` | held, with warning `skill-held` naming `dots skill accept <item>` |
+| `pull` | a new skill is held and the pull goes on; so does one that was held before the pull and still is. A skill you accepted that the pull would change stops the pull: `skill-not-accepted`, exit 1, `dots.lock` untouched |
+| `add --copy`, `pull` of a copy | any new or changed skill stops it with `skill-not-accepted`, nothing written; no `[[skill]]` row is written, a copy is yours |
+| `eject` | refused with `skill-not-accepted` while one of its skills is held (also `--dry-run`); a denied one is refused naming the policy |
+
+A pull asks nothing about a skill it does not touch and does not rewrite its row. Rows of skills
+that left the source (also ones that reach you through the source's own upstream, which have no
+`[[content]]` row) are removed with the pull. `dots uneject` records an acceptance for each
+skill of the copy that is exactly what the copy has, and for no other.
+
+`--yes` and `trust = "trusted"` never accept a skill. `--accept-skills` accepts exactly the
+skills that run shows; with `--json` the same run lists each skill first. Read, then accept:
+
+```
+dots add pkg friend/dots:app --dry-run --json     # data.skills[]: hash, frontmatter, files with text
+dots add pkg friend/dots:app --yes --accept-skills
+```
+
+The flag answers nothing else: with code to review and no `--yes` or terminal the command still
+fails with `review-required`.
+
+### `dots skill accept`
+
+```
+dots skill accept [<item>...] [--accept-skills] [--dry-run]
+```
+
+Shows held skills and, when you accept, writes their `[[skill]]` rows to `dots.lock` (one row per
+item, replacing an older one). It places nothing: run `dots apply` next. `<item>` is a package
+(`app`), `<package>/<skill>`, either with `<alias>:` in front, or the exact item `status` and
+`plan` print (it can hold `files:~/...`). With no item, every held skill is shown. Without a
+terminal it fails with `skill-not-accepted` unless `--accept-skills` is given, with or without
+`--yes` (which never accepts a skill). An item that is not held is `skill-unknown`, listing the
+held ones; naming a skill of a `skills = "deny"` source fails naming the policy. `--dry-run`
+shows what would be asked and writes nothing.
+
+The commands dots prints are quoted for a shell (`'friend:app/files:~/.claude/skills/x/SKILL.md'`).
+
+### JSON
+
+`add`, `pull` and `try` carry `data.skills[]`, and `skill accept` carries `data.skills[]` next to
+`accepted[]`, `held[]` and `files`. Each skill is `{ item, kind, source, package, name, rev,
+sha256, detail, agents[], frontmatter, frontmatter_outside[], files[] (path, exec, sha256, bytes,
+lines, text, truncated), platforms, renders, replaces[], hidden[] (place, line, count, chars),
+change (new|changed|unchanged), accepted, reason, diff }`. `hidden` is empty for a skill with
+nothing invisible in it; read a skill that has any before you accept it. `sha256` is the hash that accepting records. `reason` says why it is not accepted
+(`dry-run`, `no-terminal`, `declined`, `not-accepted`, `blocked-by-policy`, `unreadable`). With
+`--dry-run` nothing is written, so read the skills before passing `--accept-skills`.
+
+### What this does not stop
+
+A script or hook you accepted in the code review runs as you and can write a skill, or edit any
+file, itself. Skills from a source are checked; the code you let run is not sandboxed. The same
+goes for what a Claude plugin installs once you accept it.
+
+`plan`, `apply`, `status` and `why` list each held skill with its source, the reason and
+`dots skill accept <item>`. `apply` exits 0 for held skills alone and warns `skill-held`; `status`
+exits 2, like for any other thing that needs attention. In `--json`:
+
+- `plan` and `apply`: `data.held_skills[]`;
+- `status`: a files-area item (`mode` `skill`) with a `held` object;
+- `why <pkg>`: `data.skills_held[]`.
+
+Each is `{ item, kind (skill|files), source, package, name, reason, detail, sha256,
+accepted_sha256, accept }`. `sha256` is the hash that accepting records and `detail` says why a
+skill could not be read; both are additive fields. The executable bit is the one of the
+source's git tree, the same on every OS. A skill or file that renders (directives such as
+`dots:include` or `@dots(setting.x)@`, a template, `[[files.set]]`) is also tied to the rest of its
+package and to the source's settings: a change of an included file or of a setting's default asks
+again. A plain skill is not asked again for those.
+
 ## Integrity of followed content and author pins
 
 `dots verify` and `dots apply` check what a source brought in:
@@ -953,6 +1117,7 @@ When `--from` is not a ref of your repo but a source (an `[[upstream]]` alias, `
 (`try/<name>`) gets the `[[upstream]]` entry, `import = ["pkg:<name>"]` and the lock pin,
 committed on its branch, and becomes the active root. Your main repo is untouched; `dots use
 main` returns. The code review and confirmation are `dots add`'s (`--yes` accepts; with no
-terminal and no `--yes` the trial is not created). If `add` fails, the worktree and branch are
+terminal and no `--yes` the trial is not created). So is the question about skills:
+`--accept-skills` accepts them in the trial, and without it they are held there (`data.skills[]`). If `add` fails, the worktree and branch are
 removed again. The switch places the package's files; `dots apply` installs it. `--json` has
 `trial.source` (the `add` source object), `null` for a ref trial. A name that is also a ref wins.

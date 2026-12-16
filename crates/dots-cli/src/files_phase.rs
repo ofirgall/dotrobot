@@ -244,9 +244,13 @@ impl RepoFiles<'_> {
 
     /// The errors rendering the files of `packages` raises (`patch-does-not-apply` and the like):
     /// what `dots pull` checks before it moves a pin. Nothing is written.
+    ///
+    /// Skills that are held (not accepted yet) are rendered too: whether an override or a patch
+    /// still fits the content is a fact about the content, and asking for acceptance is
+    /// another step.
     pub fn render_failures(&self, packages: &[String], dirs: &Dirs) -> Vec<Diagnostic> {
         let ctx = self.base_ctx(&dirs.home, &dirs.state, "pull");
-        let (steps, _) = self.desired(packages, &ctx);
+        let (steps, _) = self.desired_with(packages, &ctx, false);
         steps.into_iter().filter_map(|s| s.error).collect()
     }
 
@@ -254,8 +258,27 @@ impl RepoFiles<'_> {
     /// plus the entries that could not be, plus the built-in watcher's unit (an owned `copy`
     /// of package `@dots`) while a desired file has `poke`. `apply`, `plan` and `status` all
     /// go through this.
+    ///
+    /// Entries of a followed skill that is not accepted are dropped and returned as `held`
+    /// (`skill_units`): they are no longer desired, so an installed copy goes through the
+    /// ordinary removal path.
     pub fn resolved_files(&self, packages: &[String], ctx: &FilesCtx) -> ResolvedFiles<'_> {
-        let mut out = self.resolve_packages(packages, ctx);
+        self.resolved_files_with(packages, ctx, true)
+    }
+
+    /// The files of `packages` as [`Self::resolved_files`], held skills included: what they
+    /// would place, for showing it before it is accepted. Nothing is placed from this.
+    pub fn ungated_files(&self, packages: &[String], ctx: &FilesCtx) -> ResolvedFiles<'_> {
+        self.resolve_packages(packages, ctx, false)
+    }
+
+    fn resolved_files_with(
+        &self,
+        packages: &[String],
+        ctx: &FilesCtx,
+        gated: bool,
+    ) -> ResolvedFiles<'_> {
+        let mut out = self.resolve_packages(packages, ctx, gated);
         match self.watcher_unit(packages, &out.files, ctx) {
             Ok(Some(f)) => out.files.push(f),
             Ok(None) => {}
@@ -298,7 +321,7 @@ impl RepoFiles<'_> {
             .collect();
         !others.is_empty()
             && self
-                .resolve_packages(&others, ctx)
+                .resolve_packages(&others, ctx, true)
                 .files
                 .iter()
                 .any(|f| f.poke)
@@ -354,8 +377,38 @@ impl RepoFiles<'_> {
         }))
     }
 
-    /// [`Self::resolved_files`] without the built-in watcher unit.
-    fn resolve_packages(&self, packages: &[String], ctx: &FilesCtx) -> ResolvedFiles<'_> {
+    /// The files context of `name`'s entries: the provider's variables (`{plugin_config}`)
+    /// filled in when it has any.
+    fn package_ctx<'c>(&self, name: &str, ctx: &'c FilesCtx) -> Cow<'c, FilesCtx> {
+        match self.resolution.get(name).and_then(|r| r.chosen_provider()) {
+            Some(choice) => {
+                let vars = crate::providers::provider_vars(
+                    &self.rc.repo,
+                    name,
+                    &choice.id,
+                    &self.rc.m.facts,
+                    &ctx.home,
+                );
+                if vars.is_empty() {
+                    Cow::Borrowed(ctx)
+                } else {
+                    let mut c = ctx.clone();
+                    c.vars.extend(vars);
+                    Cow::Owned(c)
+                }
+            }
+            None => Cow::Borrowed(ctx),
+        }
+    }
+
+    /// [`Self::resolved_files`] without the built-in watcher unit. `gated` is false for the
+    /// questions that look at content whether or not it may be placed.
+    fn resolve_packages(
+        &self,
+        packages: &[String],
+        ctx: &FilesCtx,
+        gated: bool,
+    ) -> ResolvedFiles<'_> {
         let settings = crate::config_cmd::settings_for(self.rc);
         let mut out = ResolvedFiles::default();
         // A file several packages contribute to (`mode = "fragment"`) is assembled from every
@@ -368,33 +421,71 @@ impl RepoFiles<'_> {
                 !packages.contains(*n) && self.resolution.get(n).is_some_and(|p| p.is_active())
             })
             .collect();
+        // The units of every followed package (`skill_units`): what it may place is decided
+        // there, from its own definition at the pin and the acceptances of the lock.
+        let env = crate::skill_units::Env {
+            dirs: self.dirs,
+            rc: self.rc,
+            resolution: Some(self.resolution),
+        };
+        let mut gates: std::collections::BTreeMap<String, crate::skill_units::PackageUnits> =
+            Default::default();
+        if gated {
+            for name in packages.iter().chain(outside.iter().copied()) {
+                let Some(pkg) = self.rc.repo.packages.get(name) else {
+                    continue;
+                };
+                if pkg.followed.is_none() {
+                    continue;
+                }
+                let pctx = self.package_ctx(name, ctx);
+                let unit = crate::services_phase::unit_entry(self.rc, self.resolution, name);
+                let entries: Vec<&dots_model::FileEntry> =
+                    pkg.files.iter().chain(unit.as_ref()).collect();
+                if let Some(g) =
+                    crate::skill_units::PackageUnits::build(&env, name, pkg, &entries, &pctx, false)
+                {
+                    gates.insert(name.clone(), g);
+                }
+            }
+        }
+        // Who places which skill where, over every active package (in this run or not): two
+        // declarations of one skill for one agent place neither. A held skill claims nothing.
+        let mut claims = crate::agent_skill::SkillClaims::default();
+        for name in packages.iter().chain(outside.iter().copied()) {
+            let Some(pkg) = self.rc.repo.packages.get(name) else {
+                continue;
+            };
+            if pkg.skills.is_empty() && !pkg.providers.contains_key("agent-skill") {
+                continue;
+            }
+            let lookup = settings.lookup(name);
+            let when = self.when_with(&lookup);
+            let places: Vec<_> = self
+                .skill_places(
+                    name,
+                    pkg,
+                    ctx,
+                    &when,
+                    &mut crate::agent_skill::Gate {
+                        units: gates.get(name),
+                        held: &mut Vec::new(),
+                    },
+                )
+                .into_iter()
+                .filter_map(Result::ok)
+                .collect();
+            claims.add(name, &places, &ctx.home);
+        }
         let scoped = packages.iter().map(|n| (n, true));
         for (name, in_scope) in scoped.chain(outside.into_iter().map(|n| (n, false))) {
             let Some(pkg) = self.rc.repo.packages.get(name) else {
                 continue;
             };
             // Variables the package's provider fills for its `dst`s (`{plugin_config}`).
-            let provider_ctx;
-            let ctx = match self.resolution.get(name).and_then(|r| r.chosen_provider()) {
-                Some(choice) => {
-                    let vars = crate::providers::provider_vars(
-                        &self.rc.repo,
-                        name,
-                        &choice.id,
-                        &self.rc.m.facts,
-                        &ctx.home,
-                    );
-                    if vars.is_empty() {
-                        ctx
-                    } else {
-                        let mut c = ctx.clone();
-                        c.vars.extend(vars);
-                        provider_ctx = c;
-                        &provider_ctx
-                    }
-                }
-                None => ctx,
-            };
+            let provider_ctx = self.package_ctx(name, ctx);
+            let ctx: &FilesCtx = &provider_ctx;
+            let gate = gates.get(name);
             let lookup = settings.lookup(name);
             let when = self.when_with(&lookup);
             // A required setting without a value blocks this package's files, and only its.
@@ -404,8 +495,8 @@ impl RepoFiles<'_> {
                 .map(|s| Diagnostic::from_code("setting-required", &[("setting", &s.id())]));
             // A service's `unit` is one more owned file: linked into the manager's unit dir.
             let unit = crate::services_phase::unit_entry(self.rc, self.resolution, name);
-            // Entries of an agent skill (see `agent_skill`) carry `Some(frontmatter overrides)`
-            // on its SKILL.md and `Some(None)` on its other files.
+            // Entries of a skill (see `agent_skill`) carry `Some(frontmatter overrides)` on its
+            // SKILL.md and `Some(None)` on its other files.
             let mut entries: Vec<(Cow<dots_model::FileEntry>, Option<Option<_>>)> = pkg
                 .files
                 .iter()
@@ -414,25 +505,46 @@ impl RepoFiles<'_> {
                 .map(|e| (e, None))
                 .collect();
             if in_scope {
-                match self.skill_files(name, pkg, ctx, &when) {
-                    Ok(skill) => entries.extend(
-                        skill
-                            .into_iter()
-                            .map(|f| (Cow::Owned(f.entry), Some(f.frontmatter))),
-                    ),
-                    Err(d) => {
-                        let stub = dots_model::FileEntry {
-                            dst: Some(dots_model::PlatformString::Plain(format!(
-                                "(agent-skill {name})"
-                            ))),
-                            ..Default::default()
-                        };
-                        out.failures.push((name.clone(), Cow::Owned(stub), d));
-                    }
+                let skills = self.skill_files(
+                    name,
+                    pkg,
+                    ctx,
+                    &when,
+                    &claims,
+                    &mut crate::agent_skill::Gate {
+                        units: gate,
+                        held: &mut out.held,
+                    },
+                );
+                entries.extend(
+                    skills
+                        .files
+                        .into_iter()
+                        .map(|f| (Cow::Owned(f.entry), Some(f.frontmatter))),
+                );
+                for (skill, d) in skills.failures {
+                    let stub = dots_model::FileEntry {
+                        dst: Some(dots_model::PlatformString::Plain(format!(
+                            "(skill {skill})"
+                        ))),
+                        ..Default::default()
+                    };
+                    out.failures.push((name.clone(), Cow::Owned(stub), d));
                 }
             }
             for (entry, skill_md) in entries {
                 if !in_scope && entry.mode.as_deref() != Some("fragment") {
+                    continue;
+                }
+                // A followed file that writes into an agent's skills directory is a skill
+                // like any other. (The files a skill expands to are already checked.)
+                if skill_md.is_none()
+                    && let Some(g) = gate
+                    && let Err(h) = g.check_entry(&entry, &self.rc.lock)
+                {
+                    if in_scope && !out.held.iter().any(|x| x.item == h.item) {
+                        out.held.push(*h);
+                    }
                     continue;
                 }
                 if let Some(d) = &blocked {
@@ -483,7 +595,16 @@ impl RepoFiles<'_> {
         packages: &[String],
         ctx: &FilesCtx,
     ) -> (Vec<dots_files::FileStep>, BTreeSet<String>) {
-        let r = self.resolved_files(packages, ctx);
+        self.desired_with(packages, ctx, true)
+    }
+
+    fn desired_with(
+        &self,
+        packages: &[String],
+        ctx: &FilesCtx,
+        gated: bool,
+    ) -> (Vec<dots_files::FileStep>, BTreeSet<String>) {
+        let r = self.resolved_files_with(packages, ctx, gated);
         let mut steps = Vec::new();
         let mut unresolved = BTreeSet::new();
         // Keep package order: one entry at a time, as before.
@@ -508,6 +629,8 @@ pub struct ResolvedFiles<'a> {
     pub files: Vec<dots_files::ResolvedFile>,
     /// Package, entry and why it could not be resolved.
     pub failures: Vec<(String, Cow<'a, dots_model::FileEntry>, Diagnostic)>,
+    /// Followed skills (and files into a skills directory) that are not placed, and why.
+    pub held: Vec<crate::skill_units::Held>,
 }
 
 /// The package's explicit `integrity = "warn" | "enforce"`; author pins and no key leave the
@@ -764,6 +887,10 @@ impl RepoFiles<'_> {
 
 /// The code of a patch layer that no longer applies to its source.
 const PATCH_FAILED: &str = "patch-does-not-apply";
+/// The code of a frontmatter edit that matched nothing: held back like a failed patch.
+const EDIT_FAILED: &str = "stale-override";
+/// The code of a skill that two declarations would place in one directory.
+const SKILL_CONFLICT: &str = "skill-conflict";
 
 /// A package whose patch layers do not apply is all-or-nothing: of its file steps only the
 /// failed ones stay (they carry the error), so none of its other files is written or removed
@@ -774,7 +901,11 @@ fn hold_back_patch_failures(
 ) {
     let broken: BTreeSet<String> = steps
         .iter()
-        .filter(|s| s.error.as_ref().is_some_and(|d| d.code == PATCH_FAILED))
+        .filter(|s| {
+            s.error
+                .as_ref()
+                .is_some_and(|d| d.code == PATCH_FAILED || d.code == EDIT_FAILED)
+        })
         .map(|s| s.package.clone())
         .collect();
     if broken.is_empty() {
@@ -872,8 +1003,8 @@ impl FilesPhase for RepoFiles<'_> {
         let ctx = self.ctx(req);
         for s in steps {
             let started = Instant::now();
-            // A patch that no longer applies (or a `poke` on a file that is not a link) is reported as
-            // itself, not as a failed write.
+            // A patch that no longer applies, a frontmatter edit that matches nothing or a
+            // `poke` on a file that is not a link is reported as itself, not as a failed write.
             let mut error = None;
             let (ok, note) = match s.payload.get::<Planned>() {
                 None => (
@@ -886,10 +1017,10 @@ impl FilesPhase for RepoFiles<'_> {
                 },
                 Some(Planned::File(fs)) => {
                     let out = dots_files::apply(fs, &ctx);
-                    error = out
-                        .error
-                        .clone()
-                        .filter(|d| d.code == PATCH_FAILED || d.code == "poke-not-link");
+                    error = out.error.clone().filter(|d| {
+                        [PATCH_FAILED, EDIT_FAILED, SKILL_CONFLICT, "poke-not-link"]
+                            .contains(&d.code.as_str())
+                    });
                     result_of(out)
                 }
                 Some(Planned::Deferred(package)) => self.apply_deferred(package, &ctx),

@@ -121,6 +121,7 @@ pub fn schema_for(command: &str) -> Value {
         "sources" => sources_data_schema(),
         "pull" => pull_data_schema(),
         "eject" | "uneject" => eject_data_schema(command == "uneject"),
+        "skill" => skill_data_schema(),
         _ => json!({ "type": "object" }),
     };
     json!({
@@ -301,6 +302,7 @@ fn why_data_schema() -> Value {
             "condition": { "type": "string" },
             "replaced_by": { "type": "string" },
             "patches": patched_schema(),
+            "skills_held": held_skills_schema(),
             "paths": { "type": "array", "items": path },
             "provider": provider,
             "constraints": {
@@ -335,6 +337,157 @@ fn patched_schema() -> Value {
                 "patches": { "type": "array", "items": { "type": "string" } }
             }
         }
+    })
+}
+
+/// The skills a command shows before they are accepted (`add`, `pull`, `try`, `skill accept`):
+/// each with its hash, final frontmatter, files with text, how it compares with what was in force
+/// and whether an acceptance is in force after the command.
+pub fn skills_schema() -> Value {
+    let nullable_str = json!({ "type": ["string", "null"] });
+    json!({
+        "description": "Agent skills from a followed or copied source: read them here before passing `--accept-skills`. Absent keys of a failed command are an empty list.",
+        "type": "array",
+        "items": {
+            "type": "object",
+            "required": [
+                "item", "kind", "source", "package", "name", "rev", "sha256", "detail", "agents",
+                "frontmatter", "frontmatter_outside", "files", "platforms", "renders", "replaces",
+                "change", "accepted", "reason", "diff", "hidden"
+            ],
+            "properties": {
+                "item": { "description": "`<alias>:<package>/<skill>`, or `<alias>:<package>/files:<dst>`.", "type": "string" },
+                "kind": { "enum": ["skill", "files"] },
+                "source": { "type": "string" },
+                "package": { "type": "string" },
+                "name": { "type": "string" },
+                "rev": { "type": "string" },
+                "sha256": { "description": "The hash `--accept-skills` records; null when the content could not be read.", "type": ["string", "null"] },
+                "detail": { "description": "Why it could not be read.", "type": ["string", "null"] },
+                "agents": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["agent", "dir", "detected"],
+                        "properties": {
+                            "agent": { "type": "string" },
+                            "dir": { "type": "string" },
+                            "detected": { "type": "boolean" }
+                        }
+                    }
+                },
+                "frontmatter": { "description": "What SKILL.md will say once installed, with the package's, the platforms' and your overrides' edits applied; null when it does not render here.", "type": ["object", "null"] },
+                "frontmatter_outside": { "description": "Keys of `frontmatter` that SKILL.md itself does not have.", "type": "array", "items": { "type": "string" } },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["path", "exec", "sha256", "bytes", "lines", "text", "truncated"],
+                        "properties": {
+                            "path": { "type": "string" },
+                            "exec": { "type": "boolean" },
+                            "sha256": { "type": "string" },
+                            "bytes": { "type": "integer", "minimum": 0 },
+                            "lines": { "type": ["integer", "null"], "minimum": 0 },
+                            "text": { "description": "The text, for a skill that has to be decided on; null for one already accepted or not text.", "type": ["string", "null"] },
+                            "truncated": { "type": "boolean" }
+                        }
+                    }
+                },
+                "platforms": { "description": "What the source declares for each platform.", "type": "object" },
+                "renders": { "description": "Its hash covers more of the package than its own files (directives, settings).", "type": "boolean" },
+                "replaces": { "description": "Directories already holding something with this name that dots does not own.", "type": "array", "items": { "type": "string" } },
+                "hidden": {
+                    "description": "Characters in what the skill shows (a file, a file name, the declaration, the frontmatter) that a reader cannot see or a terminal acts on: zero-width, Unicode tags, controls. Ordinary emoji are left out. A skill with any needs a careful read.",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["place", "line", "count", "chars"],
+                        "properties": {
+                            "place": { "type": "string" },
+                            "line": { "type": "integer", "minimum": 0 },
+                            "count": { "type": "integer", "minimum": 1 },
+                            "chars": { "type": "array", "items": { "type": "string" } }
+                        }
+                    }
+                },
+                "change": { "enum": ["new", "changed", "unchanged"] },
+                "accepted": { "description": "An acceptance for exactly this content is in force after the command.", "type": "boolean" },
+                "reason": {
+                    "description": "Why it is not accepted.",
+                    "enum": [
+                        null, "dry-run", "not-asked", "no-terminal", "declined", "not-accepted",
+                        "blocked-by-policy", "unreadable"
+                    ]
+                },
+                "diff": {
+                    "description": "A changed skill: what changed since the accepted content, when that content could be read again.",
+                    "type": ["object", "null"],
+                    "properties": {
+                        "from_rev": { "type": "string" },
+                        "files": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["path", "diff"],
+                                "properties": { "path": { "type": "string" }, "diff": { "type": "string" } }
+                            }
+                        },
+                        "declaration": nullable_str
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// `dots skill` data: `install` and `list` as before, and for `accept` the skills shown and
+/// accepted.
+fn skill_data_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": { "action": { "enum": ["install", "list", "accept"] } },
+        "if": { "properties": { "action": { "const": "accept" } }, "required": ["action"] },
+        "then": {
+            "required": ["dry_run", "applied", "accepted", "held", "files", "skills"],
+            "properties": {
+                "dry_run": { "type": "boolean" },
+                "applied": { "type": "boolean" },
+                "accepted": { "type": "array", "items": { "type": "string" } },
+                "held": held_skills_schema(),
+                "files": { "type": "array", "items": { "type": "string" } },
+                "skills": skills_schema()
+            }
+        }
+    })
+}
+
+/// A followed skill (or file into an agent's skills directory) that is not placed: `held_skills`
+/// on `plan` and `apply`, `skills_held` on `why`, `held` on a `status` item. Absent when none is.
+fn held_skill_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["item", "kind", "source", "package", "name", "reason", "sha256", "accept"],
+        "properties": {
+            "item": { "description": "`<alias>:<package>/<skill>`, or `<alias>:<package>/files:<dst>` for a file.", "type": "string" },
+            "kind": { "enum": ["skill", "files"] },
+            "source": { "description": "The `[[upstream]]` alias.", "type": "string" },
+            "package": { "type": "string" },
+            "name": { "type": "string" },
+            "reason": { "enum": ["not-accepted", "changed", "blocked-by-policy"] },
+            "detail": { "description": "When the content could not be read: what went wrong.", "type": ["string", "null"] },
+            "sha256": { "description": "The hash of the content that is held back; what `dots skill accept` records. null when it could not be read.", "type": ["string", "null"] },
+            "accepted_sha256": { "description": "The hash recorded in dots.lock, for `changed`.", "type": ["string", "null"] },
+            "accept": { "description": "The command that accepts it.", "type": "string" }
+        }
+    })
+}
+
+fn held_skills_schema() -> Value {
+    json!({
+        "description": "Followed skills that are not placed, with why. Absent when none is held.",
+        "type": "array",
+        "items": held_skill_schema()
     })
 }
 
@@ -483,7 +636,7 @@ fn review_item_schema() -> Value {
         "kind".into(),
         json!({ "enum": [
         "script", "fetch", "hook", "check", "provider", "build",
-        "env-source", "render", "bin", "skill", "service"
+        "env-source", "render", "bin", "skill", "service", "agent-config", "plugin"
     ] }),
     );
     props.insert("package".into(), json!({ "type": ["string", "null"] }));
@@ -517,6 +670,23 @@ fn review_item_schema() -> Value {
     );
     props.insert("text".into(), json!({ "type": ["string", "null"] }));
     props.insert("truncated".into(), json!({ "type": "boolean" }));
+    props.insert(
+        "hidden".into(),
+        json!({
+            "description": "Characters in the path, label or text that a reader cannot see or a terminal acts on (zero-width, tags, controls); ordinary emoji are left out.",
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["place", "line", "count", "chars"],
+                "properties": {
+                    "place": { "type": "string" },
+                    "line": { "type": "integer", "minimum": 0 },
+                    "count": { "type": "integer", "minimum": 1 },
+                    "chars": { "type": "array", "items": { "type": "string" } }
+                }
+            }
+        }),
+    );
     let required: Vec<&str> = props.keys().map(String::as_str).collect();
     json!({ "type": "object", "required": required, "properties": props })
 }
@@ -726,7 +896,8 @@ fn add_data_schema() -> Value {
             "not_copied": { "type": "array", "items": { "type": "string" } },
             "commit": { "type": ["string", "null"] },
             "review": review_schema(),
-            "preview": preview_schema()
+            "preview": preview_schema(),
+            "skills": skills_schema()
         }
     });
     // A failed add (wrong kind, name collision, unreachable source) reports an empty object.
@@ -884,6 +1055,7 @@ fn pull_data_schema() -> Value {
             "dry_run": { "type": "boolean" },
             "to": nullable_str,
             "sources": { "type": "array", "items": source },
+            "skills": skills_schema(),
             "applied": { "type": "boolean" },
             "files": files,
             "commit": nullable_str
@@ -929,6 +1101,11 @@ fn eject_data_schema(uneject: bool) -> Value {
     });
     let extra = if uneject {
         json!({
+            "accepted_skills": {
+                "description": "The followed skills the copy had, accepted again as they are: `[[skill]]` rows written with the lock.",
+                "type": "array",
+                "items": { "type": "string" }
+            },
             "override": {
                 "type": ["object", "null"],
                 "properties": {
@@ -1183,6 +1360,7 @@ fn use_data_schema(trial: bool) -> Value {
                 "source": { "type": ["object", "null"] }
             }
         });
+        v["properties"]["skills"] = skills_schema();
     }
     v
 }
@@ -1407,6 +1585,7 @@ fn plan_data_schema() -> Value {
         "properties": {
             "empty": { "type": "boolean" },
             "patched": patched_schema(),
+            "held_skills": held_skills_schema(),
             "steps": {
                 "type": "array",
                 "items": {
@@ -1624,6 +1803,7 @@ fn apply_data_schema() -> Value {
             "sudo": sudo_data_schema(),
             "sudo_auth": sudo_auth_data_schema(),
             "patched": patched_schema(),
+            "held_skills": held_skills_schema(),
             "run": { "type": "string" },
             "dry_run": { "type": "boolean" },
             "plan": plan_data_schema(),
@@ -2126,6 +2306,12 @@ fn status_data_schema() -> Value {
                 "description": "On a file that `*.patch` layers change: the patches, lowest scope first (repo-relative paths where they are in the repo). Absent otherwise.",
                 "type": "array",
                 "items": { "type": "string" }
+            },
+            "held": {
+                "description": "On a followed skill that is not placed (files area, mode `skill`): why, and the hash and command that accept it. Absent otherwise.",
+                "type": "object",
+                "required": ["item", "kind", "source", "package", "name", "reason", "sha256", "accept"],
+                "properties": held_skill_schema()["properties"].clone()
             },
             "path": {
                 "description": "On a package item whose package is defined in the repo: its repo-relative directory (`packages/cli/ripgrep`, categories included). Absent for unmanaged and orphan items and outside the packages area.",

@@ -15,7 +15,7 @@ use crate::scope::{Scope, UnknownName};
 const MAX_DEPTH: usize = 8;
 
 /// Does `text` hold anything the preprocessor would act on?
-pub(crate) fn has_directives(text: &str) -> bool {
+pub fn has_directives(text: &str) -> bool {
     text.contains("dots:") || text.contains("@dots(") || text.contains("@@dots(")
 }
 

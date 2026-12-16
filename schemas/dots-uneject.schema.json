@@ -4,6 +4,13 @@
   "properties": {
     "data": {
       "properties": {
+        "accepted_skills": {
+          "description": "The followed skills the copy had, accepted again as they are: `[[skill]]` rows written with the lock.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "action": {
           "enum": [
             "uneject"

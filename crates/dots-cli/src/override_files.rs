@@ -29,6 +29,7 @@ pub(crate) fn scaffold(addr: &Address) -> String {
     let q = |s: &str| toml_edit::Key::new(s).to_string();
     let table = match sub {
         Some(Sub::File(v)) => Some(format!("[files.{}]", q(v))),
+        Some(Sub::Skill(v)) => Some(format!("[skills.{}]", q(v))),
         Some(Sub::Setting(v)) => Some(format!("[settings.{}]", q(v))),
         Some(Sub::Provider(v)) => Some(format!("[providers.{}]", q(v))),
         Some(Sub::Manual(v)) => Some(format!("[manual.{}]", q(v))),

@@ -102,6 +102,21 @@ impl Sandbox {
         GitRepo::init(&self.root.join(dir))
     }
 
+    /// Accept every held skill, as `dots skill accept` will: a `[[skill]]` row with the hash
+    /// `plan --json` reports for it. (A followed skill is held until its content is accepted.)
+    fn accept_held_skills(&self) {
+        let (_, doc) = self.json(&["plan"]);
+        let mut lock = self.read("dots.lock");
+        for h in doc["data"]["held_skills"].as_array().unwrap_or(&vec![]) {
+            lock.push_str(&format!(
+                "\n[[skill]]\nitem = \"{}\"\nsha256 = \"{}\"\nrev = \"x\"\n",
+                h["item"].as_str().unwrap(),
+                h["sha256"].as_str().unwrap()
+            ));
+        }
+        self.write("dots.lock", &lock);
+    }
+
     fn git(&self, args: &[&str]) -> String {
         let o = Command::new("git")
             .arg("-C")
@@ -226,6 +241,100 @@ fn eject_a_followed_package_folds_the_override_and_keeps_the_files() {
     let (c, src) = s.json(&["sources"]);
     assert_eq!(c, 0);
     assert_eq!(src["data"]["copies"][0]["name"], "ghostty", "{src:#}");
+}
+
+#[test]
+fn eject_folds_frontmatter_edits_of_two_layers_without_labels() {
+    let s = sandbox();
+    let r = s.remote("skills");
+    r.write_dots_repo();
+    r.write(
+        "packages/ponytail/package.toml",
+        "schema = 1\nname = \"ponytail\"\n[providers.agent-skill]\nsrc = \"skill/\"\nagents = [\"claude\"]\n[providers.agent-skill.frontmatter]\nallowed-tools = { remove = [\"Bash\"] }\n",
+    );
+    r.write(
+        "packages/ponytail/skill/SKILL.md",
+        "---\nname: ponytail\ndescription: d\nallowed-tools: Bash Write Read\n---\nbody\n",
+    );
+    r.commit("first");
+    let o = s.run(&["add", "pkg", &format!("{}:ponytail", path_of(&r)), "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    s.write(
+        "overrides/packages/ponytail/override.toml",
+        "schema = 1\n[providers.agent-skill.frontmatter]\nallowed-tools = { remove = [\"Write\"] }\n",
+    );
+    assert_eq!(s.run(&["lint"]).code, 0);
+    let shown = description(&s, "ponytail");
+    assert!(shown.contains("Bash") && shown.contains("Write"), "{shown}");
+    // Ejecting makes the skill the user's own: it has to be accepted first.
+    s.accept_held_skills();
+    let (code, doc) = eject(&s, &["pkg:ponytail"]);
+    assert_eq!(code, 0, "{doc:#}");
+    let pkg = s.read("packages/flat/ponytail/package.toml");
+    assert!(!pkg.contains("layer"), "{pkg}");
+    assert!(pkg.contains("Bash") && pkg.contains("Write"), "{pkg}");
+    assert_eq!(s.run(&["lint"]).code, 0);
+    std::fs::create_dir_all(s.home.join(".claude")).unwrap();
+    let o = s.run(&["apply", "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let md = std::fs::read_to_string(s.home.join(".claude/skills/ponytail/SKILL.md")).unwrap();
+    assert!(md.contains("allowed-tools: Read\n"), "{md}");
+    // Back to following: the two edits come back as one override and still mean the same.
+    let (code, doc) = uneject(&s, &["pkg:ponytail"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(s.run(&["lint"]).code, 0);
+    // Followed again, the skill is held until its content is accepted.
+    s.accept_held_skills();
+    let o = s.run(&["apply", "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let md = std::fs::read_to_string(s.home.join(".claude/skills/ponytail/SKILL.md")).unwrap();
+    assert!(md.contains("allowed-tools: Read\n"), "{md}");
+}
+
+#[test]
+fn eject_and_uneject_keep_a_value_and_the_edit_that_follows_it() {
+    let s = sandbox();
+    let r = s.remote("skills");
+    r.write_dots_repo();
+    r.write(
+        "packages/ponytail/package.toml",
+        "schema = 1\nname = \"ponytail\"\n[providers.agent-skill]\nsrc = \"skill/\"\nagents = [\"claude\"]\n[providers.agent-skill.frontmatter]\nallowed-tools = \"Bash Write Read\"\n",
+    );
+    r.write(
+        "packages/ponytail/skill/SKILL.md",
+        "---\nname: ponytail\ndescription: d\nallowed-tools: Nope\n---\nbody\n",
+    );
+    r.commit("first");
+    let o = s.run(&["add", "pkg", &format!("{}:ponytail", path_of(&r)), "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    s.write(
+        "overrides/packages/ponytail/override.toml",
+        "schema = 1\n[providers.agent-skill.frontmatter]\nallowed-tools = { remove = [\"Write\"] }\n",
+    );
+    assert_eq!(s.run(&["lint"]).code, 0);
+    // Ejecting makes the skill the user's own: it has to be accepted first.
+    s.accept_held_skills();
+    let (code, doc) = eject(&s, &["pkg:ponytail"]);
+    assert_eq!(code, 0, "{doc:#}");
+    let pkg = s.read("packages/flat/ponytail/package.toml");
+    assert!(!pkg.contains("layer"), "{pkg}");
+    assert!(pkg.contains("set = ") && pkg.contains("Write"), "{pkg}");
+    assert_eq!(s.run(&["lint"]).code, 0);
+    std::fs::create_dir_all(s.home.join(".claude")).unwrap();
+    let skill_md = s.home.join(".claude/skills/ponytail/SKILL.md");
+    let o = s.run(&["apply", "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let md = std::fs::read_to_string(&skill_md).unwrap();
+    assert!(md.contains("allowed-tools: Bash Read\n"), "{md}");
+    let (code, doc) = uneject(&s, &["pkg:ponytail"]);
+    assert_eq!(code, 0, "{doc:#}");
+    assert_eq!(s.run(&["lint"]).code, 0);
+    // Followed again, the skill is held until its content is accepted.
+    s.accept_held_skills();
+    let o = s.run(&["apply", "--yes"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let md = std::fs::read_to_string(&skill_md).unwrap();
+    assert!(md.contains("allowed-tools: Bash Read\n"), "{md}");
 }
 
 #[test]

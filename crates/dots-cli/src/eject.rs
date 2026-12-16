@@ -146,6 +146,7 @@ fn resolved(info: &EffectiveInfo, addr: &str) -> Option<Value> {
         }
     }
     scrub(&mut v);
+    dots_model::strip_layers(&mut v);
     Some(v)
 }
 
@@ -523,6 +524,20 @@ pub fn eject(ctx: &Context, a: &Args<'_>) -> Report {
         );
     };
 
+    // A skill that is held would become the user's own with nobody having read it.
+    if item.kind == ItemKind::Package {
+        let resolution = crate::preview::offline_resolution(&rc);
+        let units = crate::files_phase::RepoFiles {
+            dirs: &ctx.dirs,
+            rc: &rc,
+            resolution: &resolution,
+        }
+        .skill_units(Some(std::slice::from_ref(&item.key)), false);
+        if let Some(d) = crate::skill_ask::held_error(&units, &lock, "eject") {
+            return fail("eject", vec![d]);
+        }
+    }
+
     // The definition to write: the upstream's file, then this repo's overrides of it.
     let (pkgs, bundles) = rename_maps(&rc.repo, &f.alias);
     let base = match upstream_definition(
@@ -645,6 +660,10 @@ pub fn eject(ctx: &Context, a: &Args<'_>) -> Report {
             .map_err(|e| write_err("dots.toml", &e))?;
             let mut lock = lock.clone();
             lock.content.retain(|c| c.item != content);
+            // The copy is the user's own now: acceptances of the followed skills go with it.
+            if item.kind == ItemKind::Package {
+                lock.remove_skills_of_package(&f.alias, &f.name);
+            }
             lock.normalize();
             lock.save(&lock_path)?;
             for (_, p) in &folded_files {
@@ -1122,13 +1141,59 @@ pub fn uneject(ctx: &Context, a: &Args<'_>) -> Report {
         without: vec![(c.kind == ItemKind::Bundle, c.key.clone())],
         ..Default::default()
     };
-    if let Err((errors, _)) = load_repo_with(ctx, None, &cand) {
-        let errors: Vec<Diagnostic> = errors
-            .into_iter()
-            .filter(|d| d.code != "stale-override")
-            .collect();
-        if !errors.is_empty() {
-            return fail("uneject", errors);
+    let cand_rc = match load_repo_with(ctx, None, &cand) {
+        Ok(rc) => Some(rc),
+        Err((errors, _)) => {
+            let errors: Vec<Diagnostic> = errors
+                .into_iter()
+                .filter(|d| d.code != "stale-override")
+                .collect();
+            if !errors.is_empty() {
+                return fail("uneject", errors);
+            }
+            None
+        }
+    };
+
+    // The copy's skills were already the user's own. Following again records an acceptance for
+    // each one whose content is what the copy has (the source at its origin rev); a skill that
+    // differs, or that the copy does not have, stays held until it is accepted.
+    let mut accepted_skills: Vec<String> = Vec::new();
+    if c.kind == ItemKind::Package
+        && let Some(crc) = &cand_rc
+    {
+        let at_pin = crate::skill_ask::units_of(
+            ctx,
+            crc,
+            &crate::preview::offline_resolution(crc),
+            Some(std::slice::from_ref(&c.key)),
+        );
+        let origin = crate::skill_ask::followed_as_copy(
+            ctx,
+            &root,
+            entries,
+            &lock,
+            &source,
+            &c.rev,
+            std::slice::from_ref(&src_name),
+        );
+        if let Ok(o) = origin {
+            let had = crate::skill_ask::units_of(ctx, &o.rc, &o.resolution, None);
+            for u in at_pin.iter().filter(|u| u.alias == alias) {
+                let same = u.hash().is_some()
+                    && had.iter().any(|h| {
+                        h.alias == o.alias
+                            && h.source_package == src_name
+                            && h.kind == u.kind
+                            && h.name == u.name
+                            && h.hash() == u.hash()
+                    });
+                if same && let Some(hash) = u.hash() {
+                    lock_after.set_skill(dots_lock::SkillRow::new(&u.item, hash, &u.rev));
+                    accepted_skills.push(u.item.clone());
+                }
+            }
+            lock_after.normalize();
         }
     }
 
@@ -1167,6 +1232,7 @@ pub fn uneject(ctx: &Context, a: &Args<'_>) -> Report {
         "files": changed,
         "removed": [c.rel],
         "unexpressible": [],
+        "accepted_skills": accepted_skills,
         "commit": null,
     });
     let mut warnings = rc.m.warnings.clone();

@@ -293,6 +293,49 @@ fn scaffold_creates_the_machine_override_and_opens_the_editor() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_skill_is_addressable_by_show_and_override_edit() {
+    let s = Sandbox::new();
+    write(
+        &s.repo,
+        "packages/delta/package.toml",
+        "schema = 1\nname = \"delta\"\n[[skills]]\nname = \"fork-msg\"\nagents = [\"claude\"]\n",
+    );
+    write(
+        &s.repo,
+        "packages/delta/skills/fork-msg/SKILL.md",
+        "---\nname: fork-msg\n---\n",
+    );
+    write(
+        &s.repo,
+        "overrides/packages/delta/override.toml",
+        "schema = 1\n[skills.fork-msg]\nagents = [\"codex\"]\n",
+    );
+    let o = s.run(&[
+        "show",
+        "pkg:delta/skill:fork-msg",
+        "--effective",
+        "--color",
+        "never",
+    ]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    assert!(
+        o.stdout.contains("codex") && o.stdout.contains("repo override"),
+        "{}",
+        o.stdout
+    );
+    let ed = s.editor("# edited");
+    let r = s.run_with(
+        Some(&ed),
+        &["override", "edit", "pkg:delta/skill:other", "--machine"],
+    );
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    let text =
+        fs::read_to_string(s.machine_overrides().join("packages/delta/override.toml")).unwrap();
+    assert!(text.contains("[skills.other]"), "{text}");
+}
+
+#[test]
 fn override_list_groups_by_scope_and_diff_is_structural() {
     let s = Sandbox::new();
     write(

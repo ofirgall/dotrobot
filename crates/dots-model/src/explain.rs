@@ -178,6 +178,7 @@ fn entry_address(object: &str, path: &str) -> String {
     let (head, rest) = path.split_once('.').unwrap_or((path, ""));
     let kind = match head {
         "files" => "file",
+        "skills" => "skill",
         "settings" => "setting",
         "providers" => "provider",
         "manual" => "manual",
@@ -195,6 +196,7 @@ fn entry_address(object: &str, path: &str) -> String {
 fn identity_fields(coll: &str) -> &'static [&'static str] {
     match coll {
         "files" => &["dst"],
+        "skills" => &["name"],
         "defaults" => &["domain", "key"],
         "registry" => &["key", "name"],
         "xdg" => &["setting", "mime"],

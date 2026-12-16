@@ -1,6 +1,8 @@
 //! `dots lock --fix`: rebuild a lock that fails to parse or carries merge-conflict markers,
 //! keeping every row that is still valid.
 
+use std::collections::BTreeSet;
+
 use crate::{Lock, SCHEMA};
 
 /// What the repair did.
@@ -84,7 +86,7 @@ fn newer(a: &crate::PkgRow, b: &crate::PkgRow) -> bool {
 }
 
 /// Fold `from` into `into`; a key present in both keeps one row and reports the other.
-fn merge(into: &mut Lock, from: Lock, report: &mut FixReport) {
+fn merge(into: &mut Lock, from: Lock, report: &mut FixReport, contested: &mut BTreeSet<String>) {
     for r in from.pkgs {
         match into
             .pkgs
@@ -141,13 +143,33 @@ fn merge(into: &mut Lock, from: Lock, report: &mut FixReport) {
             None => into.content.push(r),
         }
     }
+    // Acceptance is consent: two different hashes mean neither is kept, and the skill stays
+    // held until it is accepted again. A contested item stays out for any later row too.
+    for r in from.skills {
+        if contested.contains(&r.item) {
+            continue;
+        }
+        match into.skills.iter().position(|x| x.item == r.item) {
+            Some(i) if into.skills[i].sha256 == r.sha256 => into.skills[i] = r,
+            Some(i) => {
+                into.skills.remove(i);
+                report.duplicates += 1;
+                report.dropped.push(format!(
+                    "conflicting acceptances of skill `{}`: kept neither, accept it again",
+                    r.item
+                ));
+                contested.insert(r.item);
+            }
+            None => into.skills.push(r),
+        }
+    }
 }
 
 /// Parse one side leniently: rows that fail are reported and skipped.
-fn parse_side(text: &str, report: &mut FixReport) -> Lock {
+fn parse_side(text: &str, report: &mut FixReport, contested: &mut BTreeSet<String>) -> Lock {
     let mut lock = Lock::default();
     for (kind, body) in blocks(text) {
-        if !matches!(kind.as_str(), "pkg" | "upstream" | "content") {
+        if !matches!(kind.as_str(), "pkg" | "upstream" | "content" | "skill") {
             if !body.trim().is_empty() || !kind.is_empty() {
                 let msg = format!("unknown block `{kind}`");
                 if !report.dropped.contains(&msg) {
@@ -157,11 +179,15 @@ fn parse_side(text: &str, report: &mut FixReport) -> Lock {
             continue;
         }
         match Lock::parse(&format!("schema = {SCHEMA}\n[[{kind}]]\n{body}")) {
-            Ok(l) => merge(&mut lock, l, report),
+            Ok(l) => merge(&mut lock, l, report, contested),
             Err(e) => {
                 let name = body
                     .lines()
-                    .find_map(|l| l.strip_prefix("name = ").or(l.strip_prefix("alias = ")))
+                    .find_map(|l| {
+                        l.strip_prefix("name = ")
+                            .or(l.strip_prefix("alias = "))
+                            .or(l.strip_prefix("item = "))
+                    })
                     .unwrap_or("?")
                     .trim_matches('"')
                     .to_string();
@@ -176,20 +202,21 @@ fn parse_side(text: &str, report: &mut FixReport) -> Lock {
 }
 
 /// Repair `text`: both sides of every conflict are reconstructed and parsed whole, then their
-/// rows are unioned by `(name, platform)`.
+/// rows are unioned by `(name, platform)`; skill acceptances with different hashes are dropped.
 pub fn fix_text(text: &str) -> (Lock, FixReport) {
     let (ours_text, theirs_text, had_markers) = split_sides(text);
     let mut report = FixReport {
         had_markers,
         ..FixReport::default()
     };
-    let mut lock = parse_side(&ours_text, &mut report);
+    let mut contested = BTreeSet::new();
+    let mut lock = parse_side(&ours_text, &mut report, &mut contested);
     if had_markers {
-        let theirs = parse_side(&theirs_text, &mut report);
-        merge(&mut lock, theirs, &mut report);
+        let theirs = parse_side(&theirs_text, &mut report, &mut contested);
+        merge(&mut lock, theirs, &mut report, &mut contested);
     }
     lock.normalize();
-    report.kept = lock.pkgs.len() + lock.upstream.len() + lock.content.len();
+    report.kept = lock.pkgs.len() + lock.upstream.len() + lock.content.len() + lock.skills.len();
     (lock, report)
 }
 
@@ -273,5 +300,47 @@ name = \"garbled
         let (lock, rep) = fix_text(text);
         assert_eq!(lock.pkgs.len(), 1);
         assert_eq!(rep.dropped.len(), 2);
+    }
+
+    fn skill_conflict(theirs_hash: &str) -> String {
+        format!(
+            "\
+schema = 1
+
+<<<<<<< HEAD
+[[skill]]
+item = \"friend:app/files:~/.claude/skills/x/SKILL.md\"
+sha256 = \"aaa\"
+rev = \"r1\"
+=======
+[[skill]]
+item = \"friend:app/files:~/.claude/skills/x/SKILL.md\"
+sha256 = \"{theirs_hash}\"
+rev = \"r2\"
+>>>>>>> x
+
+[[skill]]
+item = \"friend:app/other\"
+sha256 = \"ccc\"
+rev = \"r1\"
+"
+        )
+    }
+
+    #[test]
+    fn different_skill_hashes_keep_neither_side() {
+        let (lock, rep) = fix_text(&skill_conflict("bbb"));
+        assert_eq!(lock.skills.len(), 1);
+        assert_eq!(lock.skills[0].item, "friend:app/other");
+        assert_eq!(rep.dropped.len(), 1);
+        assert!(rep.dropped[0].contains("files:~/.claude/skills/x/SKILL.md"));
+        assert_eq!(rep.kept, 1);
+    }
+
+    #[test]
+    fn identical_skill_hashes_are_kept() {
+        let (lock, rep) = fix_text(&skill_conflict("aaa"));
+        assert_eq!(lock.skills.len(), 2);
+        assert!(rep.dropped.is_empty());
     }
 }

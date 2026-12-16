@@ -45,6 +45,7 @@ pub fn run(ctx: &Context, pkg: &str) -> Report {
             let name = pkg.strip_prefix("pkg:").unwrap_or(pkg);
             let name = rc.repo.followed_package(name).unwrap_or(name);
             crate::patches::annotate_why(&mut report, ctx, &rc, name);
+            crate::skill_units::annotate_why(&mut report, ctx, &rc, name);
             report
         }
     }
@@ -322,6 +323,7 @@ mod tests {
             },
             repo,
             chain,
+            lock: Default::default(),
         }
     }
 

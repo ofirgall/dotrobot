@@ -3,6 +3,383 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "data": {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "accept"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "properties": {
+        "action": {
+          "enum": [
+            "install",
+            "list",
+            "accept"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "accepted": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "held": {
+            "description": "Followed skills that are not placed, with why. Absent when none is held.",
+            "items": {
+              "properties": {
+                "accept": {
+                  "description": "The command that accepts it.",
+                  "type": "string"
+                },
+                "accepted_sha256": {
+                  "description": "The hash recorded in dots.lock, for `changed`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "detail": {
+                  "description": "When the content could not be read: what went wrong.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "item": {
+                  "description": "`<alias>:<package>/<skill>`, or `<alias>:<package>/files:<dst>` for a file.",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "skill",
+                    "files"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "package": {
+                  "type": "string"
+                },
+                "reason": {
+                  "enum": [
+                    "not-accepted",
+                    "changed",
+                    "blocked-by-policy"
+                  ]
+                },
+                "sha256": {
+                  "description": "The hash of the content that is held back; what `dots skill accept` records. null when it could not be read.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source": {
+                  "description": "The `[[upstream]]` alias.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item",
+                "kind",
+                "source",
+                "package",
+                "name",
+                "reason",
+                "sha256",
+                "accept"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "skills": {
+            "description": "Agent skills from a followed or copied source: read them here before passing `--accept-skills`. Absent keys of a failed command are an empty list.",
+            "items": {
+              "properties": {
+                "accepted": {
+                  "description": "An acceptance for exactly this content is in force after the command.",
+                  "type": "boolean"
+                },
+                "agents": {
+                  "items": {
+                    "properties": {
+                      "agent": {
+                        "type": "string"
+                      },
+                      "detected": {
+                        "type": "boolean"
+                      },
+                      "dir": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "agent",
+                      "dir",
+                      "detected"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "change": {
+                  "enum": [
+                    "new",
+                    "changed",
+                    "unchanged"
+                  ]
+                },
+                "detail": {
+                  "description": "Why it could not be read.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "diff": {
+                  "description": "A changed skill: what changed since the accepted content, when that content could be read again.",
+                  "properties": {
+                    "declaration": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "files": {
+                      "items": {
+                        "properties": {
+                          "diff": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "diff"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "from_rev": {
+                      "type": "string"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "files": {
+                  "items": {
+                    "properties": {
+                      "bytes": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "exec": {
+                        "type": "boolean"
+                      },
+                      "lines": {
+                        "minimum": 0,
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "description": "The text, for a skill that has to be decided on; null for one already accepted or not text.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "truncated": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "exec",
+                      "sha256",
+                      "bytes",
+                      "lines",
+                      "text",
+                      "truncated"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "frontmatter": {
+                  "description": "What SKILL.md will say once installed, with the package's, the platforms' and your overrides' edits applied; null when it does not render here.",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "frontmatter_outside": {
+                  "description": "Keys of `frontmatter` that SKILL.md itself does not have.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "hidden": {
+                  "description": "Characters in what the skill shows (a file, a file name, the declaration, the frontmatter) that a reader cannot see or a terminal acts on: zero-width, Unicode tags, controls. Ordinary emoji are left out. A skill with any needs a careful read.",
+                  "items": {
+                    "properties": {
+                      "chars": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "count": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "line": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "place": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "place",
+                      "line",
+                      "count",
+                      "chars"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "item": {
+                  "description": "`<alias>:<package>/<skill>`, or `<alias>:<package>/files:<dst>`.",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "skill",
+                    "files"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "package": {
+                  "type": "string"
+                },
+                "platforms": {
+                  "description": "What the source declares for each platform.",
+                  "type": "object"
+                },
+                "reason": {
+                  "description": "Why it is not accepted.",
+                  "enum": [
+                    null,
+                    "dry-run",
+                    "not-asked",
+                    "no-terminal",
+                    "declined",
+                    "not-accepted",
+                    "blocked-by-policy",
+                    "unreadable"
+                  ]
+                },
+                "renders": {
+                  "description": "Its hash covers more of the package than its own files (directives, settings).",
+                  "type": "boolean"
+                },
+                "replaces": {
+                  "description": "Directories already holding something with this name that dots does not own.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "rev": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "description": "The hash `--accept-skills` records; null when the content could not be read.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item",
+                "kind",
+                "source",
+                "package",
+                "name",
+                "rev",
+                "sha256",
+                "detail",
+                "agents",
+                "frontmatter",
+                "frontmatter_outside",
+                "files",
+                "platforms",
+                "renders",
+                "replaces",
+                "change",
+                "accepted",
+                "reason",
+                "diff",
+                "hidden"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dry_run",
+          "applied",
+          "accepted",
+          "held",
+          "files",
+          "skills"
+        ]
+      },
       "type": "object"
     },
     "errors": {

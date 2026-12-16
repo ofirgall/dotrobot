@@ -33,7 +33,7 @@ pub mod terminfo;
 
 pub use adopt::{AdoptOpts, Adopted, adopt, adopt_as_patch};
 pub use diff3::{Conflict, Merged, merge3};
-pub use directives::lint_layers;
+pub use directives::{has_directives, lint_layers};
 pub use filediff::{DiffLine, FileDiff, file_diff};
 pub use fragments::{FRAGMENT_OWNER, FragmentSource, compose_fragments, lint_collisions};
 pub use fsops::{
@@ -49,7 +49,7 @@ pub use model::{
 };
 pub use ops::{apply, plan, plan_removals, sync_poke};
 pub use pathvars::{expand_path, pick_platform, resolve_path_vars};
-pub use render::render_layers;
+pub use render::{markdown_frontmatter, render_layers};
 pub use resolve::{
     detect_format, entry_dst, infer_comment, is_patch_layer, lint_poke, lint_sources,
     override_layer_rel, override_patch_rel, resolve_entry,
