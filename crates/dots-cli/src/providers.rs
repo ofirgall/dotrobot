@@ -41,11 +41,12 @@ pub fn exec_ctx(dirs: &Dirs, offline: bool, dry_run: bool, run_id: &str) -> Ctx 
     exec_ctx_from(dirs, process_env(), offline, dry_run, run_id)
 }
 
-/// The process environment as a map. Windows spells the search path `Path` (names are
+/// The process environment as a map, without the variables that point git at a repository
+/// (see `dots_providers::GIT_REPO_ENV`: dots run from a git hook inherits them). Windows spells the search path `Path` (names are
 /// case-insensitive there), but everything in dots looks it up as `PATH`; and a Windows
 /// process has no `HOME`, only `USERPROFILE`, which stands in for it.
 fn process_env() -> std::collections::BTreeMap<String, String> {
-    let mut env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    let mut env = dots_providers::without_git_repo_env(std::env::vars().collect());
     if cfg!(windows) {
         if let Some(k) = env.keys().find(|k| k.eq_ignore_ascii_case("PATH")).cloned()
             && k != "PATH"

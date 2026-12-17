@@ -107,7 +107,7 @@ fn entries_of<'a>(l: &'a Loaded, state: &State) -> Vec<Entry<'a>> {
 /// context it is the PROCESS environment, not the `--home` sandbox: a browser's profiles are
 /// the program's data (see `providers::exec_ctx`), not a destination dots writes.
 fn native_ctx() -> Ctx {
-    let mut env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    let mut env = dots_providers::without_git_repo_env(std::env::vars().collect());
     if cfg!(windows)
         && !env.contains_key("HOME")
         && let Some(p) = env.get("USERPROFILE").cloned()

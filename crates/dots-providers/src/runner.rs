@@ -257,6 +257,40 @@ fn no_prompt_env(c: &mut Command, cmd: &Cmd) {
     }
 }
 
+/// Variables that point git at a repository. Git exports them to its hooks (`GIT_DIR`, and in
+/// a worktree `GIT_INDEX_FILE` and friends), so dots run from a hook inherits them. Every git
+/// command dots runs names its own repository (`-C`, `--git-dir`, a working directory), and an
+/// inherited `GIT_DIR` overrides that: a mirror's `fetch +refs/heads/*:refs/heads/*` then
+/// rewrites the branches of the repository whose hook is running. Left out of the
+/// environment dots hands its providers ([`without_git_repo_env`]), and removed from every
+/// child unless the command sets one itself.
+pub const GIT_REPO_ENV: [&str; 7] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_PREFIX",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+];
+
+/// `env` without the [`GIT_REPO_ENV`] variables: build a provider context's environment
+/// from the process's with this.
+pub fn without_git_repo_env(mut env: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    for k in GIT_REPO_ENV {
+        env.remove(k);
+    }
+    env
+}
+
+fn drop_git_repo_env(c: &mut Command, cmd: &Cmd) {
+    for k in GIT_REPO_ENV {
+        if !cmd.env.contains_key(k) {
+            c.env_remove(k);
+        }
+    }
+}
+
 /// Whether the child leads its own process group (see `run`). A command run inside
 /// [`with_tty`] stays in the terminal's foreground group: the tool it runs may call sudo,
 /// and a sudo that has to ask from a background group is stopped by `SIGTTOU`/`SIGTTIN`
@@ -411,6 +445,7 @@ impl Runner for RealRunner {
             c.env_clear();
         }
         c.envs(&cmd.env);
+        drop_git_repo_env(&mut c, cmd);
         if !keeps_tty(cmd) {
             no_prompt_env(&mut c, cmd);
         }
@@ -639,6 +674,38 @@ mod tests {
             .unwrap();
         assert!(o.timed_out);
         assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn provider_env_leaves_out_the_git_repo_variables() {
+        let env: BTreeMap<String, String> = GIT_REPO_ENV
+            .iter()
+            .map(|k| (k.to_string(), "/hooked/.git".to_string()))
+            .chain([("PATH".to_string(), "/bin".to_string())])
+            .collect();
+        let left = without_git_repo_env(env);
+        assert_eq!(left.keys().collect::<Vec<_>>(), ["PATH"]);
+    }
+
+    #[test]
+    fn inherited_git_repo_env_is_removed_unless_the_command_sets_it() {
+        let cmd = Cmd::new("git").env("GIT_DIR", "/chosen/.git");
+        let mut c = Command::new("git");
+        c.envs(&cmd.env);
+        drop_git_repo_env(&mut c, &cmd);
+        let envs: BTreeMap<String, Option<String>> = c
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert_eq!(envs["GIT_DIR"].as_deref(), Some("/chosen/.git"));
+        for k in GIT_REPO_ENV.iter().filter(|k| **k != "GIT_DIR") {
+            assert_eq!(envs.get(*k), Some(&None), "{k} is not removed");
+        }
     }
 
     #[test]
