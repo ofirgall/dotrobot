@@ -1063,8 +1063,9 @@ fn current_branch(gitdir: &Path) -> Option<String> {
 
 /// The text of the one action that installs or upgrades a working copy, then builds it. It
 /// decides at run time (the user edits the clone between plan and apply): a clean clone on its
-/// branch is fast-forwarded, anything else is built as it is. `git` is the program as written
-/// in the plan.
+/// branch is fast-forwarded, anything else is built as it is. An install that finds a clone
+/// already in `dst` (adopted) syncs it the same way before building. `git` is the program as
+/// written in the plan.
 #[allow(clippy::too_many_arguments)]
 fn working_copy_script(
     pwsh: bool,
@@ -1080,6 +1081,17 @@ fn working_copy_script(
     if pwsh {
         let q = |x: &str| format!("'{}'", x.replace('\'', "''"));
         let (g, d, u) = (q(git), q(dst), q(url));
+        let sync = if let (None, Some(r)) = (branch, rev) {
+            let r = q(r);
+            format!(
+                "& {g} -C {d} fetch --tags --force origin\nif ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n& {g} -C {d} checkout --detach ('origin/' + {r}) 2>$null\nif ($LASTEXITCODE -ne 0) {{ & {g} -C {d} checkout --detach {r}\n  if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }} }}\n"
+            )
+        } else {
+            let want = branch.map_or("$true".to_string(), |b| format!("($cur -eq {})", q(b)));
+            format!(
+                "$cur = & {g} -C {d} symbolic-ref -q --short HEAD\n$dirty = & {g} -C {d} status --porcelain -uno\nif (-not $dirty -and $cur -and {want}) {{\n  & {g} -C {d} pull --ff-only origin $cur\n  if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n}} else {{\n  $where = if ($cur) {{ $cur }} else {{ 'a detached HEAD' }}\n  Write-Output ('dots: ' + {d} + ' has local changes (or is on ' + $where + '); building it as is')\n}}\n"
+            )
+        };
         if matches!(kind, OpKind::Install) {
             let branch_arg = branch
                 .map(|b| format!(" --branch {}", q(b)))
@@ -1091,18 +1103,10 @@ fn working_copy_script(
                 )
             });
             t.push_str(&format!(
-                "if (Test-Path -LiteralPath ({d} + '\\.git')) {{\n  Write-Output ('dots: ' + {d} + ' is already a clone; building it as is')\n}} else {{\n  & {g} clone{branch_arg} {u} {d}\n  if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}{co}\n}}\n"
-            ));
-        } else if let (None, Some(r)) = (branch, rev) {
-            let r = q(r);
-            t.push_str(&format!(
-                "& {g} -C {d} fetch --tags --force origin\nif ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n& {g} -C {d} checkout --detach ('origin/' + {r}) 2>$null\nif ($LASTEXITCODE -ne 0) {{ & {g} -C {d} checkout --detach {r}\n  if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }} }}\n"
+                "if (Test-Path -LiteralPath ({d} + '\\.git')) {{\n  Write-Output ('dots: ' + {d} + ' is already a clone; syncing it, then building')\n{sync}}} else {{\n  & {g} clone{branch_arg} {u} {d}\n  if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}{co}\n}}\n"
             ));
         } else {
-            let want = branch.map_or("$true".to_string(), |b| format!("($cur -eq {})", q(b)));
-            t.push_str(&format!(
-                "$cur = & {g} -C {d} symbolic-ref -q --short HEAD\n$dirty = & {g} -C {d} status --porcelain -uno\nif (-not $dirty -and $cur -and {want}) {{\n  & {g} -C {d} pull --ff-only origin $cur\n  if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n}} else {{\n  $where = if ($cur) {{ $cur }} else {{ 'a detached HEAD' }}\n  Write-Output ('dots: ' + {d} + ' has local changes (or is on ' + $where + '); building it as is')\n}}\n"
-            ));
+            t.push_str(&sync);
         }
         t.push_str(&format!("Set-Location -LiteralPath {d}\n"));
         match build {
@@ -1113,6 +1117,20 @@ fn working_copy_script(
     }
     let q = |x: &str| shell_quote(x, false);
     let (g, d, u) = (q(git), q(dst), q(url));
+    let sync = if let (None, Some(r)) = (branch, rev) {
+        let r = q(r);
+        format!(
+            "{g} -C {d} fetch --tags --force origin\n{{ {g} -C {d} checkout --detach origin/{r} 2>/dev/null || {g} -C {d} checkout --detach {r}; }}\n"
+        )
+    } else {
+        let (on_branch, pull_ref) = match branch {
+            Some(b) => (format!("[ \"$cur\" = {} ]", q(b)), q(b)),
+            None => ("[ -n \"$cur\" ]".to_string(), "\"$cur\"".to_string()),
+        };
+        format!(
+            "cur=$({g} -C {d} symbolic-ref -q --short HEAD || true)\nif [ -z \"$({g} -C {d} status --porcelain -uno)\" ] && {on_branch}; then\n  {g} -C {d} pull --ff-only origin {pull_ref}\nelse\n  echo \"dots: \"{d}\" has local changes (or is on ${{cur:-a detached HEAD}}); building it as is\"\nfi\n"
+        )
+    };
     if matches!(kind, OpKind::Install) {
         let branch_arg = branch
             .map(|b| format!(" --branch {}", q(b)))
@@ -1121,21 +1139,10 @@ fn working_copy_script(
             format!("\n  {g} -C {d} checkout --detach {}", q(r))
         });
         t.push_str(&format!(
-            "if [ -e {d}/.git ]; then\n  echo \"dots: \"{d}\" is already a clone; building it as is\"\nelse\n  {g} clone{branch_arg} {u} {d}{co}\nfi\n"
-        ));
-    } else if let (None, Some(r)) = (branch, rev) {
-        let r = q(r);
-        t.push_str(&format!(
-            "{g} -C {d} fetch --tags --force origin\n{{ {g} -C {d} checkout --detach origin/{r} 2>/dev/null || {g} -C {d} checkout --detach {r}; }}\n"
+            "if [ -e {d}/.git ]; then\n  echo \"dots: \"{d}\" is already a clone; syncing it, then building\"\n{sync}else\n  {g} clone{branch_arg} {u} {d}{co}\nfi\n"
         ));
     } else {
-        let (on_branch, pull_ref) = match branch {
-            Some(b) => (format!("[ \"$cur\" = {} ]", q(b)), q(b)),
-            None => ("[ -n \"$cur\" ]".to_string(), "\"$cur\"".to_string()),
-        };
-        t.push_str(&format!(
-            "cur=$({g} -C {d} symbolic-ref -q --short HEAD || true)\nif [ -z \"$({g} -C {d} status --porcelain -uno)\" ] && {on_branch}; then\n  {g} -C {d} pull --ff-only origin {pull_ref}\nelse\n  echo \"dots: \"{d}\" has local changes (or is on ${{cur:-a detached HEAD}}); building it as is\"\nfi\n"
-        ));
+        t.push_str(&sync);
     }
     t.push_str(&format!("cd {d}\n"));
     if let Some(b) = build {

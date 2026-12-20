@@ -710,6 +710,44 @@ mod working_copy {
     }
 
     #[test]
+    fn existing_clone_behind_its_branch_is_pulled_before_the_build() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        git(&f.root, &["clone", "-q", f.url(), f.dst.to_str().unwrap()]);
+        let third = f.remote_moves();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        assert_eq!(f.head(), third);
+        assert_eq!(f.builds(), 1);
+        assert_eq!(p.installed(&f.ctx).unwrap()["app"].version, third[..7]);
+    }
+
+    #[test]
+    fn existing_clone_with_local_edits_is_built_as_it_is() {
+        if !have_git() {
+            return;
+        }
+        let f = Fx::new();
+        git(&f.root, &["clone", "-q", f.url(), f.dst.to_str().unwrap()]);
+        std::fs::write(f.dst.join("f"), "my edit").unwrap();
+        f.remote_moves();
+        let o = f.opts();
+        let p = f.provider(o.clone());
+        assert!(f.run(&p, OpKind::Install, &o).unwrap().success);
+        assert_eq!(f.head(), f.second);
+        assert_eq!(std::fs::read_to_string(f.dst.join("f")).unwrap(), "my edit");
+        assert!(
+            f.log_text().contains("building it as is"),
+            "{}",
+            f.log_text()
+        );
+        assert_eq!(f.builds(), 1);
+    }
+
+    #[test]
     fn folder_holding_something_else_is_refused_untouched() {
         if !have_git() {
             return;
@@ -806,7 +844,7 @@ mod working_copy {
             .unwrap();
         let text = a[0].argv.join(" ");
         assert!(
-            !text.contains("4f67db6") && !text.contains("detach"),
+            !text.contains("4f67db6") && !text.contains("checkout --detach"),
             "{text}"
         );
     }

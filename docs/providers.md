@@ -176,9 +176,10 @@ check  = "test -d /Applications/App.app"
 ```
 
 - **The clone is a working copy, and dots never damages it.** dots clones it when `dst` is
-  missing. When `dst` already holds a clone whose `origin` is `url`, dots adopts it and only
-  builds. Anything else in `dst` is refused, untouched. On an update dots pulls (`pull --ff-only`)
-  only when the clone has no uncommitted changes to tracked files and `branch` is checked out.
+  missing. When `dst` already holds a clone whose `origin` is `url`, dots adopts it, syncs it as on
+  an update, and builds. Anything else in `dst` is refused, untouched. On an update, and on adopting
+  a clone, dots pulls (`pull --ff-only`) only when the clone has no uncommitted changes to tracked
+  files and `branch` is checked out.
   Otherwise it builds the clone as it is, and the plan says why (`local changes, not pulled`,
   `on <other>, not pulled`). It never resets, stashes, switches branches or deletes the clone.
   A branch that diverged from the remote fails the action and leaves the clone as it was.
